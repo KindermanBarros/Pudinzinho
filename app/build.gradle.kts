@@ -22,12 +22,12 @@ android {
         applicationId = "com.kinderman.pudinzinho"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         testInstrumentationRunnerArguments["useTestStorageService"] = "true"
         buildConfigField("String", "SPOTIFY_CLIENT_ID", "\"$spotifyClientId\"")
-        buildConfigField("String", "SPOTIFY_REDIRECT_URI", "\"pudinzinho://spotify/callback\"")
+        buildConfigField("String", "SPOTIFY_REDIRECT_URI", "\"pudinzinho://callback\"")
     }
     buildTypes {
         release {

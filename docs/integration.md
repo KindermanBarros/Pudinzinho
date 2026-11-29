@@ -20,7 +20,7 @@ A concorrência usa o nome da branch tanto em push quanto em PR. Uma execução 
 
 O secret `ANDROID_DEBUG_KEYSTORE_BASE64` é opcional. Quando presente, o workflow decodifica a chave para um arquivo temporário e passa seu caminho explicitamente ao Gradle. Senhas e alias seguem o padrão debug do Android. O arquivo nunca é publicado como artefato.
 
-No Spotify Dashboard, conferir package `com.kinderman.pudinzinho`, redirect `pudinzinho://spotify/callback`, as duas contas autorizadas e o SHA-1 que consta em `signing-report.txt` para o APK efetivamente instalado.
+No Spotify Dashboard, conferir package `com.kinderman.pudinzinho`, redirect `pudinzinho://callback`, as duas contas autorizadas e o SHA-1 que consta em `signing-report.txt` para o APK efetivamente instalado.
 
 ## Artefatos para revisão
 
