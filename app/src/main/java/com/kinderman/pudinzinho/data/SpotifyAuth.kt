@@ -10,9 +10,13 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 
-class SpotifyAuth(private val store: SecureStore, private val http: OkHttpClient) {
+class SpotifyAuth(
+    private val store: SecureStore,
+    private val http: OkHttpClient,
+    private val clientId: String = BuildConfig.SPOTIFY_CLIENT_ID,
+) {
     private val mutex = Mutex()
-    val configured get() = BuildConfig.SPOTIFY_CLIENT_ID.isNotBlank()
+    val configured get() = clientId.isNotBlank()
 
     fun authorizationUri(): Uri {
         check(configured) { "Configure o Client ID Spotify para conectar sua conta." }
@@ -21,13 +25,14 @@ class SpotifyAuth(private val store: SecureStore, private val http: OkHttpClient
         store.write("pending", JSONObject().put("verifier", verifier).put("state", state)
             .put("created", System.currentTimeMillis()).toString())
         return Uri.parse("https://accounts.spotify.com/authorize").buildUpon()
-            .appendQueryParameter("client_id", BuildConfig.SPOTIFY_CLIENT_ID)
+            .appendQueryParameter("client_id", clientId)
             .appendQueryParameter("response_type", "code")
             .appendQueryParameter("redirect_uri", BuildConfig.SPOTIFY_REDIRECT_URI)
             .appendQueryParameter("code_challenge_method", "S256")
             .appendQueryParameter("code_challenge", Pkce.challenge(verifier))
             .appendQueryParameter("state", state)
-            .appendQueryParameter("scope", "app-remote-control playlist-read-private playlist-read-collaborative")
+            .appendQueryParameter("scope", "user-read-private app-remote-control playlist-read-private playlist-read-collaborative")
+            .appendQueryParameter("show_dialog", "true")
             .build()
     }
 
@@ -45,9 +50,13 @@ class SpotifyAuth(private val store: SecureStore, private val http: OkHttpClient
         val code = uri.getQueryParameter("code") ?: error("Código Spotify ausente.")
         val body = FormBody.Builder().add("grant_type", "authorization_code").add("code", code)
             .add("redirect_uri", BuildConfig.SPOTIFY_REDIRECT_URI)
-            .add("client_id", BuildConfig.SPOTIFY_CLIENT_ID)
+            .add("client_id", clientId)
             .add("code_verifier", pending.getString("verifier")).build()
-        saveToken(tokenRequest(body), null)
+        try {
+            saveToken(tokenRequest(body), null)
+        } catch (e: HttpFailure) {
+            throw IllegalStateException("O Spotify recusou a conclusão do login (HTTP ${e.status}). Inicie a conexão novamente.", e)
+        }
     }
 
     suspend fun accessToken(forceRefresh: Boolean = false): String = mutex.withLock {
@@ -58,7 +67,7 @@ class SpotifyAuth(private val store: SecureStore, private val http: OkHttpClient
         val refresh = token.optString("refresh_token").takeIf { it.isNotBlank() }
             ?: error("Conecte seu Spotify novamente.")
         val body = FormBody.Builder().add("grant_type", "refresh_token").add("refresh_token", refresh)
-            .add("client_id", BuildConfig.SPOTIFY_CLIENT_ID).build()
+            .add("client_id", clientId).build()
         try {
             saveToken(tokenRequest(body), refresh)
         } catch (e: HttpFailure) {
