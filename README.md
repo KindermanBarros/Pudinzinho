@@ -1,11 +1,11 @@
 # Pudinzinho ♡
 
 Android nativo em Kotlin e Jetpack Compose, feito para Kinderman e Lyndsay.
-Evolução do [presente original da Lyndsay](https://github.com/marizitoss/pudinzinho), com a mesma ilustração, fonte Pixelify Sans e os 60 cartões de lembranças.
+O primeiro Pudinzinho foi criado por Kinderman; o segundo, pela Lyndsay. Este é o terceiro, evoluindo o [segundo Pudinzinho](https://github.com/marizitoss/pudinzinho) com a mesma ilustração, fonte Pixelify Sans e os 60 cartões de lembranças.
 
 ## Primeira entrega
 
-- Identidade blush/creme/framboesa, tema escuro ameixa e navegação adaptativa (barra no celular, trilho em telas largas).
+- Identidade blush/creme/framboesa, tema escuro ameixa por padrão e navegação adaptativa (barra no celular, trilho em telas largas).
 - Lembranças offline com sorteio sem repetição por ciclo e favoritos locais.
 - OAuth Spotify com Authorization Code + PKCE, verificação de state, renovação e armazenamento AES-GCM com Android Keystore.
 - Reconhecimento das duas contas predefinidas depois de consultar `/me`.

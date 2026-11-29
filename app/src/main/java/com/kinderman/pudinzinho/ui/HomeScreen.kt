@@ -101,8 +101,8 @@ fun SettingsScreen(state: AppUiState, configured: Boolean, login: () -> Unit, lo
             ActionCard(member.name, "Abrir perfil Spotify", Icons.Rounded.Person) { openLink("https://open.spotify.com/user/${member.spotifyId}") }
         }
         HorizontalDivider()
-        Text("O primeiro Pudinzinho foi um presente da Lyndsay. Esta versão guarda esse carinho.", style = MaterialTheme.typography.bodyMedium)
-        TextButton(onClick = { openLink("https://github.com/marizitoss/pudinzinho") }) { Text("Conhecer o app original") }
+        Text("Kinderman fez o primeiro Pudinzinho. Lyndsay fez o segundo. Este é o terceiro capítulo da nossa história.", style = MaterialTheme.typography.bodyMedium)
+        TextButton(onClick = { openLink("https://github.com/marizitoss/pudinzinho") }) { Text("Revisitar o segundo Pudinzinho") }
     }
 }
 

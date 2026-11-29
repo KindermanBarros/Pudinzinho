@@ -26,14 +26,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         handledCallbackFingerprint = savedInstanceState?.getString(STATE_HANDLED_CALLBACK)
-        handleCallback(intent)
+        if (savedInstanceState == null) handleCallback(intent)
         setContent { PudinzinhoApp(model) }
     }
     override fun onStart() { super.onStart(); model.start() }
     override fun onStop() { model.stop(); super.onStop() }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        setIntent(intent)
         handleCallback(intent)
     }
     override fun onSaveInstanceState(outState: Bundle) {
@@ -41,7 +40,7 @@ class MainActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
     }
     private fun handleCallback(incoming: Intent) {
-        if (incoming.action != Intent.ACTION_VIEW) return
+        if (incoming.action != Intent.ACTION_VIEW && incoming.action != ACTION_SPOTIFY_CALLBACK) return
         val uri = incoming.data ?: return
         if (!isSpotifyCallback(uri)) return
         val fingerprint = MessageDigest.getInstance("SHA-256").digest(uri.toString().toByteArray())
@@ -51,7 +50,8 @@ class MainActivity : ComponentActivity() {
         // Preserve Android's launch intent. Save only a digest to avoid exchanging a code twice.
         model.onCallback(uri)
     }
-    private companion object {
-        const val STATE_HANDLED_CALLBACK = "spotify_handled_callback"
+    companion object {
+        const val ACTION_SPOTIFY_CALLBACK = "com.kinderman.pudinzinho.SPOTIFY_CALLBACK"
+        private const val STATE_HANDLED_CALLBACK = "spotify_handled_callback"
     }
 }
