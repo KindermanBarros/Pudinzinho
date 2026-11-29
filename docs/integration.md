@@ -18,11 +18,11 @@ A concorrência usa o nome da branch tanto em push quanto em PR. Uma execução 
 
 `SPOTIFY_CLIENT_ID` pode ser uma variável **ou um secret** de Actions, com o mesmo nome. Se ambos existirem, a variável tem prioridade. O passo `Check Spotify configuration` informa somente se a configuração existe; a validação de formato é feita pelo Gradle.
 
-O secret `ANDROID_DEBUG_KEYSTORE_BASE64` é obrigatório para gerar APKs distribuíveis. O CI valida o certificado contra `config/debug-signing.sha1`, que fixa a assinatura da versão 0.1.3. Uma chave ausente, inválida ou diferente encerra o job; nenhuma chave substituta é criada. O APK pronto também passa por `apksigner verify` e validação do fingerprint antes de ser disponibilizado. Os testes de interface usam um APK separado que não é distribuído.
+O secret `ANDROID_DEBUG_KEYSTORE_BASE64` é obrigatório para gerar APKs distribuíveis. O CI valida o certificado contra `config/debug-signing.sha1`, que fixa o SHA-1 permanente em `23:15:E6:17:B9:2A:4A:6B:7B:C3:C6:5F:F4:89:D6:3B:4D:90:BF:01`. Uma chave ausente, inválida ou diferente encerra o job; nenhuma chave substituta é criada. O APK pronto também passa por `apksigner verify` e validação do fingerprint antes do upload.
 
-O keystore precisa usar alias `androiddebugkey` e senha debug `android`. Ele é decodificado somente em arquivo temporário com permissão 0600, e seu caminho é passado explicitamente ao Gradle. O arquivo nunca é publicado como artefato.
+O keystore usa alias `androiddebugkey` e senha `android`. Ele é decodificado somente em arquivo temporário com permissão 0600, e seu caminho é passado explicitamente ao Gradle. A chave privada nunca é publicada como artefato nem colocada no Git. Um backup da chave permanente foi entregue ao proprietário; todas as versões seguintes devem reutilizar essa chave.
 
-A chave privada usada no runner para a versão 0.1.3 não foi preservada nos artefatos. Para conservar exatamente esse SHA-1, é indispensável fornecer o keystore original. O certificado dentro do APK e o relatório de assinatura não permitem reconstruir a chave privada.
+Os testes de interface usam um APK separado que não é distribuído. As releases anteriores à adoção desta chave usavam assinaturas temporárias e podem exigir uma desinstalação durante a migração inicial. Depois disso, preservar a chave permite atualizar o app com a mesma identidade.
 
 No Spotify Dashboard, conferir package `com.kinderman.pudinzinho`, redirect `pudinzinho://callback`, as duas contas autorizadas e o SHA-1 que consta em `signing-report.txt` para o APK efetivamente instalado.
 

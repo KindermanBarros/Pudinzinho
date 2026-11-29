@@ -40,7 +40,7 @@ android {
         val fixedSigningRequired = providers.gradleProperty("PUDINZINHO_REQUIRE_FIXED_SIGNING")
             .map { it.toBoolean() }.getOrElse(false)
         check(!fixedSigningRequired || configuredKeystore?.let { file(it).isFile } == true) {
-            "A chave original da versão 0.1.3 é obrigatória para gerar APKs distribuíveis."
+            "A chave permanente do Pudinzinho é obrigatória para gerar APKs distribuíveis."
         }
         configuredKeystore?.let { storeFile = file(it) }
     }

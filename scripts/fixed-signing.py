@@ -42,12 +42,12 @@ def keystore_fingerprint(path):
 
 def verify_keystore(path):
     if keystore_fingerprint(path) != expected():
-        raise SigningError("A chave não corresponde ao SHA-1 fixado da versão 0.1.3. Nenhuma nova assinatura será usada.")
+        raise SigningError("A chave não corresponde ao SHA-1 permanente do Pudinzinho. Nenhuma nova assinatura será usada.")
 
 
 def restore(secret, temp_dir, environment_file):
     if not secret.strip():
-        raise SigningError("ANDROID_DEBUG_KEYSTORE_BASE64 ausente. É obrigatória a chave original da versão 0.1.3; o CI não criará outra.")
+        raise SigningError("ANDROID_DEBUG_KEYSTORE_BASE64 ausente. É obrigatória a chave permanente do Pudinzinho; o CI não criará outra.")
     try:
         data = base64.b64decode("".join(secret.split()), validate=True)
     except (ValueError, binascii.Error):
@@ -63,7 +63,7 @@ def restore(secret, temp_dir, environment_file):
     except BaseException:
         path.unlink(missing_ok=True)
         raise
-    print("Assinatura original da versão 0.1.3 validada.")
+    print("Assinatura permanente do Pudinzinho validada.")
     return path
 
 
@@ -78,8 +78,8 @@ def verify_apk(apk):
         raise SigningError("A verificação criptográfica da assinatura do APK falhou.")
     fingerprints = re.findall(r"Signer #\d+ certificate SHA-1 digest:\s*([0-9a-fA-F]+)", result.stdout)
     if len(fingerprints) != 1 or normalize(fingerprints[0]) != expected():
-        raise SigningError("O APK não usa exclusivamente a assinatura fixa da versão 0.1.3. Publicação bloqueada.")
-    print("APK validado com o SHA-1 fixo da versão 0.1.3.")
+        raise SigningError("O APK não usa exclusivamente a assinatura fixa permanente do Pudinzinho. Publicação bloqueada.")
+    print("APK validado com o SHA-1 permanente do Pudinzinho.")
 
 
 def export_original(source):
