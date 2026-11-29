@@ -73,9 +73,12 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     fun onCallback(uri: Uri) {
         sessionJob?.cancel()
         sessionJob = viewModelScope.launch {
-            mutableState.update { it.copy(busy = true) }
-            runAction { container.auth.complete(uri); identify() }
-            mutableState.update { it.copy(busy = false, restoring = false) }
+            mutableState.update { it.copy(busy = true, error = null) }
+            try {
+                runAction { container.auth.complete(uri); identify() }
+            } finally {
+                mutableState.update { it.copy(busy = false, restoring = false) }
+            }
         }
     }
 

@@ -82,6 +82,8 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                         }
                     ) { padding ->
                         Column(Modifier.fillMaxSize().padding(padding)) {
+                            if (state.busy) Text("Concluindo conexão com o Spotify…", Modifier.padding(16.dp),
+                                style = MaterialTheme.typography.bodyMedium)
                             state.error?.let { MessageBanner(it, "Fechar", model::clearError) }
                             NavDisplay(backStack = backStack, modifier = Modifier.weight(1f),
                                 onBack = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },

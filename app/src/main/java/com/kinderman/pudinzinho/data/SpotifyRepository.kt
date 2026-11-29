@@ -15,7 +15,12 @@ data class MusicPlaylist(val id: String, val uri: String, val name: String, val 
 
 class SpotifyRepository(private val auth: SpotifyAuth, private val http: OkHttpClient) {
     suspend fun currentPartner(): Partner {
-        val profile = get("me")
+        val profile = try { get("me") } catch (e: HttpFailure) {
+            val guidance = if (e.status == 403)
+                "Conecte novamente para autorizar o acesso ao perfil e confira se sua conta está autorizada no aplicativo Spotify."
+            else "Tente conectar novamente."
+            throw IllegalStateException("Não foi possível identificar sua conta Spotify (perfil, HTTP ${e.status}). $guidance", e)
+        }
         return Couple.identify(profile.getString("id")) ?: run {
             auth.logout()
             error("Este Pudinzinho é exclusivo para Kinderman e Lyndsay. Conecte uma das duas contas.")
