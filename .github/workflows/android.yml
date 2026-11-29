@@ -107,3 +107,57 @@ jobs:
             app/build/outputs/connected_android_test_additional_output/
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
+
+  release:
+    name: Publish GitHub release
+    needs: [build, ui]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: 0.1.0
+    steps:
+      - uses: actions/checkout@v5
+      - name: Validate application version
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, re
+          source = pathlib.Path("app/build.gradle.kts").read_text()
+          version = re.search(r'versionName\s*=\s*"([^"]+)"', source).group(1)
+          assert version == os.environ["VERSION"], f"Expected {os.environ['VERSION']}, got {version}"
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          name: pudinzinho-debug-${{ github.run_number }}
+          path: release-apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: validation-reports
+          path: release-reports
+      - name: Prepare release assets
+        run: |
+          mkdir -p dist
+          cp release-apk/app-debug.apk "dist/Pudinzinho-${VERSION}.apk"
+          find release-reports -name signing-report.txt -exec cp {} dist/signing-report.txt \;
+          test -s dist/signing-report.txt
+          cd dist
+          sha256sum "Pudinzinho-${VERSION}.apk" > SHA256SUMS
+      - name: Publish version
+        env:
+          RELEASE_COMMIT: ${{ github.sha }}
+        run: |
+          tag="v${VERSION}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists; leaving it unchanged."
+            exit 0
+          fi
+          gh release create "$tag" \
+            "dist/Pudinzinho-${VERSION}.apk" dist/SHA256SUMS dist/signing-report.txt \
+            --target "$RELEASE_COMMIT" \
+            --title "Pudinzinho ${VERSION}" \
+            --notes-file "docs/releases/${VERSION}.md" \
+            --latest
