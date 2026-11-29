@@ -12,7 +12,7 @@ Os dois jobs do workflow Android devem passar no mesmo commit final da PR:
 - `ui`: testes em Android 15/API 35, abertura do aplicativo real, navegação e restauração após recriar a Activity, além das capturas claras/escuras e de lembranças.
 - `Verify exported screenshots`: exige os três PNGs esperados na saída adicional do AGP. Relatórios HTML sozinhos não satisfazem essa verificação.
 
-A concorrência usa o nome da branch tanto em push quanto em PR. Uma execução mais recente substitui a duplicada, e os testes de interface aguardam o build passar.
+A concorrência usa o nome da branch tanto em push quanto em PR. Uma execução mais recente substitui a duplicada, e os testes de interface aguardam o build passar. Branches e PRs do próprio repositório podem atualizar o cache de dependências; PRs de forks usam cache somente para leitura.
 
 ## Configuração Spotify no CI
 
@@ -38,6 +38,7 @@ O release compilado pelo CI é usado para verificar o processamento R8; não con
 - Propagar falhas durante a leitura do corpo HTTP, sem deixar a coroutine suspensa.
 - Cancelar a consulta de playlists ao desconectar a conta.
 - Desconectar e congelar o progresso quando a assinatura de eventos do player falhar.
+- Preservar o intent de lançamento da Activity e guardar o hash do último callback consumido, evitando sua repetição após recriação sem alterar a identificação da Activity pelo Android.
 
 ## Verificação em aparelho com as contas reais
 
