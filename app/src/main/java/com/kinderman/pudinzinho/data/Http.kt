@@ -1,5 +1,6 @@
 package com.kinderman.pudinzinho.data
 
+import com.kinderman.pudinzinho.BuildConfig
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
@@ -40,5 +41,5 @@ suspend fun Call.awaitText(): String = suspendCancellableCoroutine { continuatio
 }
 
 fun Request.Builder.identify(): Request.Builder = header(
-    "User-Agent", "Pudinzinho/0.1.0 (https://github.com/KindermanBarros/Pudinzinho)"
+    "User-Agent", "Pudinzinho/${BuildConfig.VERSION_NAME} (https://github.com/KindermanBarros/Pudinzinho)"
 )
