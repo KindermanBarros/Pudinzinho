@@ -30,6 +30,7 @@ class MainActivity : ComponentActivity() {
         setContent { PudinzinhoApp(model) }
     }
     override fun onStart() { super.onStart(); model.start() }
+    override fun onResume() { super.onResume(); model.resume() }
     override fun onStop() { model.stop(); super.onStop() }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

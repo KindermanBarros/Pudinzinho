@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.os.SystemClock
 import com.kinderman.pudinzinho.BuildConfig
 import com.kinderman.pudinzinho.core.PlaybackAnchor
+import com.kinderman.pudinzinho.core.PlaybackRefreshPolicy
 import com.spotify.android.appremote.api.ConnectionParams
 import com.spotify.android.appremote.api.Connector
 import com.spotify.android.appremote.api.SpotifyAppRemote
@@ -32,18 +33,22 @@ class SpotifyPlayer(private val context: Context) {
     private var remote: SpotifyAppRemote? = null
     private var subscription: Subscription<PlayerState>? = null
     private var generation = 0
+    private var connectionStartedAtMs = 0L
 
-    fun connect() {
+    private val refreshPolicy = PlaybackRefreshPolicy()
+
+    fun connect(showAuthView: Boolean = false) {
         if (remote?.isConnected == true || mutableState.value.connecting) return
         if (BuildConfig.SPOTIFY_CLIENT_ID.isBlank()) return
         if (!SpotifyAppRemote.isSpotifyInstalled(context)) {
             mutableState.value = mutableState.value.copy(error = "Instale o Spotify para conectar a reprodução.")
             return
         }
+        connectionStartedAtMs = SystemClock.elapsedRealtime()
         val attempt = ++generation
         mutableState.value = mutableState.value.copy(connecting = true, error = null)
         val params = ConnectionParams.Builder(BuildConfig.SPOTIFY_CLIENT_ID)
-            .setRedirectUri(BuildConfig.SPOTIFY_REDIRECT_URI).showAuthView(true).build()
+            .setRedirectUri(BuildConfig.SPOTIFY_REDIRECT_URI).showAuthView(showAuthView).build()
         SpotifyAppRemote.connect(context, params, object : Connector.ConnectionListener {
             override fun onConnected(appRemote: SpotifyAppRemote) {
                 if (attempt != generation) { SpotifyAppRemote.disconnect(appRemote); return }
@@ -53,28 +58,10 @@ class SpotifyPlayer(private val context: Context) {
                 subscription = updates
                 updates.setEventCallback { player ->
                     if (attempt != generation) return@setEventCallback
-                    val track = player.track?.let {
-                        MusicTrack(it.uri, it.name, it.artists.joinToString(", ") { artist -> artist.name }, it.album.name, it.duration)
-                    }
-                    val previous = mutableState.value
-                    val changed = previous.track?.uri != track?.uri
-                    mutableState.value = PlaybackState(
-                        connected = true, track = track, paused = player.isPaused,
-                        cover = if (changed) null else previous.cover,
-                        canSeek = player.playbackRestrictions.canSeek,
-                        canSkipNext = player.playbackRestrictions.canSkipNext,
-                        canSkipPrevious = player.playbackRestrictions.canSkipPrev,
-                        anchor = PlaybackAnchor(player.playbackPosition, SystemClock.elapsedRealtime(),
-                            if (player.isPaused) 0f else player.playbackSpeed, track?.durationMs ?: 0),
-                    )
-                    if (changed && track != null) player.track?.imageUri?.let { imageUri ->
-                        appRemote.imagesApi.getImage(imageUri).setResultCallback { bitmap ->
-                            if (attempt == generation && mutableState.value.track?.uri == track.uri) {
-                                mutableState.value = mutableState.value.copy(cover = bitmap)
-                            }
-                        }.setErrorCallback { /* Missing artwork does not stop the player. */ }
-                    }
+                    refreshPolicy.onEvent()
+                    applyPlayerState(appRemote, player, attempt)
                 }
+                refresh(force = true)
                 updates.setErrorCallback { _ ->
                     if (attempt == generation) {
                         disconnect()
@@ -90,7 +77,57 @@ class SpotifyPlayer(private val context: Context) {
         })
     }
 
+    /** Fetch a snapshot even when the SDK connection still claims to be connected. */
+    fun refresh(force: Boolean = false) {
+        val appRemote = remote
+        if (appRemote?.isConnected != true) {
+            if (mutableState.value.connecting &&
+                SystemClock.elapsedRealtime() - connectionStartedAtMs < 15_000) return
+            disconnect()
+            connect()
+            return
+        }
+        val ticket = refreshPolicy.begin(SystemClock.elapsedRealtime(), force) ?: return
+        val attempt = generation
+        appRemote.playerApi.getPlayerState().setResultCallback { player ->
+            if (attempt == generation && refreshPolicy.finish(ticket)) {
+                applyPlayerState(appRemote, player, attempt)
+            }
+        }.setErrorCallback {
+            if (attempt == generation && refreshPolicy.finish(ticket)) {
+                disconnect()
+                // Automatic recovery must not open a new Spotify authorization screen.
+                connect()
+            }
+        }
+    }
+
+    private fun applyPlayerState(appRemote: SpotifyAppRemote, player: PlayerState, attempt: Int) {
+        val track = player.track?.let {
+            MusicTrack(it.uri, it.name, it.artists.joinToString(", ") { artist -> artist.name }, it.album.name, it.duration)
+        }
+        val previous = mutableState.value
+        val changed = previous.track?.uri != track?.uri
+        mutableState.value = PlaybackState(
+            connected = true, track = track, paused = player.isPaused,
+            cover = if (changed) null else previous.cover,
+            canSeek = player.playbackRestrictions.canSeek,
+            canSkipNext = player.playbackRestrictions.canSkipNext,
+            canSkipPrevious = player.playbackRestrictions.canSkipPrev,
+            anchor = PlaybackAnchor(player.playbackPosition, SystemClock.elapsedRealtime(),
+                if (player.isPaused) 0f else player.playbackSpeed, track?.durationMs ?: 0),
+        )
+        if (changed && track != null) player.track?.imageUri?.let { imageUri ->
+            appRemote.imagesApi.getImage(imageUri).setResultCallback { bitmap ->
+                if (attempt == generation && mutableState.value.track?.uri == track.uri) {
+                    mutableState.value = mutableState.value.copy(cover = bitmap)
+                }
+            }.setErrorCallback { /* Missing artwork does not stop the player. */ }
+        }
+    }
+
     fun disconnect() {
+        refreshPolicy.reset()
         generation++
         subscription?.cancel()
         subscription = null
