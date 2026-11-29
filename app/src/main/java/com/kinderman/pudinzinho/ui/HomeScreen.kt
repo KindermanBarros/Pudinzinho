@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.tooling.preview.Preview
@@ -109,7 +110,8 @@ fun SettingsScreen(state: AppUiState, configured: Boolean, login: () -> Unit, lo
 fun MiniPlayer(state: PlaybackState, toggle: () -> Unit, open: () -> Unit) {
     Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.primaryContainer) {
         Row(Modifier.clickable(onClick = open).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.MusicNote, null)
+            if (state.cover != null) Image(state.cover.asImageBitmap(), "Capa da música", Modifier.size(36.dp))
+            else Icon(Icons.Rounded.MusicNote, null)
             Column(Modifier.weight(1f).padding(12.dp)) {
                 Text(state.track?.title.orEmpty(), maxLines = 1, style = MaterialTheme.typography.titleSmall)
                 Text(state.track?.artist.orEmpty(), maxLines = 1, style = MaterialTheme.typography.bodySmall)
@@ -122,7 +124,9 @@ fun MiniPlayer(state: PlaybackState, toggle: () -> Unit, open: () -> Unit) {
 }
 
 @Preview(name = "Phone", widthDp = 390, heightDp = 844, showBackground = true)
+@Preview(name = "Foldable", widthDp = 720, heightDp = 740, showBackground = true)
 @Preview(name = "Tablet", widthDp = 1000, heightDp = 800, showBackground = true)
+@Preview(name = "Desktop", widthDp = 1280, heightDp = 800, showBackground = true)
 @Preview(name = "Large text", widthDp = 390, heightDp = 844, fontScale = 1.5f, showBackground = true)
 @Composable
 fun HomePreview() { PudinzinhoTheme { HomeScreen(AppUiState(restoring = false), {}, {}, {}, {}) } }

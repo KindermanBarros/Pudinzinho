@@ -1,6 +1,7 @@
 package com.kinderman.pudinzinho.data
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.SystemClock
 import com.kinderman.pudinzinho.BuildConfig
 import com.kinderman.pudinzinho.core.PlaybackAnchor
@@ -16,6 +17,7 @@ data class PlaybackState(
     val connected: Boolean = false,
     val connecting: Boolean = false,
     val track: MusicTrack? = null,
+    val cover: Bitmap? = null,
     val paused: Boolean = true,
     val canSeek: Boolean = false,
     val canSkipNext: Boolean = false,
@@ -52,16 +54,26 @@ class SpotifyPlayer(private val context: Context) {
                 updates.setEventCallback { player ->
                     if (attempt != generation) return@setEventCallback
                     val track = player.track?.let {
-                        MusicTrack(it.uri, it.name, it.artist.name, it.album.name, it.duration)
+                        MusicTrack(it.uri, it.name, it.artists.joinToString(", ") { artist -> artist.name }, it.album.name, it.duration)
                     }
+                    val previous = mutableState.value
+                    val changed = previous.track?.uri != track?.uri
                     mutableState.value = PlaybackState(
                         connected = true, track = track, paused = player.isPaused,
+                        cover = if (changed) null else previous.cover,
                         canSeek = player.playbackRestrictions.canSeek,
                         canSkipNext = player.playbackRestrictions.canSkipNext,
                         canSkipPrevious = player.playbackRestrictions.canSkipPrev,
                         anchor = PlaybackAnchor(player.playbackPosition, SystemClock.elapsedRealtime(),
                             if (player.isPaused) 0f else player.playbackSpeed, track?.durationMs ?: 0),
                     )
+                    if (changed && track != null) player.track?.imageUri?.let { imageUri ->
+                        appRemote.imagesApi.getImage(imageUri).setResultCallback { bitmap ->
+                            if (attempt == generation && mutableState.value.track?.uri == track.uri) {
+                                mutableState.value = mutableState.value.copy(cover = bitmap)
+                            }
+                        }.setErrorCallback { /* Missing artwork does not stop the player. */ }
+                    }
                 }
                 updates.setErrorCallback { error ->
                     if (attempt == generation) mutableState.value = mutableState.value.copy(error = error.message ?: "Player desconectado.")

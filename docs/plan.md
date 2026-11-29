@@ -51,7 +51,8 @@ Modelos: Partner, MusicPreferences, Dedication, SharedPlaylist e MemoryCard. Ded
 - [ ] Adaptadores adicionais: LiriQo, LrcApi e avaliação do cliente Musixmatch.
 - [ ] Parser TTML e destaque por palavra quando existirem tempos nativos.
 - [ ] Busca manual de letra, validação por versão/duração e seleção de correspondência.
-- [ ] Capa no player, seleção de trecho e associação dos cartões às gravações.
+- [x] Capa no player e miniplayer via SDK.
+- [ ] Seleção de trecho e associação dos cartões às gravações.
 - [ ] Validação em telas pequenas, tablet, dobrável e escala de fonte ampliada.
 
 ## Critérios do acompanhamento da letra

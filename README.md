@@ -49,7 +49,18 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
 O workflow Android executa em pushes para main e branches feat/fix/bug/docs, em PRs e manualmente. Configure a variável de repositório `SPOTIFY_CLIENT_ID` para gerar APKs com conexão habilitada. O Client ID é público; não configure Client Secret.
 
-O artefato `pudinzinho-debug-<run>` contém o APK. `ui-screenshots` contém capturas claras/escuras e de lembranças. Os APKs debug usam a assinatura do ambiente de build; registre o fingerprint correspondente para testar o App Remote. Para uma assinatura estável de distribuição, configure um keystore em etapa posterior.
+O artefato `pudinzinho-debug-<run>` contém o APK. `ui-screenshots` contém capturas claras/escuras e de lembranças. Os APKs debug usam a assinatura do ambiente de build; registre o fingerprint correspondente para testar o App Remote. O relatório `signing-report.txt` fica em `validation-reports`.
+
+Para manter a mesma assinatura **debug** entre builds, execute `bash scripts/create-debug-keystore.sh` e crie o secret opcional `ANDROID_DEBUG_KEYSTORE_BASE64` com o conteúdo do arquivo `.local/debug.keystore.base64`. O script usa os parâmetros padrão de debug do Android. Essa chave é somente para testes; não é uma chave de distribuição release.
+
+## Variáveis e secrets do GitHub
+
+| Tipo | Nome | Necessidade |
+|---|---|---|
+| Variable | `SPOTIFY_CLIENT_ID` | Habilitar a conexão Spotify no APK do CI. |
+| Secret | `ANDROID_DEBUG_KEYSTORE_BASE64` | Opcional: manter assinatura debug e fingerprint estáveis entre builds. |
+
+Não configurar Client Secret, senhas das contas ou tokens Spotify. O app usa PKCE e mantém a sessão no dispositivo.
 
 ## Organização
 
@@ -66,7 +77,7 @@ Dependências são fixadas em `gradle/libs.versions.toml`. O SDK oficial está e
 - Dedicações sincronizadas entre os dois celulares.
 - Preferências musicais e recomendações personalizadas.
 - Seleção persistente de playlists do casal e link do Match/Blend.
-- Detalhes/edição de playlists, capa no player e seleção de trechos.
+- Detalhes/edição de playlists e seleção de trechos.
 - Novos provedores, suporte TTML/tempos por palavra e busca manual de correspondência.
 - Mais validação em tablet, dobrável, fonte ampliada e aparelho real com as duas contas.
 
