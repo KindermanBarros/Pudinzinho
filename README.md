@@ -51,22 +51,22 @@ O workflow Android valida a assinatura fixa de `config/debug-signing.sha1` antes
 
 O artefato `pudinzinho-debug-<run>` contém o APK. Capturas são exportadas pelo TestStorage/AGP antes da desinstalação dos aplicativos de teste; o CI verifica que os três PNGs esperados existem e são válidos. `ui-screenshots` contém capturas claras/escuras e de lembranças. Os APKs debug usam a assinatura do ambiente de build; registre o fingerprint correspondente para testar o App Remote. O relatório `signing-report.txt` fica em `validation-reports`.
 
-A assinatura distribuída deve permanecer igual à da versão **0.1.3**:
+A assinatura permanente está fixada em `config/debug-signing.sha1`:
 
-`9C:DB:1D:AF:9A:A8:D5:F1:8F:BD:FD:4C:C0:C2:72:9F:F6:4B:49:8F`.
+`23:15:E6:17:B9:2A:4A:6B:7B:C3:C6:5F:F4:89:D6:3B:4D:90:BF:01`.
 
-O secret `ANDROID_DEBUG_KEYSTORE_BASE64` é obrigatório para os builds distribuíveis do CI. Ele precisa conter o keystore original dessa versão, com alias `androiddebugkey` e senha debug `android`. O CI rejeita uma chave diferente, nunca gera substituta e confere a assinatura do APK pronto antes do upload. O job de testes de interface pode usar uma assinatura temporária, pois seu APK não é distribuído.
+O secret `ANDROID_DEBUG_KEYSTORE_BASE64` é obrigatório para os builds distribuíveis do CI e deve conter o keystore permanente, com alias `androiddebugkey` e senha `android`. O CI rejeita qualquer outra chave, nunca gera substituta e verifica a assinatura do APK pronto antes do upload. O job de testes de interface usa um APK separado que não é distribuído.
 
-Se você possui o keystore original, execute `bash scripts/create-debug-keystore.sh /caminho/original.keystore` e configure o secret com o arquivo `.local/debug.keystore.base64`. O script apenas valida e codifica a chave existente. Não cria outra.
+A chave permanente foi gerada uma única vez e entregue ao proprietário com backup. Preserve o keystore e seu Base64 fora do Git. O script `bash scripts/create-debug-keystore.sh /caminho/pudinzinho-fixed.keystore` valida uma cópia existente e grava seu Base64 em `.local/debug.keystore.base64`; ele não gera outra chave.
 
-A chave privada do build 0.1.3 não foi preservada nos artefatos do CI. O APK contém o certificado público, que não permite reconstruir essa chave. Enquanto o keystore original não estiver disponível no secret, novos APKs ficam bloqueados. A release 0.1.3 existente permanece disponível.
+A assinatura é diferente das releases antigas, que usavam chaves temporárias. A migração para a primeira versão com a chave permanente pode exigir desinstalar o APK anterior e cadastrar este novo SHA-1 no Spotify Dashboard uma única vez. As versões seguintes devem reutilizar a mesma chave.
 
 ## Variáveis e secrets do GitHub
 
 | Tipo | Nome | Necessidade |
 |---|---|---|
 | Variable ou Secret | `SPOTIFY_CLIENT_ID` | Habilitar a conexão Spotify no APK do CI. |
-| Secret | `ANDROID_DEBUG_KEYSTORE_BASE64` | Obrigatório no CI: keystore original da versão 0.1.3, com o SHA-1 fixado. |
+| Secret | `ANDROID_DEBUG_KEYSTORE_BASE64` | Obrigatório no CI: keystore permanente, com o SHA-1 fixado. |
 
 Não configurar Client Secret, senhas das contas ou tokens Spotify. O app usa PKCE e mantém a sessão no dispositivo.
 
