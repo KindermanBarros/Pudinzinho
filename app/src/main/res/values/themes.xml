@@ -1,8 +1,8 @@
 <resources>
-    <style name="Theme.Pudinzinho" parent="android:style/Theme.Material.Light.NoActionBar">
+    <style name="Theme.Pudinzinho" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowActionModeOverlay">true</item>
-        <item name="android:windowBackground">#FFF8F6</item>
+        <item name="android:windowBackground">#21191F</item>
     </style>
 </resources>
