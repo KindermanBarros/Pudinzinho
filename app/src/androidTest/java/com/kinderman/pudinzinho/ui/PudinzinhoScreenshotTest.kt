@@ -1,6 +1,9 @@
 package com.kinderman.pudinzinho.ui
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -13,7 +16,7 @@ class PudinzinhoScreenshotTest {
 
     @Test fun welcomePreservesOriginalIdentityAndOpensMemories() {
         var opened = false
-        compose.setContent { PudinzinhoTheme(dark = false) { HomeScreen(AppUiState(restoring = false), {}, { opened = true }, {}, {}) } }
+        compose.setContent { PudinzinhoTheme(dark = false) { Surface(Modifier.fillMaxSize()) { HomeScreen(AppUiState(restoring = false), {}, { opened = true }, {}, {}) } } }
         compose.onNodeWithText("Hey, pudinzinho ♡").assertIsDisplayed()
         compose.onNodeWithContentDescription("Ilustração do presente original").assertIsDisplayed()
         screenshot("welcome-light")
@@ -22,13 +25,13 @@ class PudinzinhoScreenshotTest {
     }
 
     @Test fun welcomeDarkTheme() {
-        compose.setContent { PudinzinhoTheme(dark = true) { HomeScreen(AppUiState(restoring = false), {}, {}, {}, {}) } }
+        compose.setContent { PudinzinhoTheme(dark = true) { Surface(Modifier.fillMaxSize()) { HomeScreen(AppUiState(restoring = false), {}, {}, {}, {}) } } }
         compose.onNodeWithText("Hey, pudinzinho ♡").assertIsDisplayed()
         screenshot("welcome-dark")
     }
 
     @Test fun memoriesCanAdvanceAndBeFavorited() {
-        compose.setContent { PudinzinhoTheme { MemoriesScreen() } }
+        compose.setContent { PudinzinhoTheme { Surface(Modifier.fillMaxSize()) { MemoriesScreen() } } }
         compose.onNodeWithText("Outra lembrança").assertIsDisplayed().performClick()
         compose.onAllNodes(hasContentDescription("Guardar nos favoritos") or hasContentDescription("Remover dos favoritos"))[0].performClick()
         compose.waitUntil(10_000) {
