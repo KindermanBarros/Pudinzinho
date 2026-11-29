@@ -45,6 +45,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     val configured get() = container.auth.configured
     private var foreground = false
     private var ticker: Job? = null
+    private var playbackRefreshJob: Job? = null
     private var searchJob: Job? = null
     private var playlistsJob: Job? = null
     private var lyricsJob: Job? = null
@@ -85,12 +86,19 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     private suspend fun identify() {
         val partner = container.spotify.currentPartner()
         mutableState.update { it.copy(partner = partner, error = null) }
-        if (foreground) container.player.connect()
+        if (foreground) container.player.connect(showAuthView = true)
     }
 
     fun start() {
         foreground = true
         if (state.value.partner != null) container.player.connect()
+        playbackRefreshJob?.cancel()
+        playbackRefreshJob = viewModelScope.launch {
+            while (true) {
+                delay(5_000)
+                if (state.value.partner != null) container.player.refresh()
+            }
+        }
         ticker?.cancel()
         ticker = viewModelScope.launch {
             while (true) {
@@ -100,8 +108,17 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun stop() { foreground = false; ticker?.cancel(); container.player.disconnect() }
-    fun reconnect() { if (state.value.partner != null) container.player.connect() }
+    fun stop() {
+        foreground = false
+        ticker?.cancel()
+        playbackRefreshJob?.cancel()
+        container.player.disconnect()
+    }
+    fun resume() {
+        if (state.value.partner != null) container.player.refresh(force = true)
+        if (loadedPlaylists) loadPlaylists(force = true)
+    }
+    fun reconnect() { if (state.value.partner != null) container.player.connect(showAuthView = true) }
     fun togglePlayback() = container.player.toggle()
     fun next() = container.player.next()
     fun previous() = container.player.previous()
