@@ -1,0 +1,2 @@
+-keep class com.spotify.** { *; }
+-keep class com.google.gson.** { *; }
