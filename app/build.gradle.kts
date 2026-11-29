@@ -34,6 +34,11 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
+    signingConfigs.getByName("debug") {
+        providers.environmentVariable("PUDINZINHO_DEBUG_KEYSTORE").orNull?.let { path ->
+            storeFile = file(path)
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
