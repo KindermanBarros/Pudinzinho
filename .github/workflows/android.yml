@@ -30,10 +30,21 @@ jobs:
           packages: "platform-tools platforms;android-36 build-tools;35.0.0"
           log-accepted-android-sdk-licenses: false
       - uses: gradle/actions/setup-gradle@v4
+      - name: Restore optional stable debug signature
+        env:
+          ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          mkdir -p ~/.android
+          if [ -n "$ANDROID_DEBUG_KEYSTORE_BASE64" ]; then
+            printf '%s' "$ANDROID_DEBUG_KEYSTORE_BASE64" | base64 --decode > ~/.android/debug.keystore
+            chmod 600 ~/.android/debug.keystore
+          fi
       - name: Verify Spotify SDK
         run: sha256sum --check app/libs/SHA256SUMS
       - name: Build, test and lint
         run: bash ./gradlew :core:test :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug --stacktrace
+      - name: Export signing fingerprints
+        run: bash ./gradlew :app:signingReport > signing-report.txt
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
@@ -48,6 +59,7 @@ jobs:
           path: |
             core/build/reports/tests/
             app/build/reports/
+            signing-report.txt
 
   ui:
     runs-on: ubuntu-24.04

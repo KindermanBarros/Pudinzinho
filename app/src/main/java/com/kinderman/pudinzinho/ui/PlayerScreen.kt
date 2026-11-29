@@ -1,6 +1,9 @@
 package com.kinderman.pudinzinho.ui
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -8,6 +11,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -15,6 +19,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.kinderman.pudinzinho.core.LyricsTimeline
@@ -45,7 +52,7 @@ fun PlayerScreen(state: AppUiState, playback: PlaybackState, positionMs: Long,
                 Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
                     Column(Modifier.width(320.dp).fillMaxHeight().verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        TrackControls(playback, positionMs, toggle, previous, next, seek)
+                        TrackControls(playback, positionMs, toggle, previous, next, seek, largeCover = true)
                         OffsetControls(state.lyricOffsetMs, adjustOffset)
                     }
                     LyricsPanel(state, positionMs, track.uri, retryLyrics, Modifier.weight(1f))
@@ -63,13 +70,27 @@ fun PlayerScreen(state: AppUiState, playback: PlaybackState, positionMs: Long,
 
 @Composable
 private fun TrackControls(playback: PlaybackState, positionMs: Long, toggle: () -> Unit,
-    previous: () -> Unit, next: () -> Unit, seek: (Long) -> Unit) {
+    previous: () -> Unit, next: () -> Unit, seek: (Long) -> Unit, largeCover: Boolean = false) {
     val track = playback.track ?: return
+    val context = LocalContext.current
     var dragging by rememberSaveable(track.uri) { mutableStateOf(false) }
     var scrubber by rememberSaveable(track.uri) { mutableFloatStateOf(0f) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(track.title, style = MaterialTheme.typography.headlineMedium, maxLines = 2)
-        Text(track.artist, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (largeCover) playback.cover?.let { cover ->
+            Image(cover.asImageBitmap(), "Capa de ${track.album}", Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(24.dp)))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (!largeCover) playback.cover?.let { cover ->
+                Image(cover.asImageBitmap(), "Capa de ${track.album}", Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(track.title, style = MaterialTheme.typography.headlineMedium, maxLines = 2)
+                Text(track.artist, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        TextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(track.uri))) } }) {
+            Text("Abrir no Spotify")
+        }
         Slider(value = if (dragging) scrubber else positionMs.toFloat().coerceAtMost(track.durationMs.toFloat()),
             onValueChange = { dragging = true; scrubber = it },
             onValueChangeFinished = { seek(scrubber.toLong()); dragging = false },
