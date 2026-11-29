@@ -41,15 +41,15 @@ Sem Client ID, o aplicativo compila e abre as lembranças e as configurações. 
 ## Build e testes
 
 ```sh
-./gradlew :core:test :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
+./gradlew :core:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:assembleRelease
 ./gradlew :app:connectedDebugAndroidTest
 ```
 
 APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
-O workflow Android executa em pushes para main e branches feat/fix/bug/docs, em PRs e manualmente. Configure a variável de repositório `SPOTIFY_CLIENT_ID` para gerar APKs com conexão habilitada. O Client ID é público; não configure Client Secret.
+O workflow Android compartilha o grupo de concorrência entre push e PR para evitar builds duplicados da mesma branch. O job de interface roda após o build. Executa em pushes para main e branches feat/fix/bug/docs, em PRs e manualmente. Configure a variável ou o secret de repositório `SPOTIFY_CLIENT_ID` para gerar APKs com conexão habilitada. O Client ID é público; não configure Client Secret.
 
-O artefato `pudinzinho-debug-<run>` contém o APK. `ui-screenshots` contém capturas claras/escuras e de lembranças. Os APKs debug usam a assinatura do ambiente de build; registre o fingerprint correspondente para testar o App Remote. O relatório `signing-report.txt` fica em `validation-reports`.
+O artefato `pudinzinho-debug-<run>` contém o APK. Capturas são exportadas pelo TestStorage/AGP antes da desinstalação dos aplicativos de teste; o CI verifica que os três PNGs esperados existem e são válidos. `ui-screenshots` contém capturas claras/escuras e de lembranças. Os APKs debug usam a assinatura do ambiente de build; registre o fingerprint correspondente para testar o App Remote. O relatório `signing-report.txt` fica em `validation-reports`.
 
 Para manter a mesma assinatura **debug** entre builds, execute `bash scripts/create-debug-keystore.sh` e crie o secret opcional `ANDROID_DEBUG_KEYSTORE_BASE64` com o conteúdo do arquivo `.local/debug.keystore.base64`. O script usa os parâmetros padrão de debug do Android. Essa chave é somente para testes; não é uma chave de distribuição release.
 
@@ -57,7 +57,7 @@ Para manter a mesma assinatura **debug** entre builds, execute `bash scripts/cre
 
 | Tipo | Nome | Necessidade |
 |---|---|---|
-| Variable | `SPOTIFY_CLIENT_ID` | Habilitar a conexão Spotify no APK do CI. |
+| Variable ou Secret | `SPOTIFY_CLIENT_ID` | Habilitar a conexão Spotify no APK do CI. |
 | Secret | `ANDROID_DEBUG_KEYSTORE_BASE64` | Opcional: manter assinatura debug e fingerprint estáveis entre builds. |
 
 Não configurar Client Secret, senhas das contas ou tokens Spotify. O app usa PKCE e mantém a sessão no dispositivo.
@@ -84,3 +84,5 @@ Dependências são fixadas em `gradle/libs.versions.toml`. O SDK oficial está e
 ## Créditos
 
 Ilustração e cartões: projeto original de [marizitoss](https://github.com/marizitoss/pudinzinho), mantidos como parte do presente do casal. Pixelify Sans: licença OFL incluída em `docs/licenses`. SDK Spotify: licença incluída no mesmo diretório.
+
+A preparação para merge e os critérios de validação estão em [docs/integration.md](docs/integration.md).

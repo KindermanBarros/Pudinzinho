@@ -46,6 +46,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     private var foreground = false
     private var ticker: Job? = null
     private var searchJob: Job? = null
+    private var playlistsJob: Job? = null
     private var lyricsJob: Job? = null
     private var sessionJob: Job? = null
     private var loadedPlaylists = false
@@ -124,7 +125,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
 
     fun loadPlaylists(force: Boolean = false) {
         if (state.value.partner == null || state.value.loadingPlaylists || (loadedPlaylists && !force)) return
-        viewModelScope.launch {
+        playlistsJob = viewModelScope.launch {
             mutableState.update { it.copy(loadingPlaylists = true) }
             runAction {
                 val playlists = container.spotify.playlists()
@@ -164,7 +165,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
 
     fun clearError() { mutableState.update { it.copy(error = null) } }
     fun logout() {
-        sessionJob?.cancel(); searchJob?.cancel(); lyricsJob?.cancel()
+        sessionJob?.cancel(); searchJob?.cancel(); lyricsJob?.cancel(); playlistsJob?.cancel()
         container.player.clear()
         container.auth.logout()
         loadedPlaylists = false

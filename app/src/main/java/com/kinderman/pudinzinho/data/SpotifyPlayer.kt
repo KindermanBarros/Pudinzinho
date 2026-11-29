@@ -75,8 +75,11 @@ class SpotifyPlayer(private val context: Context) {
                         }.setErrorCallback { /* Missing artwork does not stop the player. */ }
                     }
                 }
-                updates.setErrorCallback { error ->
-                    if (attempt == generation) mutableState.value = mutableState.value.copy(error = error.message ?: "Player desconectado.")
+                updates.setErrorCallback { _ ->
+                    if (attempt == generation) {
+                        disconnect()
+                        mutableState.value = mutableState.value.copy(error = "Player desconectado. Conecte a reprodução novamente.")
+                    }
                 }
             }
             override fun onFailure(error: Throwable) {
