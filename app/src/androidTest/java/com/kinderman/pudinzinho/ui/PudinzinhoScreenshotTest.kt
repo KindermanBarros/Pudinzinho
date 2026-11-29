@@ -4,10 +4,9 @@ import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.platform.io.PlatformTestStorageRegistry
 import org.junit.Rule
 import org.junit.Test
-import java.io.File
 
 class PudinzinhoScreenshotTest {
     @get:Rule val compose = createComposeRule()
@@ -37,9 +36,8 @@ class PudinzinhoScreenshotTest {
 
     private fun screenshot(name: String) {
         compose.waitForIdle()
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val folder = File(context.getExternalFilesDir(null), "screenshots").apply { mkdirs() }
-        File(folder, "$name.png").outputStream().use { out ->
+        // AGP pulls TestStorage outputs before uninstalling the target application.
+        PlatformTestStorageRegistry.getInstance().openOutputFile("screenshots/$name.png").use { out ->
             compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, out)
         }
     }

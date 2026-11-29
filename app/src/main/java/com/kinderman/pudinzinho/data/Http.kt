@@ -6,7 +6,6 @@ import okhttp3.Callback
 import okhttp3.Request
 import okhttp3.Response
 import java.io.IOException
-import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 class HttpFailure(val status: Int, val retryAfter: String? = null) : IOException(
@@ -26,11 +25,16 @@ suspend fun Call.awaitText(): String = suspendCancellableCoroutine { continuatio
             if (continuation.isActive) continuation.resumeWithException(e)
         }
         override fun onResponse(call: Call, response: Response) {
-            response.use {
-                if (!continuation.isActive) return
-                if (!it.isSuccessful) continuation.resumeWithException(HttpFailure(it.code, it.header("Retry-After")))
-                else continuation.resume(it.body?.string().orEmpty())
+            val result = try {
+                Result.success(response.use {
+                    if (!it.isSuccessful) throw HttpFailure(it.code, it.header("Retry-After"))
+                    it.body?.string().orEmpty()
+                })
+            } catch (error: Exception) {
+                // Body reads can fail after onResponse; propagate instead of leaving the coroutine suspended.
+                Result.failure(error)
             }
+            if (continuation.isActive) continuation.resumeWith(result)
         }
     })
 }
