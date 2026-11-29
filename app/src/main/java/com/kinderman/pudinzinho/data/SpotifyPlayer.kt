@@ -32,6 +32,8 @@ class SpotifyPlayer(private val context: Context) {
     val state = mutableState.asStateFlow()
     private var remote: SpotifyAppRemote? = null
     private var subscription: Subscription<PlayerState>? = null
+    private var stateRevision = 0L
+    val revision get() = stateRevision
     private var generation = 0
     private var connectionStartedAtMs = 0L
 
@@ -83,7 +85,7 @@ class SpotifyPlayer(private val context: Context) {
         if (appRemote?.isConnected != true) {
             if (mutableState.value.connecting &&
                 SystemClock.elapsedRealtime() - connectionStartedAtMs < 15_000) return
-            disconnect()
+            if (remote != null || mutableState.value.connecting || mutableState.value.connected) disconnect()
             connect()
             return
         }
@@ -103,6 +105,7 @@ class SpotifyPlayer(private val context: Context) {
     }
 
     private fun applyPlayerState(appRemote: SpotifyAppRemote, player: PlayerState, attempt: Int) {
+        stateRevision++
         val track = player.track?.let {
             MusicTrack(it.uri, it.name, it.artists.joinToString(", ") { artist -> artist.name }, it.album.name, it.duration)
         }
@@ -126,7 +129,20 @@ class SpotifyPlayer(private val context: Context) {
         }
     }
 
+    /** The SDK remains authoritative; Web API supplies display data while it is disconnected. */
+    fun applyWebPlayback(snapshot: WebPlayback?, expectedRevision: Long) {
+        if (stateRevision != expectedRevision || remote?.isConnected == true) return
+        val current = mutableState.value
+        val track = snapshot?.track
+        mutableState.value = current.copy(connected = false, track = track, cover = null,
+            paused = snapshot?.playing != true, canSeek = false, canSkipNext = false, canSkipPrevious = false,
+            anchor = PlaybackAnchor(snapshot?.progressMs ?: 0L,
+                snapshot?.observedAtMs ?: SystemClock.elapsedRealtime(),
+                if (snapshot?.playing == true && track != null) 1f else 0f, track?.durationMs ?: 0L))
+    }
+
     fun disconnect() {
+        stateRevision++
         refreshPolicy.reset()
         generation++
         subscription?.cancel()

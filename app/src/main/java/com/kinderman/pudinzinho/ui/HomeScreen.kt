@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.kinderman.pudinzinho.R
 import com.kinderman.pudinzinho.core.Couple
 import com.kinderman.pudinzinho.data.PlaybackState
@@ -91,7 +92,10 @@ fun SettingsScreen(state: AppUiState, configured: Boolean, login: () -> Unit, lo
         Text(state.partner?.let { "Conectado como ${it.name}" } ?: "Conecte sua conta para ouvir e explorar as playlists.")
         if (!configured) Text("A conexão Spotify será habilitada quando o Client ID for configurado nesta versão.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (state.partner == null) Button(onClick = login) { Text("Conectar Spotify") }
-        else OutlinedButton(onClick = logout) { Text("Desconectar Spotify") }
+        else {
+            OutlinedButton(onClick = login) { Text("Atualizar acesso ao Spotify") }
+            OutlinedButton(onClick = logout) { Text("Desconectar Spotify") }
+        }
         HorizontalDivider()
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) { Text("Rosa à meia-noite"); Text("Ativar tema escuro", style = MaterialTheme.typography.bodySmall) }
@@ -111,6 +115,7 @@ fun MiniPlayer(state: PlaybackState, toggle: () -> Unit, open: () -> Unit) {
     Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.primaryContainer) {
         Row(Modifier.clickable(onClick = open).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (state.cover != null) Image(state.cover.asImageBitmap(), "Capa da música", Modifier.size(36.dp))
+            else if (state.track?.imageUrl != null) AsyncImage(state.track.imageUrl, "Capa da música", Modifier.size(36.dp))
             else Icon(Icons.Rounded.MusicNote, null)
             Column(Modifier.weight(1f).padding(12.dp)) {
                 Text(state.track?.title.orEmpty(), maxLines = 1, style = MaterialTheme.typography.titleSmall)

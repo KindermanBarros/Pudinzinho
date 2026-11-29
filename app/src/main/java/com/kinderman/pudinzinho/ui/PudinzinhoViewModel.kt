@@ -9,7 +9,8 @@ import com.kinderman.pudinzinho.core.LyricsDocument
 import com.kinderman.pudinzinho.core.Partner
 import com.kinderman.pudinzinho.data.MusicPlaylist
 import com.kinderman.pudinzinho.data.MusicTrack
-import com.kinderman.pudinzinho.data.PlaybackState
+import com.kinderman.pudinzinho.data.MusicCollection
+import com.kinderman.pudinzinho.data.HttpFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -27,6 +28,14 @@ data class AppUiState(
     val error: String? = null,
     val searchResults: List<MusicTrack> = emptyList(),
     val searching: Boolean = false,
+    val collection: MusicCollection = MusicCollection.Search,
+    val catalogQuery: String = "",
+    val nextCursor: String? = null,
+    val catalogError: String? = null,
+    val selectedPlaylist: MusicPlaylist? = null,
+    val needsMusicAuthorization: Boolean = false,
+    val playbackDevice: String? = null,
+    val playbackApiError: String? = null,
     val playlists: List<MusicPlaylist> = emptyList(),
     val loadingPlaylists: Boolean = false,
     val lyrics: LyricsDocument? = null,
@@ -46,6 +55,8 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     private var foreground = false
     private var ticker: Job? = null
     private var playbackRefreshJob: Job? = null
+    private var webPlaybackJob: Job? = null
+    private var lastWebRefreshMs = -15_000L
     private var searchJob: Job? = null
     private var playlistsJob: Job? = null
     private var lyricsJob: Job? = null
@@ -85,8 +96,12 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
 
     private suspend fun identify() {
         val partner = container.spotify.currentPartner()
-        mutableState.update { it.copy(partner = partner, error = null) }
-        if (foreground) container.player.connect(showAuthView = true)
+        mutableState.update { it.copy(partner = partner, error = null,
+            needsMusicAuthorization = container.auth.needsMusicAuthorization()) }
+        if (foreground) {
+            container.player.connect(showAuthView = true)
+            refreshWebPlayback(force = true)
+        }
     }
 
     fun start() {
@@ -96,7 +111,10 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         playbackRefreshJob = viewModelScope.launch {
             while (true) {
                 delay(5_000)
-                if (state.value.partner != null) container.player.refresh()
+                if (state.value.partner != null) {
+                    container.player.refresh()
+                    refreshWebPlayback()
+                }
             }
         }
         ticker?.cancel()
@@ -112,10 +130,12 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         foreground = false
         ticker?.cancel()
         playbackRefreshJob?.cancel()
+        webPlaybackJob?.cancel()
         container.player.disconnect()
     }
     fun resume() {
         if (state.value.partner != null) container.player.refresh(force = true)
+        refreshWebPlayback(force = true)
         if (loadedPlaylists) loadPlaylists(force = true)
     }
     fun reconnect() { if (state.value.partner != null) container.player.connect(showAuthView = true) }
@@ -130,16 +150,66 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         } else container.player.play(uri)
     }
 
-    fun search(query: String) {
-        searchJob?.cancel()
-        if (query.isBlank()) { mutableState.update { it.copy(searchResults = emptyList(), searching = false) }; return }
-        searchJob = viewModelScope.launch {
-            mutableState.update { it.copy(searching = true) }
-            runAction {
-                val results = container.spotify.search(query.trim())
-                mutableState.update { it.copy(searchResults = results) }
+    private fun refreshWebPlayback(force: Boolean = false) {
+        if (!foreground || state.value.partner == null || webPlaybackJob?.isActive == true ||
+            !container.auth.hasScope("user-read-playback-state")) return
+        val now = SystemClock.elapsedRealtime()
+        if (!force && now - lastWebRefreshMs < 15_000) return
+        lastWebRefreshMs = now
+        val revision = container.player.revision
+        webPlaybackJob = viewModelScope.launch {
+            try {
+                val snapshot = container.spotify.playback()
+                container.player.applyWebPlayback(snapshot, revision)
+                mutableState.update { it.copy(playbackDevice = snapshot?.deviceName, playbackApiError = null) }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                mutableState.update { it.copy(playbackApiError = e.message) }
             }
-            mutableState.update { it.copy(searching = false) }
+        }
+    }
+
+    fun search(query: String) {
+        if (query.isBlank()) return
+        loadCollection(MusicCollection.Search, query = query.trim())
+    }
+
+    fun browse(source: MusicCollection) {
+        if (source == MusicCollection.Search) {
+            searchJob?.cancel()
+            mutableState.update { it.copy(collection = source, selectedPlaylist = null,
+                searchResults = emptyList(), nextCursor = null, catalogError = null, searching = false) }
+        } else loadCollection(source)
+    }
+
+    fun openPlaylist(playlist: MusicPlaylist) = loadCollection(MusicCollection.Playlist, playlist = playlist)
+    fun moreTracks() {
+        val current = state.value
+        if (current.searching || current.nextCursor == null) return
+        loadCollection(current.collection, current.catalogQuery, current.selectedPlaylist, current.nextCursor)
+    }
+    fun retryTracks() {
+        val current = state.value
+        loadCollection(current.collection, current.catalogQuery, current.selectedPlaylist)
+    }
+
+    private fun loadCollection(source: MusicCollection, query: String = "",
+        playlist: MusicPlaylist? = null, cursor: String? = null) {
+        searchJob?.cancel()
+        mutableState.update { it.copy(collection = source, catalogQuery = query, selectedPlaylist = playlist,
+            searchResults = if (cursor == null) emptyList() else it.searchResults,
+            nextCursor = if (cursor == null) null else cursor, searching = true, catalogError = null) }
+        searchJob = viewModelScope.launch {
+            try {
+                val page = container.spotify.tracks(source, cursor, query, playlist?.id)
+                mutableState.update { it.copy(searchResults = if (cursor == null) page.tracks else it.searchResults + page.tracks,
+                    nextCursor = page.nextCursor, searching = false) }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                mutableState.update { it.copy(searching = false, catalogError = if (e is HttpFailure && e.status == 403)
+                    "Não foi possível acessar estas músicas. Atualize o acesso ao Spotify nas configurações ou abra a playlist no Spotify."
+                    else e.message) }
+            }
         }
     }
 
@@ -185,7 +255,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
 
     fun clearError() { mutableState.update { it.copy(error = null) } }
     fun logout() {
-        sessionJob?.cancel(); searchJob?.cancel(); lyricsJob?.cancel(); playlistsJob?.cancel()
+        sessionJob?.cancel(); searchJob?.cancel(); lyricsJob?.cancel(); playlistsJob?.cancel(); webPlaybackJob?.cancel()
         container.player.clear()
         container.auth.logout()
         loadedPlaylists = false
