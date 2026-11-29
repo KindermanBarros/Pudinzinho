@@ -23,7 +23,7 @@ class SpotifyAuth(
         val verifier = Pkce.randomValue()
         val state = Pkce.randomValue()
         store.write("pending", JSONObject().put("verifier", verifier).put("state", state)
-            .put("created", System.currentTimeMillis()).toString())
+            .put("scope", SCOPES).put("created", System.currentTimeMillis()).toString())
         return Uri.parse("https://accounts.spotify.com/authorize").buildUpon()
             .appendQueryParameter("client_id", clientId)
             .appendQueryParameter("response_type", "code")
@@ -31,7 +31,7 @@ class SpotifyAuth(
             .appendQueryParameter("code_challenge_method", "S256")
             .appendQueryParameter("code_challenge", Pkce.challenge(verifier))
             .appendQueryParameter("state", state)
-            .appendQueryParameter("scope", "user-read-private app-remote-control playlist-read-private playlist-read-collaborative")
+            .appendQueryParameter("scope", SCOPES)
             .appendQueryParameter("show_dialog", "true")
             .build()
     }
@@ -53,7 +53,7 @@ class SpotifyAuth(
             .add("client_id", clientId)
             .add("code_verifier", pending.getString("verifier")).build()
         try {
-            saveToken(tokenRequest(body), null)
+            saveToken(tokenRequest(body), null, pending.optString("scope"))
         } catch (e: HttpFailure) {
             throw IllegalStateException("O Spotify recusou a conclusão do login (HTTP ${e.status}). Inicie a conexão novamente.", e)
         }
@@ -69,7 +69,7 @@ class SpotifyAuth(
         val body = FormBody.Builder().add("grant_type", "refresh_token").add("refresh_token", refresh)
             .add("client_id", clientId).build()
         try {
-            saveToken(tokenRequest(body), refresh)
+            saveToken(tokenRequest(body), refresh, token.optString("scope"))
         } catch (e: HttpFailure) {
             if (e.status == 400 || e.status == 401) store.clear()
             throw e
@@ -80,14 +80,28 @@ class SpotifyAuth(
         Request.Builder().url("https://accounts.spotify.com/api/token").post(body).identify().build()
     ).awaitText())
 
-    private fun saveToken(response: JSONObject, existingRefresh: String?): String {
+    private fun saveToken(response: JSONObject, existingRefresh: String?, existingScope: String): String {
         val access = response.getString("access_token")
         val refresh = response.optString("refresh_token").takeIf { it.isNotBlank() } ?: existingRefresh
         val token = JSONObject().put("access_token", access)
             .put("expires_at", System.currentTimeMillis() + response.getLong("expires_in") * 1000)
+            .put("scope", if (response.has("scope")) response.getString("scope") else existingScope)
         refresh?.let { token.put("refresh_token", it) }
         store.write("token", token.toString())
         return access
+    }
+
+    fun hasScope(scope: String): Boolean = store.read("token")?.let {
+        JSONObject(it).optString("scope").split(" ").contains(scope)
+    } == true
+
+    fun needsMusicAuthorization() = MUSIC_SCOPES.any { !hasScope(it) }
+
+    companion object {
+        val MUSIC_SCOPES = listOf("user-read-playback-state", "user-read-currently-playing",
+            "user-library-read", "user-top-read", "user-read-recently-played")
+        val SCOPES = (listOf("user-read-private", "app-remote-control", "playlist-read-private",
+            "playlist-read-collaborative") + MUSIC_SCOPES).joinToString(" ")
     }
 
     fun hasSession() = store.read("token") != null

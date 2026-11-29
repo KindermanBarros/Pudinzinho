@@ -2,6 +2,11 @@ package com.kinderman.pudinzinho.ui
 
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.itemsIndexed
+import com.kinderman.pudinzinho.data.MusicCollection
+import com.kinderman.pudinzinho.data.MusicPlaylist
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -24,19 +29,54 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 
 @Composable
-fun SearchScreen(state: AppUiState, search: (String) -> Unit, play: (String) -> Unit, login: () -> Unit) {
+fun SearchScreen(state: AppUiState, search: (String) -> Unit, play: (String) -> Unit, login: () -> Unit,
+    browse: (MusicCollection) -> Unit, more: () -> Unit, retry: () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("A nossa trilha", style = MaterialTheme.typography.headlineLarge)
         Text("Encontre aquela que faz lembrar da gente.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (state.partner == null) { ConnectCard(login); return@Column }
-        OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(),
-            label = { Text("Música ou artista") }, singleLine = true,
-            trailingIcon = { IconButton(onClick = { search(query) }) { Icon(Icons.Rounded.Search, "Buscar") } }, shape = RoundedCornerShape(20.dp))
-        Button(onClick = { search(query) }, enabled = query.isNotBlank() && !state.searching) { Text("Buscar músicas") }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MusicCollection.entries.filter { it != MusicCollection.Playlist }.forEach { source ->
+                FilterChip(selected = state.collection == source, onClick = { browse(source) }, label = { Text(source.label) })
+            }
+        }
+        if (state.collection == MusicCollection.Search) {
+            OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(),
+                label = { Text("Música ou artista") }, singleLine = true,
+                trailingIcon = { IconButton(onClick = { search(query) }) { Icon(Icons.Rounded.Search, "Buscar") } }, shape = RoundedCornerShape(20.dp))
+            Button(onClick = { search(query) }, enabled = query.isNotBlank() && !state.searching) { Text("Buscar músicas") }
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (state.collection == MusicCollection.Top) "Seu top dos últimos seis meses" else state.collection.label,
+                    modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = retry, enabled = !state.searching) { Text("Atualizar") }
+            }
+        }
+        TrackResults(state, play, more, retry, Modifier.weight(1f))
+    }
+}
+
+@Composable
+fun PlaylistTracksScreen(state: AppUiState, play: (String) -> Unit, more: () -> Unit, retry: () -> Unit) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(state.selectedPlaylist?.name ?: "Playlist", style = MaterialTheme.typography.headlineMedium)
+        TextButton(onClick = retry, enabled = !state.searching) { Text("Atualizar músicas") }
+        TrackResults(state, play, more, retry, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun TrackResults(state: AppUiState, play: (String) -> Unit, more: () -> Unit, retry: () -> Unit, modifier: Modifier) {
+    Column(modifier) {
         if (state.searching) LinearProgressIndicator(Modifier.fillMaxWidth())
+        state.catalogError?.let { MessageBanner(it, "Tentar novamente", retry) }
+        if (!state.searching && state.catalogError == null && state.searchResults.isEmpty()) {
+            Text(if (state.collection == MusicCollection.Search && state.catalogQuery.isBlank())
+                "Busque uma música ou explore suas coleções." else "Nenhuma música encontrada nesta consulta.", Modifier.padding(vertical = 12.dp))
+        }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-            items(state.searchResults, key = { it.uri }) { track ->
+            itemsIndexed(state.searchResults, key = { index, track -> "$index:${track.uri}" }) { _, track ->
                 OutlinedCard(onClick = { play(track.uri) }, shape = RoundedCornerShape(20.dp)) {
                     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -49,12 +89,15 @@ fun SearchScreen(state: AppUiState, search: (String) -> Unit, play: (String) -> 
                     }
                 }
             }
+            if (state.nextCursor != null) item {
+                OutlinedButton(onClick = more, enabled = !state.searching, modifier = Modifier.fillMaxWidth()) { Text("Carregar mais músicas") }
+            }
         }
     }
 }
 
 @Composable
-fun TogetherScreen(state: AppUiState, refresh: () -> Unit, play: (String) -> Unit, openLink: (String) -> Unit, login: () -> Unit) {
+fun TogetherScreen(state: AppUiState, refresh: () -> Unit, play: (String) -> Unit, openLink: (String) -> Unit, login: () -> Unit, browse: (MusicPlaylist) -> Unit) {
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("Nós dois ♡", style = MaterialTheme.typography.headlineLarge)
         Text("Um lugar para as nossas playlists.", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -72,6 +115,7 @@ fun TogetherScreen(state: AppUiState, refresh: () -> Unit, play: (String) -> Uni
                         Text(playlist.name, style = MaterialTheme.typography.titleMedium)
                         Text(if (playlist.collaborative) "Compartilhada · ${playlist.owner}" else playlist.owner,
                             style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = { browse(playlist) }) { Text("Ver músicas") }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilledTonalButton(onClick = { play(playlist.uri) }) { Text("Ouvir") }
                             TextButton(onClick = { openLink("https://open.spotify.com/playlist/${playlist.id}") }) { Text("Spotify") }

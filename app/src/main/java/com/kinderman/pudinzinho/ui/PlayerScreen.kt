@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.kinderman.pudinzinho.core.LyricsTimeline
 import com.kinderman.pudinzinho.data.PlaybackState
 import java.util.Locale
@@ -38,6 +39,7 @@ fun PlayerScreen(state: AppUiState, playback: PlaybackState, positionMs: Long,
             Text("A nossa música", style = MaterialTheme.typography.headlineLarge)
             Text("Escolha uma música em Descobrir ou abra sua playlist no Spotify.")
             playback.error?.let { Text(it) }
+            state.playbackApiError?.let { Text(it) }
             if (state.partner != null) Button(onClick = reconnect, enabled = !playback.connecting) {
                 Text(if (playback.connecting) "Conectando…" else "Conectar reprodução")
             }
@@ -45,6 +47,8 @@ fun PlayerScreen(state: AppUiState, playback: PlaybackState, positionMs: Long,
         return
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
+        state.playbackDevice?.let { Text("Tocando em $it", style = MaterialTheme.typography.labelMedium) }
+        state.playbackApiError?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         if (!playback.connected) MessageBanner(playback.error ?: "Reprodução desconectada", "Conectar", reconnect)
         else playback.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         BoxWithConstraints(Modifier.weight(1f)) {
@@ -79,7 +83,11 @@ private fun TrackControls(playback: PlaybackState, positionMs: Long, toggle: () 
         if (largeCover) playback.cover?.let { cover ->
             Image(cover.asImageBitmap(), "Capa de ${track.album}", Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(24.dp)))
         }
+        if (largeCover && playback.cover == null && track.imageUrl != null)
+            AsyncImage(track.imageUrl, "Capa de ${track.album}", Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(24.dp)))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (!largeCover && playback.cover == null && track.imageUrl != null)
+                AsyncImage(track.imageUrl, "Capa de ${track.album}", Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)))
             if (!largeCover) playback.cover?.let { cover ->
                 Image(cover.asImageBitmap(), "Capa de ${track.album}", Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)))
             }
