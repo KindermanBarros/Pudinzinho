@@ -34,6 +34,7 @@ O release compilado pelo CI é usado para verificar o processamento R8; não con
 
 - Substituir coleta ADB após a desinstalação por TestStorage, coletado pelo AGP durante os testes.
 - Aceitar Client ID configurado como secret ou variável.
+- Usar as regras de consumidor do AAR, sem preservar todo o SDK e seu adaptador Jackson opcional. O aplicativo usa Gson; somente referências opcionais Jackson e a anotação estática ausente são dispensadas no R8.
 - Propagar falhas durante a leitura do corpo HTTP, sem deixar a coroutine suspensa.
 - Cancelar a consulta de playlists ao desconectar a conta.
 - Desconectar e congelar o progresso quando a assinatura de eventos do player falhar.
