@@ -32,7 +32,7 @@ class SpotifyAuth(private val store: SecureStore, private val http: OkHttpClient
     }
 
     suspend fun complete(uri: Uri) = mutex.withLock {
-        require(uri.scheme == "pudinzinho" && uri.host == "spotify" && uri.path == "/callback") {
+        require(isSpotifyCallback(uri)) {
             "Retorno de autenticação inválido."
         }
         val pending = store.read("pending")?.let(::JSONObject)
