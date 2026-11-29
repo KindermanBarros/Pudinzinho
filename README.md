@@ -47,18 +47,26 @@ Sem Client ID, o aplicativo compila e abre as lembranças e as configurações. 
 
 APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
-O workflow Android compartilha o grupo de concorrência entre push e PR para evitar builds duplicados da mesma branch. O job de interface roda após o build. Executa em pushes para main e branches feat/fix/bug/docs, em PRs e manualmente. Configure a variável ou o secret de repositório `SPOTIFY_CLIENT_ID` para gerar APKs com conexão habilitada. O Client ID é público; não configure Client Secret.
+O workflow Android valida a assinatura fixa de `config/debug-signing.sha1` antes de disponibilizar qualquer APK. O workflow Android compartilha o grupo de concorrência entre push e PR para evitar builds duplicados da mesma branch. O job de interface roda após o build. Executa em pushes para main e branches feat/fix/bug/docs, em PRs e manualmente. Configure a variável ou o secret de repositório `SPOTIFY_CLIENT_ID` para gerar APKs com conexão habilitada. O Client ID é público; não configure Client Secret.
 
 O artefato `pudinzinho-debug-<run>` contém o APK. Capturas são exportadas pelo TestStorage/AGP antes da desinstalação dos aplicativos de teste; o CI verifica que os três PNGs esperados existem e são válidos. `ui-screenshots` contém capturas claras/escuras e de lembranças. Os APKs debug usam a assinatura do ambiente de build; registre o fingerprint correspondente para testar o App Remote. O relatório `signing-report.txt` fica em `validation-reports`.
 
-Para manter a mesma assinatura **debug** entre builds, execute `bash scripts/create-debug-keystore.sh` e crie o secret opcional `ANDROID_DEBUG_KEYSTORE_BASE64` com o conteúdo do arquivo `.local/debug.keystore.base64`. O script usa os parâmetros padrão de debug do Android. Essa chave é somente para testes; não é uma chave de distribuição release.
+A assinatura distribuída deve permanecer igual à da versão **0.1.3**:
+
+`9C:DB:1D:AF:9A:A8:D5:F1:8F:BD:FD:4C:C0:C2:72:9F:F6:4B:49:8F`.
+
+O secret `ANDROID_DEBUG_KEYSTORE_BASE64` é obrigatório para os builds distribuíveis do CI. Ele precisa conter o keystore original dessa versão, com alias `androiddebugkey` e senha debug `android`. O CI rejeita uma chave diferente, nunca gera substituta e confere a assinatura do APK pronto antes do upload. O job de testes de interface pode usar uma assinatura temporária, pois seu APK não é distribuído.
+
+Se você possui o keystore original, execute `bash scripts/create-debug-keystore.sh /caminho/original.keystore` e configure o secret com o arquivo `.local/debug.keystore.base64`. O script apenas valida e codifica a chave existente. Não cria outra.
+
+A chave privada do build 0.1.3 não foi preservada nos artefatos do CI. O APK contém o certificado público, que não permite reconstruir essa chave. Enquanto o keystore original não estiver disponível no secret, novos APKs ficam bloqueados. A release 0.1.3 existente permanece disponível.
 
 ## Variáveis e secrets do GitHub
 
 | Tipo | Nome | Necessidade |
 |---|---|---|
 | Variable ou Secret | `SPOTIFY_CLIENT_ID` | Habilitar a conexão Spotify no APK do CI. |
-| Secret | `ANDROID_DEBUG_KEYSTORE_BASE64` | Opcional: manter assinatura debug e fingerprint estáveis entre builds. |
+| Secret | `ANDROID_DEBUG_KEYSTORE_BASE64` | Obrigatório no CI: keystore original da versão 0.1.3, com o SHA-1 fixado. |
 
 Não configurar Client Secret, senhas das contas ou tokens Spotify. O app usa PKCE e mantém a sessão no dispositivo.
 

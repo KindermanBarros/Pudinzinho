@@ -9,3 +9,6 @@ local.properties
 .env
 captures/
 .local/
+
+__pycache__/
+*.pyc

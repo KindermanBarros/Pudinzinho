@@ -36,9 +36,13 @@ android {
         }
     }
     signingConfigs.getByName("debug") {
-        providers.environmentVariable("PUDINZINHO_DEBUG_KEYSTORE").orNull?.let { path ->
-            storeFile = file(path)
+        val configuredKeystore = providers.environmentVariable("PUDINZINHO_DEBUG_KEYSTORE").orNull
+        val fixedSigningRequired = providers.gradleProperty("PUDINZINHO_REQUIRE_FIXED_SIGNING")
+            .map { it.toBoolean() }.getOrElse(false)
+        check(!fixedSigningRequired || configuredKeystore?.let { file(it).isFile } == true) {
+            "A chave original da versão 0.1.3 é obrigatória para gerar APKs distribuíveis."
         }
+        configuredKeystore?.let { storeFile = file(it) }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
