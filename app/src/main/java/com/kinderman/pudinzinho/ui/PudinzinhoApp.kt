@@ -21,7 +21,7 @@ import androidx.navigation3.ui.NavDisplay
 import kotlinx.serialization.Serializable
 
 @Serializable
-enum class Screen : NavKey { Home, Search, Together, Memories, Player, Settings }
+enum class Screen : NavKey { Home, Search, Together, Memories, Player, Settings, Playlist }
 private data class Tab(val screen: Screen, val label: String, val icon: ImageVector)
 private val tabs = listOf(Tab(Screen.Home, "Início", Icons.Rounded.FavoriteBorder),
     Tab(Screen.Search, "Descobrir", Icons.Rounded.Search),
@@ -58,7 +58,7 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                     Scaffold(modifier = Modifier.weight(1f), containerColor = MaterialTheme.colorScheme.background,
                         topBar = {
                             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                if (current == Screen.Player || current == Screen.Settings) {
+                                if (current == Screen.Player || current == Screen.Settings || current == Screen.Playlist) {
                                     IconButton(onClick = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) }) {
                                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Voltar")
                                     }
@@ -84,6 +84,8 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                         Column(Modifier.fillMaxSize().padding(padding)) {
                             if (state.busy) Text("Concluindo conexão com o Spotify…", Modifier.padding(16.dp),
                                 style = MaterialTheme.typography.bodyMedium)
+                            if (state.needsMusicAuthorization && state.partner != null)
+                                MessageBanner("Autorize o acesso às suas músicas e ao que está tocando.", "Autorizar", login)
                             state.error?.let { MessageBanner(it, "Fechar", model::clearError) }
                             NavDisplay(backStack = backStack, modifier = Modifier.weight(1f),
                                 onBack = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
@@ -91,8 +93,11 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                     entry<Screen> { screen ->
                                         when (screen) {
                                             Screen.Home -> HomeScreen(state, login, { navigate(Screen.Memories) }, { navigate(Screen.Search) }, { navigate(Screen.Player) })
-                                            Screen.Search -> SearchScreen(state, model::search, model::play, login)
-                                            Screen.Together -> TogetherScreen(state, { model.loadPlaylists(true) }, model::play, openLink, login)
+                                            Screen.Search -> SearchScreen(state, model::search, model::play, login, model::browse, model::moreTracks, model::retryTracks)
+                                            Screen.Together -> TogetherScreen(state, { model.loadPlaylists(true) }, model::play, openLink, login) {
+                                                model.openPlaylist(it); navigate(Screen.Playlist)
+                                            }
+                                            Screen.Playlist -> PlaylistTracksScreen(state, model::play, model::moreTracks, model::retryTracks)
                                             Screen.Memories -> MemoriesScreen()
                                             Screen.Player -> {
                                                 val position by model.position.collectAsStateWithLifecycle()
@@ -110,5 +115,9 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
             }
         }
     }
-    LaunchedEffect(current, state.partner) { if (current == Screen.Together) model.loadPlaylists() }
+    LaunchedEffect(current, state.partner) {
+        if (current == Screen.Together) model.loadPlaylists()
+        if (current == Screen.Search && state.collection == com.kinderman.pudinzinho.data.MusicCollection.Playlist)
+            model.browse(com.kinderman.pudinzinho.data.MusicCollection.Search)
+    }
 }
