@@ -4,11 +4,27 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.kinderman.pudinzinho.MainActivity
+import android.content.Intent
+import android.net.Uri
+import androidx.test.platform.app.InstrumentationRegistry
+import com.kinderman.pudinzinho.data.SecureStore
+import org.json.JSONObject
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertFalse
+import org.junit.rules.ExternalResource
+import org.junit.rules.RuleChain
 import org.junit.Rule
 import org.junit.Test
 
 class NavigationSmokeTest {
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    private val compose = createAndroidComposeRule<MainActivity>()
+    private val resetTheme = object : ExternalResource() {
+        override fun before() {
+            InstrumentationRegistry.getInstrumentation().targetContext
+                .getSharedPreferences("pudinzinho_preferences", 0).edit().remove("dark").commit()
+        }
+    }
+    @get:Rule val rules: RuleChain = RuleChain.outerRule(resetTheme).around(compose)
 
     @Test fun realAppRestoresTheMemoryScreenAndCardAfterActivityRecreation() {
         compose.onNodeWithText("Hey, pudinzinho ♡").assertIsDisplayed()
@@ -21,5 +37,39 @@ class NavigationSmokeTest {
         compose.onNodeWithContentDescription(card).assertIsDisplayed()
         compose.onNodeWithContentDescription("Configurações").performClick()
         compose.onNodeWithText("Do nosso jeitinho").assertIsDisplayed()
+    }
+
+    @Test fun browserReturnReusesTheOpenActivityAndSurvivesRecreation() {
+        val original = compose.activity
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = SecureStore(context)
+        store.write("pending", JSONObject().put("state", "browser-return-test")
+            .put("verifier", "test-verifier").put("created", System.currentTimeMillis()).toString())
+        compose.onNodeWithText("Lembranças").performClick()
+        context.startActivity(Intent(Intent.ACTION_VIEW,
+            Uri.parse("pudinzinho://callback?state=browser-return-test&error=access_denied"))
+            .addCategory(Intent.CATEGORY_BROWSABLE).setPackage(context.packageName)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Conexão Spotify cancelada.").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Conexão Spotify cancelada.").assertIsDisplayed()
+        compose.onNodeWithText("Outra lembrança").assertIsDisplayed()
+        compose.activityRule.scenario.onActivity { assertSame(original, it) }
+        compose.activityRule.scenario.recreate()
+        compose.onNodeWithText("Conexão Spotify cancelada.").assertIsDisplayed()
+        compose.onNodeWithText("Inicie a conexão Spotify novamente.").assertDoesNotExist()
+    }
+
+    @Test fun darkIsTheDefaultAndExplicitLightChoicePersists() {
+        val preferences = compose.activity.getSharedPreferences("pudinzinho_preferences", 0)
+        compose.onNodeWithContentDescription("Configurações").performClick()
+        compose.onNode(isToggleable()).assertIsOn().performClick()
+        compose.activityRule.scenario.recreate()
+        compose.onNode(isToggleable()).assertIsOff()
+        compose.runOnIdle { assertFalse(preferences.getBoolean("dark", true)) }
+        compose.onNodeWithText("Kinderman fez o primeiro Pudinzinho. Lyndsay fez o segundo. Este é o terceiro capítulo da nossa história.")
+            .performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { preferences.edit().remove("dark").commit() }
     }
 }

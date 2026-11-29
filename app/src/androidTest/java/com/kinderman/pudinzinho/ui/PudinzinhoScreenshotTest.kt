@@ -13,7 +13,7 @@ class PudinzinhoScreenshotTest {
 
     @Test fun welcomePreservesOriginalIdentityAndOpensMemories() {
         var opened = false
-        compose.setContent { PudinzinhoTheme { HomeScreen(AppUiState(restoring = false), {}, { opened = true }, {}, {}) } }
+        compose.setContent { PudinzinhoTheme(dark = false) { HomeScreen(AppUiState(restoring = false), {}, { opened = true }, {}, {}) } }
         compose.onNodeWithText("Hey, pudinzinho ♡").assertIsDisplayed()
         compose.onNodeWithContentDescription("Ilustração do presente original").assertIsDisplayed()
         screenshot("welcome-light")
@@ -31,6 +31,9 @@ class PudinzinhoScreenshotTest {
         compose.setContent { PudinzinhoTheme { MemoriesScreen() } }
         compose.onNodeWithText("Outra lembrança").assertIsDisplayed().performClick()
         compose.onAllNodes(hasContentDescription("Guardar nos favoritos") or hasContentDescription("Remover dos favoritos"))[0].performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasStateDescription("Lembrança carregada")).fetchSemanticsNodes().isNotEmpty()
+        }
         screenshot("memories")
     }
 

@@ -33,11 +33,11 @@ data class AppUiState(
     val lyricsLoading: Boolean = false,
     val lyricsError: String? = null,
     val lyricOffsetMs: Long = 0,
-    val darkMode: Boolean = false,
+    val darkMode: Boolean = true,
 )
 
 class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
-    private val mutableState = MutableStateFlow(AppUiState(darkMode = container.preferences.getBoolean("dark", false)))
+    private val mutableState = MutableStateFlow(AppUiState(darkMode = container.preferences.getBoolean("dark", true)))
     val state = mutableState.asStateFlow()
     val playback = container.player.state
     private val mutablePosition = MutableStateFlow(0L)

@@ -25,13 +25,13 @@ class SpotifyCallbackTest {
         ).forEach { assertFalse(it, isSpotifyCallback(Uri.parse(it))) }
     }
 
-    @Test fun androidResolvesTheConfiguredCallbackToMainActivity() {
+    @Test fun androidResolvesTheConfiguredCallbackToTheReceiver() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse("pudinzinho://callback?code=test&state=test"))
             .addCategory(Intent.CATEGORY_BROWSABLE)
             .setPackage(context.packageName)
         val activity = intent.resolveActivity(context.packageManager)
         assertNotNull(activity)
-        assertEquals("com.kinderman.pudinzinho.MainActivity", activity!!.className)
+        assertEquals("com.kinderman.pudinzinho.SpotifyCallbackActivity", activity!!.className)
     }
 }

@@ -1,5 +1,6 @@
 package com.kinderman.pudinzinho.ui
 
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -17,6 +18,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 
@@ -92,14 +95,24 @@ fun MemoriesScreen() {
     var order by rememberSaveable { mutableStateOf((1..60).shuffled().toIntArray()) }
     var index by rememberSaveable { mutableIntStateOf(0) }
     val current = order[index]
+    val aspect = remember(current) {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.assets.open("memories/musga_$current.jpeg").use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth > 0 && bounds.outHeight > 0) bounds.outWidth.toFloat() / bounds.outHeight else 1f
+    }
+    var artworkReady by remember(current) { mutableStateOf(false) }
     var favorite by rememberSaveable(current) { mutableStateOf(preferences.getBoolean("favorite:$current", false)) }
     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Text("In case you miss me…", style = MaterialTheme.typography.headlineMedium)
-        Text("As lembranças do nosso primeiro Pudinzinho.", style = MaterialTheme.typography.bodyMedium)
-        Card(Modifier.weight(1f).fillMaxWidth().widthIn(max = 640.dp), shape = RoundedCornerShape(28.dp)) {
+        Text("Lembranças que a Lyndsay trouxe no segundo Pudinzinho.", style = MaterialTheme.typography.bodyMedium)
+        BoxWithConstraints(Modifier.weight(1f).widthIn(max = 640.dp).fillMaxWidth(),
+            contentAlignment = Alignment.Center) {
+            val artworkWidth = minOf(maxWidth, maxHeight * aspect)
             AsyncImage("file:///android_asset/memories/musga_$current.jpeg", "Lembrança $current de 60",
-                Modifier.fillMaxSize().padding(12.dp), contentScale = ContentScale.Fit)
+                Modifier.width(artworkWidth).aspectRatio(aspect).clip(RoundedCornerShape(percent = 8))
+                    .semantics { stateDescription = if (artworkReady) "Lembrança carregada" else "Carregando lembrança" },
+                contentScale = ContentScale.Fit, onSuccess = { artworkReady = true })
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             IconButton(onClick = {
