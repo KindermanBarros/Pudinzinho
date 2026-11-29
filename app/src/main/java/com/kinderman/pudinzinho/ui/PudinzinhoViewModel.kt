@@ -165,7 +165,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     fun clearError() { mutableState.update { it.copy(error = null) } }
     fun logout() {
         sessionJob?.cancel(); searchJob?.cancel(); lyricsJob?.cancel()
-        container.player.disconnect()
+        container.player.clear()
         container.auth.logout()
         loadedPlaylists = false
         mutableState.value = AppUiState(restoring = false, darkMode = state.value.darkMode)
