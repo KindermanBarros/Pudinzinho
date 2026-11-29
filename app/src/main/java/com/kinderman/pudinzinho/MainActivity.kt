@@ -2,6 +2,7 @@ package com.kinderman.pudinzinho
 
 import android.content.Intent
 import android.os.Bundle
+import com.kinderman.pudinzinho.data.isSpotifyCallback
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -42,7 +43,7 @@ class MainActivity : ComponentActivity() {
     private fun handleCallback(incoming: Intent) {
         if (incoming.action != Intent.ACTION_VIEW) return
         val uri = incoming.data ?: return
-        if (uri.scheme != "pudinzinho" || uri.host != "spotify" || uri.path != "/callback") return
+        if (!isSpotifyCallback(uri)) return
         val fingerprint = MessageDigest.getInstance("SHA-256").digest(uri.toString().toByteArray())
             .joinToString("") { "%02x".format(it) }
         if (fingerprint == handledCallbackFingerprint) return
