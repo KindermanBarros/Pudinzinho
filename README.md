@@ -30,7 +30,7 @@ A lista local personaliza a experiência e rejeita outros perfis no cliente. Nã
 3. Preencha `SPOTIFY_CLIENT_ID` com o Client ID da aplicação Spotify. Também pode usar a variável de ambiente ou `-PSPOTIFY_CLIENT_ID=...`.
 4. No Spotify Developer Dashboard configure:
    - Package: `com.kinderman.pudinzinho`.
-   - Redirect URI exata: `pudinzinho://spotify/callback`.
+   - Redirect URI exata: `pudinzinho://callback`.
    - Fingerprint SHA-1 das assinaturas usadas no teste (`./gradlew :app:signingReport`).
    - As duas contas no acesso de usuários do aplicativo.
 5. Instale o Spotify no dispositivo e conecte nele a mesma conta usada no Pudinzinho.
