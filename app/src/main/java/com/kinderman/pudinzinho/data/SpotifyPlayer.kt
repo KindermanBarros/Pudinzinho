@@ -47,7 +47,9 @@ class SpotifyPlayer(private val context: Context) {
                 if (attempt != generation) { SpotifyAppRemote.disconnect(appRemote); return }
                 remote = appRemote
                 mutableState.value = mutableState.value.copy(connected = true, connecting = false)
-                subscription = appRemote.playerApi.subscribeToPlayerState().setEventCallback { player ->
+                val updates = appRemote.playerApi.subscribeToPlayerState()
+                subscription = updates
+                updates.setEventCallback { player ->
                     if (attempt != generation) return@setEventCallback
                     val track = player.track?.let {
                         MusicTrack(it.uri, it.name, it.artist.name, it.album.name, it.duration)
@@ -60,7 +62,8 @@ class SpotifyPlayer(private val context: Context) {
                         anchor = PlaybackAnchor(player.playbackPosition, SystemClock.elapsedRealtime(),
                             if (player.isPaused) 0f else player.playbackSpeed, track?.durationMs ?: 0),
                     )
-                }.setErrorCallback { error ->
+                }
+                updates.setErrorCallback { error ->
                     if (attempt == generation) mutableState.value = mutableState.value.copy(error = error.message ?: "Player desconectado.")
                 }
             }
@@ -87,6 +90,7 @@ class SpotifyPlayer(private val context: Context) {
     private fun report(error: Throwable) {
         mutableState.value = mutableState.value.copy(error = error.message ?: "Não foi possível controlar a reprodução.")
     }
+    fun clear() { disconnect(); mutableState.value = PlaybackState() }
     fun play(uri: String) { remote?.playerApi?.play(uri)?.setErrorCallback(::report) }
     fun toggle() {
         remote?.playerApi?.let { api ->

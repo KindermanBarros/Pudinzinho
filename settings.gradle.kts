@@ -1,6 +1,13 @@
 pluginManagement {
     repositories {
-        google { content { includeGroupByRegex("com[.]android.*") } }
+        google {
+            content {
+                includeGroupByRegex("androidx[.].*")
+                includeGroupByRegex("com[.]android.*")
+                includeGroupByRegex("com[.]google[.]android.*")
+                includeGroupByRegex("com[.]google[.]testing.*")
+            }
+        }
         mavenCentral()
         gradlePluginPortal()
     }
