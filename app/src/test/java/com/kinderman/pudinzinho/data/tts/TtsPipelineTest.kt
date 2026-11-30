@@ -72,7 +72,7 @@ class TtsPipelineTest {
         assertEquals(340, planned[1].pauseMs)
     }
 
-    @Test fun longParagraphSplitsOnlyAtSentenceBoundariesWhenUnderLimit() {
+    @Test fun longParagraphProducesSingleMediaItemWithSafeSentenceUnits() {
         val s1 = "Primeira frase longa com vírgulas, pausas naturais, detalhes da viagem e observações sobre a estrada que seguia até o horizonte distante."
         val s2 = "Segunda frase também longa, cheia de descrições, nomes de lugares antigos e lembranças de quem passou por ali antes."
         val s3 = "Terceira frase que completa o parágrafo e ultrapassa o limite de 360 caracteres para Kokoro com bastante folga na narração."
@@ -84,12 +84,14 @@ class TtsPipelineTest {
             ),
         )
         val planned = AudiobookSentencePlanner.flattenChapter(chapter, engine = TtsEngineType.KOKORO)
-        assertEquals(2, planned.size)
-        assertEquals("$s1 $s2", planned[0].text)
-        assertEquals(90, planned[0].pauseMs)
-        assertEquals(s3, planned[1].text)
-        assertEquals(340, planned[1].pauseMs)
-        assertTrue(planned.all { it.globalIndex == 10 && it.paragraphIndex == 0 })
+        assertEquals(1, planned.size)
+        val para = planned.single()
+        assertEquals(3, para.units.size)
+        assertTrue(para.units.all { it.text.length <= 200 })
+        assertEquals(140, para.units[0].pauseMs)
+        assertEquals(140, para.units[1].pauseMs)
+        assertEquals(340, para.units[2].pauseMs)
+        assertEquals(10, para.globalIndex)
     }
 
     @Test fun splitsOversizeSingleSentenceOnlyWhenExceedingEngineLimit() {
@@ -106,10 +108,11 @@ class TtsPipelineTest {
             ),
         )
         val planned = AudiobookSentencePlanner.flattenChapter(chapter, engine = TtsEngineType.KOKORO)
-        assertTrue(planned.size >= 2)
-        assertTrue(planned.all { it.text.length <= 360 })
-        assertTrue(planned.all { it.globalIndex == 42 })
-        assertEquals(340, planned.last().pauseMs)
+        assertEquals(1, planned.size)
+        val units = planned.single().units
+        assertTrue(units.size >= 3)
+        assertTrue(units.all { it.text.length <= 200 })
+        assertEquals(340, units.last().pauseMs)
     }
 
     @Test fun skipsPunctuationOnlyDividers() {
@@ -131,6 +134,20 @@ class TtsPipelineTest {
         val input = silence + voiced + silence
         val trimmed = PcmAudioEncoder.trimEdges(input, sampleRate = 24_000, threshold = 0.0035f, keepMarginMs = 20)
         assertEquals(1000 + 480 + 480, trimmed.size)
+    }
+
+    @Test fun stitchSegmentsAppliesMicroFadeAndPadsExactSilence() {
+        val seg1 = FloatArray(1200) { 0.5f }
+        val seg2 = FloatArray(1200) { -0.4f }
+        val stitched = PcmAudioEncoder.stitchSegments(
+            listOf(seg1 to 100, seg2 to 200),
+            sampleRate = 24_000,
+        )
+        // 1200 + 2400 (100ms) + 1200 + 4800 (200ms) = 9600
+        assertEquals(9600, stitched.size)
+        assertEquals(0f, stitched[0], 0.0001f)
+        assertEquals(0f, stitched[1199], 0.001f)
+        assertEquals(0f, stitched[3600], 0.0001f)
     }
 
     @Test fun fastStartWavSkipsMediaCodecAndWritesValidWav() {

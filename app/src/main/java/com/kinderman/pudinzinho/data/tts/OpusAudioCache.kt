@@ -64,6 +64,49 @@ object PcmAudioEncoder {
         return samples.copyOfRange(start, endExclusive)
     }
 
+    fun applyMicroFade(
+        samples: FloatArray,
+        sampleRate: Int = 24_000,
+        fadeMs: Int = 10,
+    ): FloatArray {
+        if (samples.size < 4 || fadeMs <= 0) return samples
+        val fadeSamples = minOf(samples.size / 4, (sampleRate * fadeMs) / 1_000)
+        if (fadeSamples <= 1) return samples
+        val out = samples.copyOf()
+        val pi = kotlin.math.PI
+        for (i in 0 until fadeSamples) {
+            val w = (0.5 * (1.0 - kotlin.math.cos(pi * i.toDouble() / fadeSamples.toDouble()))).toFloat()
+            out[i] *= w
+            out[out.size - 1 - i] *= w
+        }
+        return out
+    }
+
+    fun stitchSegments(
+        segments: List<Pair<FloatArray, Int>>,
+        sampleRate: Int = 24_000,
+    ): FloatArray {
+        if (segments.isEmpty()) return FloatArray(0)
+        val prepared = ArrayList<Pair<FloatArray, Int>>(segments.size)
+        var totalSamples = 0
+        for ((raw, pauseMs) in segments) {
+            if (raw.isEmpty()) continue
+            val trimmed = trimEdges(raw, sampleRate, threshold = 0.003f, keepMarginMs = 18)
+            val faded = applyMicroFade(trimmed, sampleRate, fadeMs = 10)
+            val padSamples = if (pauseMs > 0) (sampleRate * pauseMs) / 1_000 else 0
+            prepared.add(faded to padSamples)
+            totalSamples += faded.size + padSamples
+        }
+        if (totalSamples <= 0) return FloatArray(0)
+        val out = FloatArray(totalSamples)
+        var cursor = 0
+        for ((pcm, padSamples) in prepared) {
+            System.arraycopy(pcm, 0, out, cursor, pcm.size)
+            cursor += pcm.size + padSamples
+        }
+        return out
+    }
+
     fun appendSilence(samples: FloatArray, silenceMs: Int, sampleRate: Int = 24_000): FloatArray {
         if (silenceMs <= 0 || samples.isEmpty()) return samples
         val padSamples = (sampleRate * silenceMs) / 1_000
@@ -119,9 +162,17 @@ class OpusAudioCache(private val cacheDir: File) {
         text: String,
         pauseMs: Int = 0,
     ): String {
-        val raw = "v2|$engine|$modelId|$voiceId|${"%.2f".format(Locale.ROOT, speed)}|$pauseMs|$text"
+        val raw = "v3|$engine|$modelId|$voiceId|${"%.2f".format(Locale.ROOT, speed)}|$pauseMs|$text"
         return MessageDigest.getInstance("SHA-256").digest(raw.toByteArray())
             .joinToString("") { "%02x".format(Locale.ROOT, it) }
+    }
+
+    fun getCachedIfPresent(key: String): File? {
+        val oggFile = File(cacheDir, "$key.ogg")
+        if (oggFile.isFile && oggFile.length() > 0L) return oggFile
+        val wavFile = File(cacheDir, "$key.wav")
+        if (wavFile.isFile && wavFile.length() > 44L) return wavFile
+        return null
     }
 
     fun getOrEncode(
