@@ -41,6 +41,7 @@ struct KokoroHandle {
 struct OrpheusHandle {
     orpheus_context* ctx = nullptr;
     std::mutex mu;
+    std::mutex state_mu;
 };
 
 } // namespace
@@ -210,6 +211,8 @@ Java_com_kinderman_pudinzinho_data_tts_EdgeTtsBridge_nativeSynthesizeOrpheus(
     std::lock_guard<std::mutex> lock(handle->mu);
     if (!speaker.empty()) {
         orpheus_set_speaker_by_name(handle->ctx, speaker.c_str());
+    } else {
+        orpheus_clear_speaker(handle->ctx);
     }
     int n_samples = 0;
     float* pcm = orpheus_synthesize(handle->ctx, input.c_str(), &n_samples);
@@ -262,6 +265,39 @@ Java_com_kinderman_pudinzinho_data_tts_EdgeTtsBridge_nativeSynthesizeOrpheusZero
     return out;
 }
 
+JNIEXPORT jfloat JNICALL
+Java_com_kinderman_pudinzinho_data_tts_EdgeTtsBridge_nativeGetOrpheusProgress(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handlePtr) {
+    auto* handle = reinterpret_cast<OrpheusHandle*>(handlePtr);
+    if (!handle) return 0.0f;
+    std::lock_guard<std::mutex> state_lock(handle->state_mu);
+    if (!handle->ctx) return 0.0f;
+    const int permille = orpheus_get_progress_permille(handle->ctx);
+    return static_cast<jfloat>(permille) / 1000.0f;
+}
+
+JNIEXPORT void JNICALL
+Java_com_kinderman_pudinzinho_data_tts_EdgeTtsBridge_nativeAbortOrpheus(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handlePtr) {
+    auto* handle = reinterpret_cast<OrpheusHandle*>(handlePtr);
+    if (!handle) return;
+    std::lock_guard<std::mutex> state_lock(handle->state_mu);
+    if (handle->ctx) {
+        orpheus_request_abort(handle->ctx);
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_kinderman_pudinzinho_data_tts_EdgeTtsBridge_nativeSetOrpheusThreads(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handlePtr, jint threads) {
+    auto* handle = reinterpret_cast<OrpheusHandle*>(handlePtr);
+    if (!handle) return;
+    std::lock_guard<std::mutex> lock(handle->mu);
+    if (handle->ctx && threads > 0) {
+        orpheus_set_n_threads(handle->ctx, threads);
+    }
+}
+
 JNIEXPORT void JNICALL
 Java_com_kinderman_pudinzinho_data_tts_EdgeTtsBridge_nativeFreeOrpheus(
     JNIEnv* /*env*/, jobject /*thiz*/, jlong handlePtr) {
@@ -269,6 +305,7 @@ Java_com_kinderman_pudinzinho_data_tts_EdgeTtsBridge_nativeFreeOrpheus(
     if (!handle) return;
     {
         std::lock_guard<std::mutex> lock(handle->mu);
+        std::lock_guard<std::mutex> state_lock(handle->state_mu);
         if (handle->ctx) {
             orpheus_free(handle->ctx);
             handle->ctx = nullptr;

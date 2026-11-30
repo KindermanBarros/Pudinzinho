@@ -665,7 +665,7 @@ static bool load_weights_impl(const char* path, ggml_backend_t backend, IncludeT
     // failing chatterbox-turbo load on macOS); opt out with
     // `CRISPASR_GGUF_MMAP=0`.
     if (mmap_loader_enabled() && core_cpu_backend::is_cpu(backend)) {
-        MappedFile mf(path, /*writable=*/true);
+        MappedFile mf(path, /*writable=*/false);
         if (mf.ok) {
             const size_t data_off = gguf_get_data_offset(gctx);
             const size_t mmap_size = mf.size;

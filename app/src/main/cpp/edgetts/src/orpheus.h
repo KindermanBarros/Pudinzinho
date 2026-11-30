@@ -69,6 +69,10 @@ const char* orpheus_get_speaker_name(struct orpheus_context* ctx, int i);
 // embedding-table dispatch (in contrast to Qwen3-TTS-CustomVoice).
 // Returns 0 on success, -2 if the name is unknown.
 int orpheus_set_speaker_by_name(struct orpheus_context* ctx, const char* name);
+void orpheus_clear_speaker(struct orpheus_context* ctx);
+
+int orpheus_get_progress_permille(const struct orpheus_context* ctx);
+void orpheus_request_abort(struct orpheus_context* ctx);
 
 // Returns true if the loaded model is a fixed-speaker variant
 // (orpheus.tts_model_type == "fixed_speaker"). Default for canopylabs

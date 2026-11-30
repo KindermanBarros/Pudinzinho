@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -122,7 +123,58 @@ class BooksReaderUiTest {
             }
         }
         compose.onNodeWithText("Dom Casmurro").assertIsDisplayed()
+        compose.onNodeWithText("Save\nOffline").assertIsDisplayed()
         screenshot("books-library")
+    }
+
+    @Test
+    fun readerLocksParametersAndParagraphTapWhileGenerating() {
+        val book = StoredBook(
+            summary = BookSummary("0123456789abcdef", "Dom Casmurro", "Machado de Assis", "epub", "pt-br", 1, 2),
+            chapters = listOf(
+                BookChapter(
+                    0,
+                    "Capítulo I",
+                    listOf(BookParagraph(0, listOf(BookSentence(0, "Primeira frase."), BookSentence(1, "Segunda frase.")))),
+                ),
+            ),
+        )
+        var tappedSentence = -1
+        compose.setContent {
+            PudinzinhoTheme(dark = true) {
+                Surface(Modifier.fillMaxSize()) {
+                    ReaderScreen(
+                        book = book,
+                        chapterIndex = 0,
+                        style = ReaderStyleState(),
+                        installedPackages = listOf(TtsModelCatalog.packages.first()),
+                        selectedPackageId = "kokoro-q8",
+                        selectedVoiceId = "pf_dora",
+                        speed = 1.0f,
+                        isPlaying = false,
+                        isSynthesizing = true,
+                        synthesisProgress = 0.42f,
+                        activeSentenceGlobalIndex = 0,
+                        onSelectChapter = {},
+                        onUpdateStyle = {},
+                        onSelectPackage = {},
+                        onSelectVoice = {},
+                        onCycleSpeed = {},
+                        onTogglePlay = {},
+                        onPrevSentence = {},
+                        onNextSentence = {},
+                        onTapSentence = { tappedSentence = it },
+                        onOpenTtsLab = {},
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Gerando voz neural… 42%").assertIsDisplayed()
+        compose.onNodeWithText("1.00x").assertIsNotEnabled()
+        compose.onNodeWithText("Save\nOffline").assertIsNotEnabled()
+        compose.onNodeWithText("Dora (PT)").assertIsNotEnabled()
+        compose.onNodeWithText("Primeira frase. Segunda frase.").performTouchInput { click(topLeft + Offset(24f, 24f)) }
+        compose.runOnIdle { assertEquals(-1, tappedSentence) }
     }
 
     @Test

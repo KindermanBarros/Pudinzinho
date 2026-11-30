@@ -118,6 +118,7 @@ fun LibraryBooksScreen(
     bookmarks: Map<String, BookBookmark>,
     preRenderState: BookPreRenderUiState = BookPreRenderUiState(),
     preRenderSummaries: Map<String, BookPreRenderSummary> = emptyMap(),
+    isBusyGenerating: Boolean = preRenderState.isRunning,
     loading: Boolean,
     error: String?,
     onImportUri: (Uri) -> Unit,
@@ -273,16 +274,33 @@ fun LibraryBooksScreen(
                                     )
                                 }
                             }
-                            if (!preRenderState.isRunning) {
-                                val summary = preRenderSummaries[book.id]
-                                if (summary == null || !summary.isComplete) {
-                                    TextButton(onClick = { onPreRenderBook(book.id) }) {
-                                        Text(stringResource(R.string.book_prerender_button), style = MaterialTheme.typography.labelSmall)
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                if (!preRenderState.isRunning) {
+                                    val summary = preRenderSummaries[book.id]
+                                    if (summary == null || !summary.isComplete) {
+                                        OutlinedButton(
+                                            onClick = { onPreRenderBook(book.id) },
+                                            enabled = !isBusyGenerating,
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.book_prerender_button),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                textAlign = TextAlign.Center,
+                                                lineHeight = 14.sp,
+                                            )
+                                        }
                                     }
                                 }
-                            }
-                            IconButton(onClick = { onDeleteBook(book.id) }) {
-                                Icon(Icons.Rounded.DeleteOutline, stringResource(R.string.books_delete))
+                                IconButton(
+                                    onClick = { onDeleteBook(book.id) },
+                                    enabled = !(preRenderState.isRunning && preRenderState.bookId == book.id),
+                                ) {
+                                    Icon(Icons.Rounded.DeleteOutline, stringResource(R.string.books_delete))
+                                }
                             }
                         }
                     }
@@ -303,6 +321,11 @@ fun ReaderScreen(
     speed: Float,
     isPlaying: Boolean,
     isSynthesizing: Boolean,
+    isGenerating: Boolean = false,
+    synthesisProgress: Float = 0f,
+    generatedParagraphs: Int = 0,
+    totalParagraphs: Int = 0,
+    synthesisEtaText: String? = null,
     activeSentenceGlobalIndex: Int,
     preRenderState: BookPreRenderUiState = BookPreRenderUiState(),
     preRenderSummary: BookPreRenderSummary? = null,
@@ -315,11 +338,13 @@ fun ReaderScreen(
     onPrevSentence: () -> Unit,
     onNextSentence: () -> Unit,
     onTapSentence: (Int) -> Unit,
+    onCancelGeneration: () -> Unit = {},
     onStartPreRender: () -> Unit = {},
     onCancelPreRender: () -> Unit = {},
     onOpenTtsLab: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isBusyGenerating = isSynthesizing || isGenerating || preRenderState.isRunning
     val chapter = book.chapters.getOrNull(chapterIndex) ?: book.chapters.firstOrNull() ?: return
     val (bgColor, textColor, highlightBg) = when (style.theme) {
         ReaderPageTheme.MIDNIGHT_ROSE -> Triple(Color(0xFF21191F), Color(0xFFF7E7ED), Color(0xFF71364D))
@@ -402,6 +427,11 @@ fun ReaderScreen(
                             speed = speed,
                             isPlaying = isPlaying,
                             isSynthesizing = isSynthesizing,
+                            isGenerating = isGenerating,
+                            synthesisProgress = synthesisProgress,
+                            generatedParagraphs = generatedParagraphs,
+                            totalParagraphs = totalParagraphs,
+                            synthesisEtaText = synthesisEtaText,
                             isPreRendering = preRenderState.isRunning && preRenderState.bookId == book.summary.id,
                             preRenderState = preRenderState,
                             preRenderSummary = preRenderSummary,
@@ -411,6 +441,7 @@ fun ReaderScreen(
                             onTogglePlay = onTogglePlay,
                             onPrevSentence = onPrevSentence,
                             onNextSentence = onNextSentence,
+                            onCancelGeneration = onCancelGeneration,
                             onStartPreRender = onStartPreRender,
                             onCancelPreRender = onCancelPreRender,
                             onOpenTtsLab = onOpenTtsLab,
@@ -418,7 +449,7 @@ fun ReaderScreen(
                         HorizontalDivider()
                         Text(stringResource(R.string.reader_chapters_button), style = MaterialTheme.typography.titleSmall)
                         book.chapters.forEachIndexed { idx, ch ->
-                            TextButton(onClick = { onSelectChapter(idx) }, modifier = Modifier.fillMaxWidth()) {
+                            TextButton(onClick = { onSelectChapter(idx) }, enabled = !isBusyGenerating, modifier = Modifier.fillMaxWidth()) {
                                 Text(
                                     ch.title,
                                     maxLines = 1,
@@ -465,7 +496,7 @@ fun ReaderScreen(
                                         Text(book.summary.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text(chapter.title, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
-                                    TextButton(onClick = { showChapters = !showChapters }) { Text(stringResource(R.string.reader_chapters_button)) }
+                                    TextButton(onClick = { showChapters = !showChapters }, enabled = !isBusyGenerating) { Text(stringResource(R.string.reader_chapters_button)) }
                                     TextButton(onClick = { showAaPanel = !showAaPanel }) { Text(stringResource(R.string.reader_aa_button)) }
                                 }
                                 AudiobookControlStrip(
@@ -475,12 +506,23 @@ fun ReaderScreen(
                                     speed = speed,
                                     isPlaying = isPlaying,
                                     isSynthesizing = isSynthesizing,
+                                    isGenerating = isGenerating,
+                                    synthesisProgress = synthesisProgress,
+                                    generatedParagraphs = generatedParagraphs,
+                                    totalParagraphs = totalParagraphs,
+                                    synthesisEtaText = synthesisEtaText,
+                                    isPreRendering = preRenderState.isRunning && preRenderState.bookId == book.summary.id,
+                                    preRenderState = preRenderState,
+                                    preRenderSummary = preRenderSummary,
                                     onSelectPackage = onSelectPackage,
                                     onSelectVoice = onSelectVoice,
                                     onCycleSpeed = onCycleSpeed,
                                     onTogglePlay = onTogglePlay,
                                     onPrevSentence = onPrevSentence,
                                     onNextSentence = onNextSentence,
+                                    onCancelGeneration = onCancelGeneration,
+                                    onStartPreRender = onStartPreRender,
+                                    onCancelPreRender = onCancelPreRender,
                                     onOpenTtsLab = onOpenTtsLab,
                                 )
                             }
@@ -499,7 +541,7 @@ fun ReaderScreen(
                         OutlinedCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), shape = RoundedCornerShape(16.dp)) {
                             Column(Modifier.padding(8.dp)) {
                                 book.chapters.forEachIndexed { idx, ch ->
-                                    TextButton(onClick = { onSelectChapter(idx); showChapters = false }, modifier = Modifier.fillMaxWidth()) {
+                                    TextButton(onClick = { onSelectChapter(idx); showChapters = false }, enabled = !isBusyGenerating, modifier = Modifier.fillMaxWidth()) {
                                         Text(ch.title, fontWeight = if (idx == chapterIndex) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.fillMaxWidth())
                                     }
                                 }
@@ -529,6 +571,7 @@ fun ReaderScreen(
                                 fontSizeSp = style.fontSizeSp,
                                 lineHeightMultiplier = style.lineHeightMultiplier,
                                 justified = style.justified,
+                                enabled = !isBusyGenerating,
                                 onTapParagraph = { firstGlobalIdx ->
                                     following = true
                                     onTapSentence(firstGlobalIdx)
@@ -550,6 +593,11 @@ private fun AudiobookControlStrip(
     speed: Float,
     isPlaying: Boolean,
     isSynthesizing: Boolean,
+    isGenerating: Boolean = false,
+    synthesisProgress: Float = 0f,
+    generatedParagraphs: Int = 0,
+    totalParagraphs: Int = 0,
+    synthesisEtaText: String? = null,
     isPreRendering: Boolean = false,
     preRenderState: BookPreRenderUiState = BookPreRenderUiState(),
     preRenderSummary: BookPreRenderSummary? = null,
@@ -559,11 +607,13 @@ private fun AudiobookControlStrip(
     onTogglePlay: () -> Unit,
     onPrevSentence: () -> Unit,
     onNextSentence: () -> Unit,
+    onCancelGeneration: () -> Unit = {},
     onStartPreRender: () -> Unit = {},
     onCancelPreRender: () -> Unit = {},
     onOpenTtsLab: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val isBusyGenerating = isSynthesizing || isGenerating || isPreRendering || preRenderState.isRunning
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (installedPackages.isEmpty()) {
             MessageBanner(
                 text = stringResource(R.string.reader_download_voice_prompt),
@@ -571,22 +621,25 @@ private fun AudiobookControlStrip(
                 onAction = onOpenTtsLab,
             )
         } else {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                IconButton(onClick = onPrevSentence) {
-                    Icon(Icons.Rounded.SkipPrevious, stringResource(R.string.reader_prev_sentence))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onPrevSentence, enabled = !isBusyGenerating) {
+                        Icon(Icons.Rounded.SkipPrevious, stringResource(R.string.reader_prev_sentence))
+                    }
+                    FilledIconButton(onClick = onTogglePlay) {
+                        Icon(
+                            if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            stringResource(if (isPlaying) R.string.reader_pause_audiobook else R.string.reader_play_audiobook),
+                        )
+                    }
+                    IconButton(onClick = onNextSentence, enabled = !isBusyGenerating) {
+                        Icon(Icons.Rounded.SkipNext, stringResource(R.string.reader_next_sentence))
+                    }
+                    OutlinedButton(onClick = onCycleSpeed, enabled = !isBusyGenerating) {
+                        Text("${"%.2f".format(Locale.ROOT, speed)}x")
+                    }
                 }
-                FilledIconButton(onClick = onTogglePlay) {
-                    Icon(
-                        if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        stringResource(if (isPlaying) R.string.reader_pause_audiobook else R.string.reader_play_audiobook),
-                    )
-                }
-                IconButton(onClick = onNextSentence) {
-                    Icon(Icons.Rounded.SkipNext, stringResource(R.string.reader_next_sentence))
-                }
-                OutlinedButton(onClick = onCycleSpeed) {
-                    Text("${"%.2f".format(Locale.ROOT, speed)}x")
-                }
+                Spacer(Modifier.weight(1f))
                 if (!isPreRendering) {
                     if (preRenderSummary != null && preRenderSummary.isComplete) {
                         Text(
@@ -595,13 +648,17 @@ private fun AudiobookControlStrip(
                             color = MaterialTheme.colorScheme.primary,
                         )
                     } else {
-                        val label = if (preRenderSummary != null && preRenderSummary.cachedParagraphs > 0) {
-                            stringResource(R.string.book_prerender_resume, (preRenderSummary.fraction * 100f).toInt())
-                        } else {
-                            stringResource(R.string.book_prerender_button)
-                        }
-                        OutlinedButton(onClick = onStartPreRender, enabled = !preRenderState.isRunning) {
-                            Text(label, maxLines = 1)
+                        OutlinedButton(
+                            onClick = onStartPreRender,
+                            enabled = !isBusyGenerating,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.book_prerender_button),
+                                style = MaterialTheme.typography.labelSmall,
+                                textAlign = TextAlign.Center,
+                                lineHeight = 14.sp,
+                            )
                         }
                     }
                 }
@@ -638,6 +695,7 @@ private fun AudiobookControlStrip(
                     FilterChip(
                         selected = pkg.id == selectedPackageId,
                         onClick = { onSelectPackage(pkg.id) },
+                        enabled = !isBusyGenerating,
                         label = { Text(pkg.title.substringBefore(" +"), maxLines = 1) },
                     )
                 }
@@ -649,20 +707,40 @@ private fun AudiobookControlStrip(
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 voices.forEach { (id, label) ->
-                    FilterChip(selected = selectedVoiceId == id, onClick = { onSelectVoice(id) }, label = { Text(label) })
+                    FilterChip(
+                        selected = selectedVoiceId == id,
+                        onClick = { onSelectVoice(id) },
+                        enabled = !isBusyGenerating,
+                        label = { Text(label) },
+                    )
                 }
             }
         }
-        if (isSynthesizing) {
-            Surface(
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                shape = RoundedCornerShape(10.dp),
-            ) {
-                Text(
-                    stringResource(R.string.reader_synthesizing),
-                    style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+        if (isSynthesizing || isGenerating) {
+            val pct = (synthesisProgress.coerceIn(0f, 1f) * 100f).toInt()
+            LinearProgressIndicator(
+                progress = { synthesisProgress.coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            val statusText = when {
+                isSynthesizing -> stringResource(R.string.reader_synthesizing_pct, pct)
+                !synthesisEtaText.isNullOrBlank() -> stringResource(
+                    R.string.reader_generating_chapter_eta,
+                    generatedParagraphs,
+                    totalParagraphs.coerceAtLeast(1),
+                    pct,
+                    synthesisEtaText.orEmpty(),
                 )
+                else -> stringResource(
+                    R.string.reader_generating_chapter_pct,
+                    generatedParagraphs,
+                    totalParagraphs.coerceAtLeast(1),
+                    pct,
+                )
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(statusText, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                TextButton(onClick = onCancelGeneration) { Text(stringResource(R.string.tts_cancel)) }
             }
         }
     }
@@ -723,6 +801,7 @@ private fun ReaderParagraphText(
     fontSizeSp: Int,
     lineHeightMultiplier: Float,
     justified: Boolean,
+    enabled: Boolean = true,
     onTapParagraph: (Int) -> Unit,
 ) {
     val fullText = remember(paragraph) {
@@ -754,9 +833,9 @@ private fun ReaderParagraphText(
                     )
                 }
             }
-            .pointerInput(paragraph) {
+            .pointerInput(paragraph, enabled) {
                 detectTapGestures {
-                    if (firstGlobalIndex >= 0) onTapParagraph(firstGlobalIndex)
+                    if (enabled && firstGlobalIndex >= 0) onTapParagraph(firstGlobalIndex)
                 }
             },
     )

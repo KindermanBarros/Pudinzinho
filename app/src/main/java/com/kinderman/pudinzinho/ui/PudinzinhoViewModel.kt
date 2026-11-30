@@ -596,6 +596,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun selectBookChapter(chapterIndex: Int) {
+        if (container.ttsController.isBusyGenerating() || state.value.ttsBenchmarking) return
         val book = state.value.activeBook ?: return
         val clamped = chapterIndex.coerceIn(0, (book.chapters.size - 1).coerceAtLeast(0))
         val mark = com.kinderman.pudinzinho.data.BookBookmark(book.summary.id, chapterIndex = clamped)
@@ -613,15 +614,18 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun setReaderTtsPackage(packageId: String) {
+        if (container.ttsController.isBusyGenerating() || state.value.ttsBenchmarking) return
         val defaultVoice = if (packageId.startsWith("orpheus")) "kinderman" else "pf_dora"
         mutableState.update { it.copy(readerPackageId = packageId, readerVoiceId = defaultVoice) }
     }
 
     fun setReaderTtsVoice(voiceId: String) {
+        if (container.ttsController.isBusyGenerating() || state.value.ttsBenchmarking) return
         mutableState.update { it.copy(readerVoiceId = voiceId) }
     }
 
     fun cycleReaderSpeed() {
+        if (container.ttsController.isBusyGenerating() || state.value.ttsBenchmarking) return
         val speeds = listOf(0.75f, 1.0f, 1.25f, 1.5f)
         val cur = state.value.readerSpeed
         val idx = speeds.indexOfFirst { kotlin.math.abs(it - cur) < 0.05f }
@@ -630,6 +634,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun narrateFromSentence(sentenceGlobalIndex: Int? = null) {
+        if (container.ttsController.isBusyGenerating() || state.value.ttsBenchmarking) return
         val st = state.value
         val book = st.activeBook ?: return
         val pkgId = if (st.readerPackageId in st.ttsInstalledIds) st.readerPackageId
@@ -686,8 +691,17 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun nextBookSentence() = container.ttsController.nextSentence()
-    fun previousBookSentence() = container.ttsController.previousSentence()
+    fun nextBookSentence() {
+        if (container.ttsController.isBusyGenerating()) return
+        container.ttsController.nextSentence()
+    }
+
+    fun previousBookSentence() {
+        if (container.ttsController.isBusyGenerating()) return
+        container.ttsController.previousSentence()
+    }
+
+    fun cancelBookGeneration() = container.ttsController.cancelGeneration()
 
     fun refreshTtsPackages() {
         val installed = container.ttsModels.listPackages()
@@ -710,6 +724,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun setTtsUseGpu(enabled: Boolean) {
+        if (container.ttsController.isBusyGenerating() || state.value.ttsBenchmarking) return
         mutableState.update { it.copy(ttsUseGpu = enabled) }
     }
 
@@ -722,8 +737,20 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         val pkgTitle = pkg?.title ?: packageId
         val appCtx = container.applicationContext
         ttsDownloadJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val etaTracker = com.kinderman.pudinzinho.core.EtaTracker().apply {
+                reset(0L, SystemClock.elapsedRealtime())
+            }
+            container.ttsModels.updateDownloadState(
+                com.kinderman.pudinzinho.data.tts.TtsModelManager.DownloadUiState(
+                    packageId = packageId,
+                    title = pkgTitle,
+                    progress = 0f,
+                    downloadedBytes = 0L,
+                    totalBytes = pkgTotal,
+                    etaText = null,
+                ),
+            )
             com.kinderman.pudinzinho.data.tts.TtsBackgroundTaskService.startDownload(appCtx, pkgTitle)
-            val etaTracker = com.kinderman.pudinzinho.core.EtaTracker()
             mutableState.update {
                 it.copy(
                     ttsDownloadingId = packageId,
@@ -744,6 +771,16 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
                     if (now - lastEmitMs >= 120L || done >= total) {
                         lastEmitMs = now
                         val eta = etaTracker.update(done, total, now)
+                        container.ttsModels.updateDownloadState(
+                            com.kinderman.pudinzinho.data.tts.TtsModelManager.DownloadUiState(
+                                packageId = packageId,
+                                title = pkgTitle,
+                                progress = eta.fraction,
+                                downloadedBytes = done,
+                                totalBytes = total,
+                                etaText = eta.formattedEta,
+                            ),
+                        )
                         mutableState.update {
                             it.copy(
                                 ttsDownloadProgress = eta.fraction,
@@ -762,6 +799,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
                     }
                 }
                 val err = result.exceptionOrNull()?.message
+                container.ttsModels.updateDownloadState(com.kinderman.pudinzinho.data.tts.TtsModelManager.DownloadUiState())
                 mutableState.update {
                     it.copy(
                         ttsDownloadingId = null,
@@ -781,6 +819,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
                 com.kinderman.pudinzinho.data.tts.TtsBackgroundTaskService.stop(appCtx)
                 refreshTtsPackages()
             } catch (c: CancellationException) {
+                container.ttsModels.updateDownloadState(com.kinderman.pudinzinho.data.tts.TtsModelManager.DownloadUiState())
                 mutableState.update {
                     it.copy(
                         ttsDownloadingId = null,
@@ -821,11 +860,13 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun deleteTtsPackage(packageId: String) {
+        if (container.ttsController.isBusyGenerating() || state.value.ttsBenchmarking) return
         container.ttsModels.deletePackage(packageId)
         refreshTtsPackages()
     }
 
     fun speakTtsSample(packageId: String, voiceId: String, language: String) {
+        if (container.ttsController.isBusyGenerating() || state.value.ttsBenchmarking) return
         val sample = if (language.startsWith("pt")) {
             "Não há distância que apague o que sentimos em cada lembrança nossa."
         } else {
@@ -843,7 +884,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun runTtsBenchmark(packageId: String, voiceId: String, language: String) {
-        if (state.value.ttsBenchmarking) return
+        if (state.value.ttsBenchmarking || container.ttsController.isBusyGenerating()) return
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
             mutableState.update { it.copy(ttsBenchmarking = true, ttsError = null) }
             val res = container.ttsBenchmark.runBenchmark(packageId, voiceId, language, state.value.ttsUseGpu)

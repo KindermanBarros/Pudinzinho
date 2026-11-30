@@ -22,12 +22,27 @@ class TtsBackgroundTaskService : Service() {
         when (intent?.action) {
             ACTION_START_DOWNLOAD -> {
                 val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "Modelo neural" }
-                val notif = ProgressNotificationHelper.buildDownloadNotification(this, title, 0L, 0L, null)
+                val dl = container.ttsModels.downloadState.value
+                val notif = ProgressNotificationHelper.buildDownloadNotification(
+                    this,
+                    title,
+                    dl.downloadedBytes,
+                    dl.totalBytes,
+                    dl.etaText,
+                )
                 startForegroundCompat(ProgressNotificationHelper.NOTIFICATION_ID_MODEL_DOWNLOAD, notif)
             }
             ACTION_START_PRERENDER -> {
                 val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "Audiolivro" }
-                val notif = ProgressNotificationHelper.buildPreRenderNotification(this, title, 0, 1, 0f, null)
+                val pr = container.ttsController.preRenderState.value
+                val notif = ProgressNotificationHelper.buildPreRenderNotification(
+                    this,
+                    title,
+                    pr.completedParagraphs,
+                    pr.totalParagraphs.coerceAtLeast(1),
+                    pr.progress,
+                    pr.etaText,
+                )
                 startForegroundCompat(ProgressNotificationHelper.NOTIFICATION_ID_BOOK_PRERENDER, notif)
             }
             ACTION_CANCEL_DOWNLOAD -> {

@@ -49,16 +49,20 @@ fun TtsBenchmarkScreen(
     r2BaseUrl: String,
     useGpu: Boolean,
     benchmarking: Boolean,
+    isGenerating: Boolean = false,
+    synthesisProgress: Float = 0f,
     lastBenchmark: TtsBenchmarkResult?,
     ttsError: String?,
     onSaveR2Url: (String) -> Unit,
     onToggleGpu: (Boolean) -> Unit,
     onDownloadPackage: (String) -> Unit,
     onCancelDownload: () -> Unit = {},
+    onCancelGeneration: () -> Unit = {},
     onDeletePackage: (String) -> Unit,
     onSpeakSample: (String, String, String) -> Unit,
     onRunBenchmark: (String, String, String) -> Unit,
 ) {
+    val isLocked = benchmarking || isGenerating || downloadingId != null
     var r2Input by remember(r2BaseUrl) { mutableStateOf(r2BaseUrl) }
     var selectedLang by remember { mutableStateOf("pt-br") }
     var selectedOrpheusVoice by remember { mutableStateOf("kinderman") }
@@ -89,14 +93,14 @@ fun TtsBenchmarkScreen(
             OutlinedButton(onClick = { onSaveR2Url(r2Input) }) { Text(stringResource(R.string.tts_save_r2)) }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                 Text(stringResource(R.string.tts_vulkan_gpu), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                Switch(checked = useGpu, onCheckedChange = onToggleGpu)
+                Switch(checked = useGpu, onCheckedChange = onToggleGpu, enabled = !isLocked)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = selectedLang == "pt-br", onClick = { selectedLang = "pt-br" }, label = { Text("PT-BR") })
-            FilterChip(selected = selectedLang == "en-us", onClick = { selectedLang = "en-us" }, label = { Text("EN-US") })
-            FilterChip(selected = selectedOrpheusVoice == "kinderman", onClick = { selectedOrpheusVoice = "kinderman" }, label = { Text("Clone Kinderman") })
-            FilterChip(selected = selectedOrpheusVoice == "tara", onClick = { selectedOrpheusVoice = "tara" }, label = { Text("Tara") })
+            FilterChip(selected = selectedLang == "pt-br", onClick = { selectedLang = "pt-br" }, enabled = !isLocked, label = { Text("PT-BR") })
+            FilterChip(selected = selectedLang == "en-us", onClick = { selectedLang = "en-us" }, enabled = !isLocked, label = { Text("EN-US") })
+            FilterChip(selected = selectedOrpheusVoice == "kinderman", onClick = { selectedOrpheusVoice = "kinderman" }, enabled = !isLocked, label = { Text("Clone Kinderman") })
+            FilterChip(selected = selectedOrpheusVoice == "tara", onClick = { selectedOrpheusVoice = "tara" }, enabled = !isLocked, label = { Text("Tara") })
         }
         HorizontalDivider()
         Text(stringResource(R.string.tts_packages_heading), style = MaterialTheme.typography.titleLarge)
@@ -135,17 +139,17 @@ fun TtsBenchmarkScreen(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (!installed) {
-                            Button(onClick = { onDownloadPackage(pkg.id) }, enabled = downloadingId == null) {
+                            Button(onClick = { onDownloadPackage(pkg.id) }, enabled = !isLocked) {
                                 Text(stringResource(R.string.tts_download))
                             }
                         } else {
-                            Button(onClick = { onSpeakSample(pkg.id, defaultVoice, selectedLang) }, enabled = !benchmarking) {
+                            Button(onClick = { onSpeakSample(pkg.id, defaultVoice, selectedLang) }, enabled = !isLocked) {
                                 Text(stringResource(R.string.tts_listen))
                             }
-                            OutlinedButton(onClick = { onRunBenchmark(pkg.id, defaultVoice, selectedLang) }, enabled = !benchmarking) {
+                            OutlinedButton(onClick = { onRunBenchmark(pkg.id, defaultVoice, selectedLang) }, enabled = !isLocked) {
                                 Text(stringResource(R.string.tts_benchmark))
                             }
-                            OutlinedButton(onClick = { onDeletePackage(pkg.id) }, enabled = !benchmarking) {
+                            OutlinedButton(onClick = { onDeletePackage(pkg.id) }, enabled = !isLocked) {
                                 Text(stringResource(R.string.tts_remove))
                             }
                         }
@@ -153,12 +157,22 @@ fun TtsBenchmarkScreen(
                 }
             }
         }
-        if (benchmarking) {
-            Text(
-                stringResource(R.string.reader_synthesizing),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
+        if (benchmarking || isGenerating) {
+            val pct = (synthesisProgress.coerceIn(0f, 1f) * 100f).toInt()
+            LinearProgressIndicator(progress = { synthesisProgress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.reader_synthesizing_pct, pct),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f),
+                )
+                if (isGenerating) {
+                    OutlinedButton(onClick = onCancelGeneration) {
+                        Text(stringResource(R.string.tts_cancel))
+                    }
+                }
+            }
         }
         lastBenchmark?.let { res ->
             OutlinedCard(shape = RoundedCornerShape(20.dp)) {

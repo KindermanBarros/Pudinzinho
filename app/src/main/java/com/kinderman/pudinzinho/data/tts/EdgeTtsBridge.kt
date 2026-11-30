@@ -108,6 +108,17 @@ object EdgeTtsBridge {
         return nativeSynthesizeOrpheusZeroShot(handle, refTranscript.trim(), refTokenNums, targetText.trim())
     }
 
+    fun getOrpheusProgress(handle: Long): Float =
+        if (handle != 0L) nativeGetOrpheusProgress(handle).coerceIn(0f, 1f) else 0f
+
+    fun abortOrpheus(handle: Long) {
+        if (handle != 0L) nativeAbortOrpheus(handle)
+    }
+
+    fun setOrpheusThreads(handle: Long, threads: Int) {
+        if (handle != 0L) nativeSetOrpheusThreads(handle, threads.coerceIn(1, 8))
+    }
+
     fun freeOrpheus(handle: Long) {
         if (handle != 0L) nativeFreeOrpheus(handle)
     }
@@ -140,6 +151,9 @@ object EdgeTtsBridge {
         refTokenNums: IntArray,
         targetText: String,
     ): FloatArray
+    private external fun nativeGetOrpheusProgress(handle: Long): Float
+    private external fun nativeAbortOrpheus(handle: Long)
+    private external fun nativeSetOrpheusThreads(handle: Long, threads: Int)
     private external fun nativeFreeOrpheus(handle: Long)
     private external fun nativeGetSystemInfo(): String
 }

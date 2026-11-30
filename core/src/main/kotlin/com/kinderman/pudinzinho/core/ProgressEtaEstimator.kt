@@ -21,6 +21,14 @@ class EtaTracker(private val alpha: Double = 0.25) {
     private var lastMs: Long = -1L
     private var emaRate: Double = 0.0
 
+    fun reset(initialCompletedWork: Long, nowElapsedMs: Long) {
+        startWork = initialCompletedWork.coerceAtLeast(0L)
+        startMs = nowElapsedMs
+        lastWork = startWork
+        lastMs = nowElapsedMs
+        emaRate = 0.0
+    }
+
     fun update(completedWork: Long, totalWork: Long, nowElapsedMs: Long): EtaSnapshot {
         if (totalWork <= 0L) {
             return EtaSnapshot(0f, 0.0, null, null)
@@ -82,4 +90,16 @@ fun formatDurationShort(totalSeconds: Long): String {
     val hours = mins / 60L
     val remMin = mins % 60L
     return "~$hours h ${"%02d".format(Locale.ROOT, remMin)} min"
+}
+
+fun computeBlendedProgress(
+    completedUnitsWork: Long,
+    activeUnitWork: Long,
+    activeUnitFraction: Float,
+    totalWork: Long,
+): Float {
+    if (totalWork <= 0L) return 0f
+    val blended = completedUnitsWork.coerceAtLeast(0L).toDouble() +
+        activeUnitWork.coerceAtLeast(0L).toDouble() * activeUnitFraction.coerceIn(0f, 1f).toDouble()
+    return (blended / totalWork.toDouble()).toFloat().coerceIn(0f, 1f)
 }
