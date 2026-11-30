@@ -12,6 +12,8 @@ O primeiro Pudinzinho foi criado por Kinderman; o segundo, pela Lyndsay. Este é
 - Spotify App Remote **real**, versão 0.8.0: reprodução, pausa, navegação, busca de posição e reconexão pelo ciclo de vida.
 - Busca de músicas e biblioteca com paginação, incluindo playlists colaborativas retornadas pelo Spotify.
 - Letras LRCLIB com alternativa lyrics.ovh. Parser LRC, relógio monotônico, destaque por linha, rolagem automática, navegação manual e ajuste de tempo por faixa.
+- Motor neural on-device compartilhado (`libedgetts.so` em GGML/GGUF): Kokoro-82M (`Q8_0`/`F16`) e Orpheus-3B (`Q3_K_M`/`IQ4_XS` + `snac-24khz.gguf`) com clonagem de voz zero-shot embutida, gerenciador sob demanda via Cloudflare R2 / Hugging Face com SHA-256, escalonamento térmico ADPF, cache Ogg Opus e tela **Laboratório Neural (GGML)** em Configurações.
+- **Leituras**: estante privada (`filesDir/books/`) com importação SAF (`.epub`, `.md`, `.txt`), leitor com temas (*Rosa à meia-noite*, *Creme suave*, *Sépia*), painel `Aa` de tipografia, sumário de capítulos, recolhimento de cabeçalho ao rolar, destaque sincronizado frase a frase e narração contínua em segundo plano (`AudiobookMediaService`).
 - GitHub Actions: testes, lint, APK debug e testes de interface com capturas.
 
 ## Contas

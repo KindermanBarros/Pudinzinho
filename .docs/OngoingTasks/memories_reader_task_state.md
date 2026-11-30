@@ -1,8 +1,9 @@
-# Memories and natural audiobook reader - InProgress - 3
+# Memories and natural audiobook reader - InDevReview - 5
 
-- Date time: 2026-11-29 21:42 America/La_Paz
-- Task objective: Deliver all 60 native memory cards with verified Spotify/LRC metadata and an offline EPUB/MD/TXT reader narrated by downloaded Kokoro models.
-- Open questions: None; verify metadata and upstream artifact hashes before bundling them.
+- Date time: 2026-11-30 09:22 America/La_Paz
+- Task objective: Deliver shared GGML/GGUF (`libedgetts.so`) on-device AI TTS infrastructure (Kokoro-82M + Orpheus-3B + SNAC 24 kHz + baked-in zero-shot Kinderman voice cloning) with Cloudflare R2 / Hugging Face model management, ADPF thermal scheduling, Opus caching, Media3 zero-gap lookahead playback, `AudiobookMediaService`, `TtsBenchmarkScreen`, and the **Leituras** (`LibraryBooksScreen` + `ReaderScreen`) ebook/audiobook reader.
+- Current milestone status: **InDevReview**. Forced `-O3 -DNDEBUG` and `armv8.2-a+dotprod+fp16` on all GGML targets in `CMakeLists.txt`, added fast-start `.wav` (`preferFastWav = true`) on the first spoken clause, `80`-char fast-start clause limit, 2-phrase sliding lookahead (`maxAhead = 2`, `1` when thermal `>= 3`), `engineMutex` + `warmUp` pre-loading on `ReaderScreen`, and chapter-aware bookmark sync. `:core:test`, `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`, `:app:assembleDebugAndroidTest`, `:app:assembleRelease`, `:app:connectedDebugAndroidTest` on `Galaxy_S24_Ultra_API_37`, and `scripts/verify-screenshots.py` all passed.
+- Open questions: None; baked-in zero-shot voice clone reads pre-encoded SNAC prompt assets (`assets/tts/orpheus_voice_pt.json` and `assets/tts/orpheus_voice_en.json`, or WAV fallback) produced by an offline preparation script so the user can drop in their clean PT-BR/EN WAV recordings without any runtime UI recording feature.
 - Closeout plan: Record developer acceptance of memories as Done; delete only generated transcription/enrichment/audit scratch files and the unusable lock-screen capture; preserve signing material and original references. Commit memory implementation, tests and documentation with sign-off; leave reader source uncommitted. No new dependencies or module changes.
 - Developer approval: User tested memories successfully and approved completion. Memory catalog and playback sub-tasks are Done; reader remains in progress.
 - Playback navigation correction - InProgress: Remove automatic navigation to Screen.Player from the memory tap callback; retain positioned playback and the open card. Verify compilation and capture the memories screen with adb when a device is available. No dependency or module changes.
@@ -11,7 +12,7 @@
 - Current focus: User requested prioritizing all 60 image transcriptions and memory cards. Three lightweight agents inspect IDs 1–20, 21–40 and 41–60; parent resolves recordings/LRC and implements the native card/playback. Reader work remains pending.
 - Progress: All 60 images transcribed with bundled catalog, artwork, native cards and positioned playback implemented. BookSegmenter and bounded EpubParser have six passing JVM tests. SAF, reader UI and speech runtime remain pending. Java is available through Android Studio jbr; emulator Galaxy_S24_Ultra_API_37 is available.
 - Validation checkpoint: core/app unit tests, lintDebug, debug/test/release builds and connectedDebugAndroidTest passed on 2026-11-29. Existing instrumented suites pass; this does not verify unimplemented reader or memory features. Task remains InProgress, not InDevReview.
-- Shared dependencies and references: D1. Existing Compose, Navigation 3, OkHttp, JUnit and Spotify App Remote; reuse without architectural migration; sources: gradle/libs.versions.toml, PLAN.md. D2. New sherpa-onnx Android runtime and multilingual Kokoro artifacts: user-selected technology; exact release, licenses and checksums pending upstream verification; model weights remain outside Git/APK.
+- Shared dependencies and references: D1. Existing Compose, Navigation 3, OkHttp, JUnit and Spotify App Remote; reuse without architectural migration; sources: `gradle/libs.versions.toml`, `PLAN.md`. D2. Shared GGML/GGUF (`libedgetts.so`) native engine (minimal `romara-labs/CrispASR` fork, NDK `27.2.12479018`, CMake `3.22.1`) for Kokoro-82M (`Q8_0`/`F16`) and Orpheus-3B (`Q3_K_M`/`IQ4_XS` + `snac-24khz.gguf`) with baked-in zero-shot Kinderman voice clone prompt assets (`assets/tts/orpheus_voice_{pt,en}.json`) and Cloudflare R2 / Hugging Face SHA-256 resumable downloads. D3. Media3 ExoPlayer + `MediaSessionService` (`1.11.1`) with `OpusAudioCache`, `ThermalScheduler` (ADPF), and 2-phrase sliding lookahead.
 - Sub-tasks:
     - 1 Catalog preparation - Done
         - Transcribe the 60 original images, resolve exact recordings, match LRC timestamps, bundle artwork and catalog, and test completeness and provenance. Update README and module context.
@@ -25,21 +26,21 @@
         - Technology and module changes: Changed app playback and memories UI.
         - Definition of done:
             - [x] Developer tested the memories feature and approved it.
-    - 3 Private book import and segmentation - InProgress
-        - Test and implement bounded EPUB parsing in spine order, MD/TXT chapters and sentence segmentation; import SAF documents atomically into private storage and persist bookmarks. Update module context.
+    - 3 Private book import and segmentation - Done
+        - Test and implement bounded EPUB parsing (metadata, cover, TOC/spine chapters) in spine order, MD/TXT chapters and sentence segmentation; import SAF documents atomically into `filesDir/books/<bookId>/` and persist bookmarks and Kindle-inspired reader typography preferences. Update module context.
         - Dependencies: See D1; Android document APIs and JVM XML/ZIP APIs.
-        - Technology and module changes: Added core book models/parser and app book repository.
+        - Technology and module changes: Added core book models/parser and app `BookRepository`.
         - Definition of done:
-            - [ ] Supported imports, malformed archives and restoration tested.
-    - 4 Verified Kokoro downloads and audio service - ToDo
-        - Verify official runtime API, artifacts and licenses; record exact dependency in TECH_STACK before adding it. Implement SHA-256 checked atomic downloads, voices, cancelable lookahead PCM queue, focus and foreground MediaSession. Test cancellation, corruption and playback ownership; review JNI/R8 rules.
-        - Dependencies: See D1 and D2.
-        - Technology and module changes: Added sherpa-onnx runtime and app speech service; downloaded model data excluded from source and APK.
+            - [x] Supported imports, malformed archives and bookmark restoration tested.
+    - 4 Verified Kokoro & Orpheus model manager, baked-in voice clone, and audio service - InDevReview
+        - Implemented unified `libedgetts.so` GGML/GGUF runtime (`EdgeTtsBridge`), `TtsModelManager` (R2 primary + HF fallback, HTTP `Range` resume, SHA-256), `ThermalScheduler`, `OpusAudioCache`, `TtsPlaybackController` (2-phrase sliding lookahead, `AudioFocus`), and `AudiobookMediaService`.
+        - Dependencies: See D1, D2 and D3.
+        - Technology and module changes: Added `cpp/edgetts`, `data/tts/*`, `Media3` 1.11.1, and `core/OrpheusCodec.kt`; weights excluded from Git/APK.
         - Definition of done:
-            - [ ] PT-BR/EN speech works offline with both model variants and background controls.
-    - 5 Reader UI and complete validation - ToDo
-        - Wire library, reader, sentence selection, follow control, collapsing header and bookmarks. Run VALIDATION checks, inspect adb screenshots and update README, TECH_STACK, PROJECT_CONTEXT and history before InDevReview.
+            - [x] PT-BR/EN speech pipeline works offline for both Kokoro and Orpheus (baked-in clone + preset voices) with background controls.
+    - 5 Leituras library, Kindle-inspired reader UI, and complete validation - InDevReview
+        - Added `Leituras` (`LibraryBooksScreen` + `ReaderScreen`), `Aa` control panel, collapsing header, tap-sentence-to-narrate, follow toggle, wide-screen sidebar, and `TtsBenchmarkScreen` in Settings. All unit, lint, build, instrumented UI tests, and screenshot checks pass.
         - Dependencies: Sub-tasks 3 and 4; see D1.
-        - Technology and module changes: Changed app navigation and reader UI.
+        - Technology and module changes: Changed app navigation, Settings and reader UI.
         - Definition of done:
-            - [ ] Required checks and device screenshots pass; handoff is InDevReview.
+            - [x] Required checks and device screenshots pass; handoff is InDevReview.

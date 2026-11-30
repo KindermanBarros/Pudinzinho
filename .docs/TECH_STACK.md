@@ -14,8 +14,10 @@ Snapshot of the current working tree, including existing uncommitted changes.
 | min / target / compile SDK | 26 / 37 / 37 | app/build.gradle.kts |
 | versionCode / versionName | 6 / 0.1.5 | app/build.gradle.kts |
 | Spotify App Remote | 0.8.0 local AAR | app/libs |
+| EdgeTTS GGML/GGUF (`libedgetts.so`) | Minimal `romara-labs/CrispASR` fork (MIT), NDK `27.2.12479018`, CMake `3.22.1` (`arm64-v8a`, `x86_64`) | app/src/main/cpp/edgetts |
+| Media3 ExoPlayer & Session | 1.11.1 | gradle/libs.versions.toml |
 
-Dependencies and exact versions: [catalog](../gradle/libs.versions.toml). Scopes: [app build](../app/build.gradle.kts), [core build](../core/build.gradle.kts). Includes Material 3, Lifecycle, coroutines, serialization, OkHttp, Gson, Coil, JUnit and AndroidX test. Record new dependency decisions here before implementation.
+Dependencies and exact versions: [catalog](../gradle/libs.versions.toml). Scopes: [app build](../app/build.gradle.kts), [core build](../core/build.gradle.kts). Includes Material 3, Lifecycle, coroutines, serialization, OkHttp, Gson, Coil, Media3, JUnit and AndroidX test. Kokoro-82M (`Q8_0`/`F16`) and Orpheus-3B (`Q3_K_M`/`IQ4_XS` + `snac-24khz.gguf`) GGUF weights download on demand into `filesDir/tts/` with SHA-256 verification; weights are excluded from Git and APK.
 
 Release enables minification and resource shrinking. No flavors are declared. Debug signing uses PUDINZINHO_DEBUG_KEYSTORE; PUDINZINHO_REQUIRE_FIXED_SIGNING enforces its presence. OAuth uses SPOTIFY_CLIENT_ID. Do not record credential or keystore values.
 
