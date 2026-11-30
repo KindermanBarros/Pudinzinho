@@ -18,6 +18,7 @@ require(spotifyClientId.isEmpty() || spotifyClientId.matches(Regex("[a-fA-F0-9]{
 configure<ApplicationExtension> {
     namespace = "com.kinderman.pudinzinho"
     compileSdk = 37
+    ndkVersion = "27.2.12479018"
     defaultConfig {
         applicationId = "com.kinderman.pudinzinho"
         minSdk = 26
@@ -28,6 +29,20 @@ configure<ApplicationExtension> {
         testInstrumentationRunnerArguments["useTestStorageService"] = "true"
         buildConfigField("String", "SPOTIFY_CLIENT_ID", "\"$spotifyClientId\"")
         buildConfigField("String", "SPOTIFY_REDIRECT_URI", "\"pudinzinho://callback\"")
+        ndk {
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
+        externalNativeBuild {
+            cmake {
+                arguments += listOf("-DANDROID_STL=c++_shared")
+            }
+        }
+    }
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/edgetts/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
     buildTypes {
         release {
@@ -76,6 +91,8 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.gson)
     implementation(libs.coil)
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.session)
     implementation(files("libs/spotify-app-remote-release-0.8.0.aar"))
     debugImplementation(libs.compose.tooling)
     debugImplementation(libs.compose.test.manifest)
