@@ -15,6 +15,11 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import androidx.core.content.ContextCompat
+import com.google.common.util.concurrent.ListenableFuture
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.suspendCancellableCoroutine
 import android.os.SystemClock
 import com.kinderman.pudinzinho.core.EtaTracker
 import com.kinderman.pudinzinho.core.computeBlendedProgress
@@ -261,6 +266,7 @@ class TtsPlaybackController(
 
     private val audioManager = context.getSystemService(AudioManager::class.java)
     private var exoPlayer: ExoPlayer? = null
+    private var mediaControllerFuture: ListenableFuture<MediaController>? = null
     private var kokoroHandle: Long = 0L
     private var orpheusHandle: Long = 0L
     private var loadedKokoroPkg: String? = null
@@ -511,11 +517,8 @@ class TtsPlaybackController(
                     error = null,
                 )
             }
-            runCatching {
-                val token = SessionToken(context, ComponentName(context, AudiobookMediaService::class.java))
-                MediaController.Builder(context, token).buildAsync()
-            }
             try {
+                connectMediaService()
                 withContext(Dispatchers.Main) {
                     requestFocusAndPauseSpotify()
                     val player = getOrCreatePlayer()
@@ -1288,13 +1291,15 @@ class TtsPlaybackController(
 
     fun stop() {
         userWantsPlay = false
-        synthJob?.cancel()
+        cancelGeneration()
         exoPlayer?.pause()
         mutableState.update { it.copy(isSynthesizing = false, isPlaying = false) }
     }
 
     fun release() {
         stop()
+        mediaControllerFuture?.let(MediaController::releaseFuture)
+        mediaControllerFuture = null
         exoPlayer?.release()
         exoPlayer = null
         if (kokoroHandle != 0L) {
@@ -1306,5 +1311,29 @@ class TtsPlaybackController(
             orpheusHandle = 0L
         }
         thermalScheduler.close()
+    }
+
+    /** Keeps one service binding for reader playback; connection errors reach the reader UI. */
+    private suspend fun connectMediaService() = withContext(Dispatchers.Main) {
+        val future = mediaControllerFuture ?: MediaController.Builder(
+            context,
+            SessionToken(context, ComponentName(context, AudiobookMediaService::class.java)),
+        ).setListener(object : MediaController.Listener {
+            override fun onDisconnected(controller: MediaController) {
+                mediaControllerFuture = null
+            }
+        }).buildAsync().also { mediaControllerFuture = it }
+        suspendCancellableCoroutine<Unit> { continuation ->
+            future.addListener({
+                try {
+                    future.get()
+                    if (continuation.isActive) continuation.resume(Unit)
+                } catch (error: Exception) {
+                    if (mediaControllerFuture === future) mediaControllerFuture = null
+                    MediaController.releaseFuture(future)
+                    if (continuation.isActive) continuation.resumeWithException(error)
+                }
+            }, ContextCompat.getMainExecutor(context))
+        }
     }
 }
