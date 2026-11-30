@@ -7,10 +7,10 @@ import androidx.lifecycle.viewModelScope
 import com.kinderman.pudinzinho.AppContainer
 import com.kinderman.pudinzinho.core.LyricsDocument
 import com.kinderman.pudinzinho.core.Partner
+import com.kinderman.pudinzinho.data.HttpFailure
+import com.kinderman.pudinzinho.data.MusicCollection
 import com.kinderman.pudinzinho.data.MusicPlaylist
 import com.kinderman.pudinzinho.data.MusicTrack
-import com.kinderman.pudinzinho.data.MusicCollection
-import com.kinderman.pudinzinho.data.HttpFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.IOException
 
 data class AppUiState(
     val partner: Partner? = null,
@@ -35,6 +36,11 @@ data class AppUiState(
     val selectedPlaylist: MusicPlaylist? = null,
     val needsMusicAuthorization: Boolean = false,
     val playbackDevice: String? = null,
+    val playbackDeviceId: String? = null,
+    val canControlWebPlayback: Boolean = false,
+    val canWebSeek: Boolean = false,
+    val canWebSkipNext: Boolean = false,
+    val canWebSkipPrevious: Boolean = false,
     val playbackApiError: String? = null,
     val playlists: List<MusicPlaylist> = emptyList(),
     val loadingPlaylists: Boolean = false,
@@ -46,7 +52,15 @@ data class AppUiState(
 )
 
 class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
-    private val mutableState = MutableStateFlow(AppUiState(darkMode = container.preferences.getBoolean("dark", true)))
+    private val initialAuth = container.auth.syncState()
+    private val mutableState = MutableStateFlow(
+        AppUiState(
+            partner = initialAuth.partner,
+            restoring = initialAuth.hasToken && initialAuth.partner == null,
+            needsMusicAuthorization = initialAuth.hasToken && container.auth.needsMusicAuthorization(),
+            darkMode = container.preferences.getBoolean("dark", true),
+        )
+    )
     val state = mutableState.asStateFlow()
     val playback = container.player.state
     private val mutablePosition = MutableStateFlow(0L)
@@ -56,6 +70,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     private var ticker: Job? = null
     private var playbackRefreshJob: Job? = null
     private var webPlaybackJob: Job? = null
+    private var controlJob: Job? = null
     private var lastWebRefreshMs = -15_000L
     private var searchJob: Job? = null
     private var playlistsJob: Job? = null
@@ -64,8 +79,48 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     private var loadedPlaylists = false
 
     init {
+        viewModelScope.launch {
+            container.auth.state.collect { authState ->
+                if (!authState.hasToken) {
+                    if (mutableState.value.partner != null) {
+                        searchJob?.cancel(); lyricsJob?.cancel(); playlistsJob?.cancel(); webPlaybackJob?.cancel()
+                        container.player.clear()
+                        loadedPlaylists = false
+                        mutableState.update { current ->
+                            AppUiState(
+                                restoring = false,
+                                busy = current.busy,
+                                error = current.error,
+                                darkMode = current.darkMode,
+                            )
+                        }
+                    }
+                } else {
+                    mutableState.update { current ->
+                        current.copy(
+                            partner = authState.partner ?: current.partner,
+                            needsMusicAuthorization = container.auth.needsMusicAuthorization(),
+                            canControlWebPlayback = authState.canControlPlayback && current.playbackDevice != null,
+                        )
+                    }
+                }
+            }
+        }
         sessionJob = viewModelScope.launch {
-            if (container.auth.hasSession()) runAction { identify() }
+            if (initialAuth.hasToken) {
+                try {
+                    identify()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: IOException) {
+                    // Preserve cached partner session when opening the app offline; only surface error if unknown.
+                    if (e is HttpFailure || mutableState.value.partner == null) {
+                        mutableState.update { it.copy(error = e.message ?: "Não foi possível concluir. Tente novamente.") }
+                    }
+                } catch (e: Exception) {
+                    mutableState.update { it.copy(error = e.message ?: "Não foi possível concluir. Tente novamente.") }
+                }
+            }
             mutableState.update { it.copy(restoring = false) }
         }
         viewModelScope.launch {
@@ -80,6 +135,10 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
 
     fun authorizationUri(): Uri? = try { container.auth.authorizationUri() } catch (e: Exception) {
         mutableState.update { it.copy(error = e.message) }; null
+    }
+
+    fun reportError(message: String) {
+        mutableState.update { it.copy(error = message) }
     }
 
     fun onCallback(uri: Uri) {
@@ -99,14 +158,20 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         mutableState.update { it.copy(partner = partner, error = null,
             needsMusicAuthorization = container.auth.needsMusicAuthorization()) }
         if (foreground) {
-            container.player.connect(showAuthView = true)
+            container.player.connect(showAuthView = false)
             refreshWebPlayback(force = true)
         }
     }
 
     fun start() {
         foreground = true
-        if (state.value.partner != null) container.player.connect()
+        val synced = container.auth.syncState()
+        if (!synced.hasToken && state.value.partner != null) {
+            logout()
+        } else if (state.value.partner != null) {
+            container.player.connect(showAuthView = false)
+            refreshWebPlayback(force = true)
+        }
         playbackRefreshJob?.cancel()
         playbackRefreshJob = viewModelScope.launch {
             while (true) {
@@ -139,29 +204,124 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         if (loadedPlaylists) loadPlaylists(force = true)
     }
     fun reconnect() { if (state.value.partner != null) container.player.connect(showAuthView = true) }
-    fun togglePlayback() = container.player.toggle()
-    fun next() = container.player.next()
-    fun previous() = container.player.previous()
-    fun seek(position: Long) = container.player.seek(position)
+
+    fun togglePlayback() {
+        if (playback.value.connected) {
+            container.player.toggle()
+        } else if (state.value.partner != null && container.auth.hasScope("user-modify-playback-state")) {
+            val paused = playback.value.paused
+            val deviceId = state.value.playbackDeviceId
+            runWebControl {
+                if (paused) container.spotify.resume(deviceId) else container.spotify.pause(deviceId)
+            }
+        }
+    }
+
+    fun next() {
+        if (playback.value.connected) container.player.next()
+        else if (state.value.canControlWebPlayback && state.value.canWebSkipNext) {
+            val deviceId = state.value.playbackDeviceId
+            runWebControl { container.spotify.next(deviceId) }
+        }
+    }
+
+    fun previous() {
+        if (playback.value.connected) container.player.previous()
+        else if (state.value.canControlWebPlayback && state.value.canWebSkipPrevious) {
+            val deviceId = state.value.playbackDeviceId
+            runWebControl { container.spotify.previous(deviceId) }
+        }
+    }
+
+    fun seek(position: Long) {
+        if (playback.value.connected) container.player.seek(position)
+        else if (state.value.canControlWebPlayback && state.value.canWebSeek) {
+            val deviceId = state.value.playbackDeviceId
+            container.player.previewWebSeek(position, playing = !playback.value.paused)
+            runWebControl { container.spotify.seek(position, deviceId) }
+        }
+    }
+
+    fun seekToLyric(position: Long) {
+        if (playback.value.connected) {
+            container.player.seek(position, resumeIfPaused = true)
+        } else if (state.value.canControlWebPlayback && state.value.canWebSeek) {
+            val wasPaused = playback.value.paused
+            val deviceId = state.value.playbackDeviceId
+            container.player.previewWebSeek(position, playing = true)
+            runWebControl {
+                container.spotify.seek(position, deviceId)
+                if (wasPaused) container.spotify.resume(deviceId)
+            }
+        }
+    }
+
     fun play(uri: String) {
-        if (!playback.value.connected) {
+        if (playback.value.connected) {
+            container.player.play(uri)
+        } else if (state.value.partner != null && container.auth.hasScope("user-modify-playback-state")) {
+            val deviceId = state.value.playbackDeviceId
+            controlJob?.cancel()
+            controlJob = viewModelScope.launch {
+                try {
+                    container.spotify.play(uri, deviceId)
+                    delay(450)
+                    refreshWebPlayback(force = true)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    reconnect()
+                    mutableState.update { it.copy(error = e.message ?: "Conecte a reprodução e toque novamente na música.") }
+                }
+            }
+        } else {
             reconnect()
-            mutableState.update { it.copy(error = "Conecte a reprodução e toque novamente na música.") }
-        } else container.player.play(uri)
+            mutableState.update {
+                it.copy(
+                    error = if (container.auth.needsMusicAuthorization())
+                        "Autorize o acesso às suas músicas para iniciar a reprodução."
+                    else "Conecte a reprodução e toque novamente na música."
+                )
+            }
+        }
+    }
+
+    private fun runWebControl(action: suspend () -> Unit) {
+        controlJob?.cancel()
+        controlJob = viewModelScope.launch {
+            runAction {
+                action()
+                delay(400)
+                refreshWebPlayback(force = true)
+            }
+        }
     }
 
     private fun refreshWebPlayback(force: Boolean = false) {
-        if (!foreground || state.value.partner == null || webPlaybackJob?.isActive == true ||
-            !container.auth.hasScope("user-read-playback-state")) return
+        if (!foreground || state.value.partner == null ||
+            (!container.auth.hasScope("user-read-playback-state") && !container.auth.hasScope("user-read-currently-playing"))) return
+        if (!force && webPlaybackJob?.isActive == true) return
         val now = SystemClock.elapsedRealtime()
         if (!force && now - lastWebRefreshMs < 15_000) return
+        webPlaybackJob?.cancel()
         lastWebRefreshMs = now
         val revision = container.player.revision
         webPlaybackJob = viewModelScope.launch {
             try {
                 val snapshot = container.spotify.playback()
                 container.player.applyWebPlayback(snapshot, revision)
-                mutableState.update { it.copy(playbackDevice = snapshot?.deviceName, playbackApiError = null) }
+                val canModify = container.auth.hasScope("user-modify-playback-state")
+                mutableState.update {
+                    it.copy(
+                        playbackDevice = snapshot?.deviceName,
+                        playbackDeviceId = snapshot?.deviceId,
+                        canControlWebPlayback = canModify && (snapshot?.deviceName != null || snapshot?.track != null),
+                        canWebSeek = snapshot?.canSeek == true,
+                        canWebSkipNext = snapshot?.canSkipNext == true,
+                        canWebSkipPrevious = snapshot?.canSkipPrevious == true,
+                        playbackApiError = null,
+                    )
+                }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 mutableState.update { it.copy(playbackApiError = e.message) }
@@ -255,7 +415,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
 
     fun clearError() { mutableState.update { it.copy(error = null) } }
     fun logout() {
-        sessionJob?.cancel(); searchJob?.cancel(); lyricsJob?.cancel(); playlistsJob?.cancel(); webPlaybackJob?.cancel()
+        sessionJob?.cancel(); searchJob?.cancel(); lyricsJob?.cancel(); playlistsJob?.cancel(); webPlaybackJob?.cancel(); controlJob?.cancel()
         container.player.clear()
         container.auth.logout()
         loadedPlaylists = false
