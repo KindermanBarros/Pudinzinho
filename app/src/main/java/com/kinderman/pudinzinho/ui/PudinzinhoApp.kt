@@ -105,7 +105,9 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                                 model.openPlaylist(it); navigate(Screen.Playlist)
                                             }
                                             Screen.Playlist -> PlaylistTracksScreen(state, model::play, model::moreTracks, model::retryTracks)
-                                            Screen.Memories -> MemoriesScreen()
+                                            Screen.Memories -> MemoriesScreen { entry ->
+                                                model.playFromPosition(entry)
+                                            }
                                             Screen.Player -> {
                                                 val position by model.position.collectAsStateWithLifecycle()
                                                 PlayerScreen(state, playback, position, model::togglePlayback,

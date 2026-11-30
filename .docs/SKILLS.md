@@ -4,6 +4,8 @@ Use the current agent's available-skills catalog to resolve skill locations. Cla
 
 Groups describe project relevance, not installation status. Keep all template rows. Not-applicable rows become relevant only if the scope changes. A documentation-only setup does not itself require implementation skills.
 
+Local setup verified 2026-11-29: official Android skills are installed for detected agents, including Codex and the shared `.agents/skills` directory. The CLI, testing, intent security, Play policy and R8 skills are available.
+
 If a required skill is missing, report the missing capability and inspect the official Android skills catalog when relevant. Do not claim a listed skill is installed, and do not install outside the project without user authorization. Follow explicit skill triggers.
 
 | Group | Skill | Use it when… |

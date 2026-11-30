@@ -6,6 +6,7 @@ import android.os.SystemClock
 import com.kinderman.pudinzinho.BuildConfig
 import com.kinderman.pudinzinho.core.PlaybackAnchor
 import com.kinderman.pudinzinho.core.PlaybackRefreshPolicy
+import com.kinderman.pudinzinho.core.MemoryCardEntry
 import com.spotify.android.appremote.api.ConnectionParams
 import com.spotify.android.appremote.api.Connector
 import com.spotify.android.appremote.api.SpotifyAppRemote
@@ -36,6 +37,10 @@ class SpotifyPlayer(private val context: Context) {
     val revision get() = stateRevision
     private var generation = 0
     private var connectionStartedAtMs = 0L
+    private data class PendingSeek(val request: Long, val uri: String, val positionMs: Long,
+        val accepted: Boolean = false)
+    private var playRequest = 0L
+    private var pendingSeek: PendingSeek? = null
 
     private val refreshPolicy = PlaybackRefreshPolicy()
 
@@ -107,6 +112,10 @@ class SpotifyPlayer(private val context: Context) {
     }
 
     private fun applyPlayerState(appRemote: SpotifyAppRemote, player: PlayerState, attempt: Int) {
+        pendingSeek?.takeIf { it.accepted && it.uri == player.track?.uri }?.let { pending ->
+            pendingSeek = null
+            appRemote.playerApi.seekTo(pending.positionMs).setErrorCallback(::report)
+        }
         stateRevision++
         val track = player.track?.let {
             MusicTrack(it.uri, it.name, it.artists.joinToString(", ") { artist -> artist.name }, it.album.name, it.duration)
@@ -144,6 +153,8 @@ class SpotifyPlayer(private val context: Context) {
     }
 
     fun disconnect() {
+        pendingSeek = null
+        playRequest++
         stateRevision++
         refreshPolicy.reset()
         generation++
@@ -161,15 +172,54 @@ class SpotifyPlayer(private val context: Context) {
         mutableState.value = mutableState.value.copy(error = error.message ?: "Não foi possível controlar a reprodução.")
     }
     fun clear() { disconnect(); mutableState.value = PlaybackState() }
-    fun play(uri: String) { remote?.playerApi?.play(uri)?.setErrorCallback(::report) }
+    fun play(uri: String) {
+        pendingSeek = null
+        playRequest++
+        remote?.playerApi?.play(uri)?.setErrorCallback(::report)
+    }
+
+    /** App Remote confirms the requested track before seeking; newer play requests supersede it. */
+    fun playFromPosition(uri: String, startMs: Long) {
+        require(uri.matches(Regex("spotify:track:[A-Za-z0-9]{22}")) && startMs >= 0)
+        val appRemote = remote?.takeIf { it.isConnected } ?: return
+        val request = ++playRequest
+        pendingSeek = PendingSeek(request, uri, startMs)
+        appRemote.playerApi.play(uri).setResultCallback {
+            if (pendingSeek?.request == request) {
+                pendingSeek = pendingSeek?.copy(accepted = true)
+                refresh(force = true)
+            }
+        }.setErrorCallback { error ->
+            if (pendingSeek?.request == request) { pendingSeek = null; report(error) }
+        }
+    }
+
+    fun previewMemory(entry: MemoryCardEntry) {
+        if (remote?.isConnected == true) return
+        stateRevision++
+        mutableState.value = mutableState.value.copy(
+            track = MusicTrack(entry.trackUri, entry.title, entry.artist, entry.album,
+                entry.durationMs, "file:///android_asset/memories/art/${entry.id}.jpg"),
+            cover = null, paused = false,
+            anchor = PlaybackAnchor(entry.startMs, SystemClock.elapsedRealtime(), 1f, entry.durationMs),
+        )
+    }
     fun toggle() {
+        pendingSeek = null
         remote?.playerApi?.let { api ->
             (if (mutableState.value.paused) api.resume() else api.pause()).setErrorCallback(::report)
         }
     }
-    fun next() { if (mutableState.value.canSkipNext) remote?.playerApi?.skipNext()?.setErrorCallback(::report) }
-    fun previous() { if (mutableState.value.canSkipPrevious) remote?.playerApi?.skipPrevious()?.setErrorCallback(::report) }
+    fun next() {
+        pendingSeek = null
+        if (mutableState.value.canSkipNext) remote?.playerApi?.skipNext()?.setErrorCallback(::report)
+    }
+    fun previous() {
+        pendingSeek = null
+        if (mutableState.value.canSkipPrevious) remote?.playerApi?.skipPrevious()?.setErrorCallback(::report)
+    }
     fun seek(positionMs: Long, resumeIfPaused: Boolean = false) {
+        pendingSeek = null
         val current = mutableState.value
         val clamped = positionMs.coerceIn(0L, current.track?.durationMs?.coerceAtLeast(0L) ?: Long.MAX_VALUE)
         if (current.canSeek) {

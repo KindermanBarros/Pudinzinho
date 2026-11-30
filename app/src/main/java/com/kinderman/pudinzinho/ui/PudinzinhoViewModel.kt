@@ -5,8 +5,10 @@ import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kinderman.pudinzinho.AppContainer
+import com.kinderman.pudinzinho.R
 import com.kinderman.pudinzinho.core.LyricsDocument
 import com.kinderman.pudinzinho.core.Partner
+import com.kinderman.pudinzinho.core.MemoryCardEntry
 import com.kinderman.pudinzinho.data.HttpFailure
 import com.kinderman.pudinzinho.data.MusicCollection
 import com.kinderman.pudinzinho.data.MusicPlaylist
@@ -284,6 +286,31 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
                 )
             }
         }
+    }
+
+    fun playFromPosition(entry: MemoryCardEntry): Boolean {
+        if (state.value.partner == null) {
+            reportError(container.resources.getString(R.string.memory_connect))
+            return false
+        }
+        controlJob?.cancel()
+        if (playback.value.connected) {
+            container.player.playFromPosition(entry.trackUri, entry.startMs)
+        } else if (container.auth.hasScope("user-modify-playback-state")) {
+            container.player.previewMemory(entry)
+            controlJob = viewModelScope.launch {
+                runAction {
+                    container.spotify.playFromPosition(entry.trackUri, entry.startMs,
+                        state.value.playbackDeviceId)
+                    delay(450)
+                    refreshWebPlayback(force = true)
+                }
+            }
+        } else {
+            reportError(container.resources.getString(R.string.memory_authorize))
+            return false
+        }
+        return true
     }
 
     private fun runWebControl(action: suspend () -> Unit) {

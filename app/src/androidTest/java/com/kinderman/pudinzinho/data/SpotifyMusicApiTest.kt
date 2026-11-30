@@ -39,6 +39,36 @@ class SpotifyMusicApiTest {
     }
     @After fun cleanup() { store.clear() }
 
+    @Test fun positionedPlaybackRetainsPositionWhenSelectingFallbackDevice() = runBlocking {
+        responses += 404 to "{}"
+        responses += 200 to """{"devices":[{"id":"phone","is_active":false,"is_restricted":false}]}"""
+        responses += 204 to ""
+        val uri = "spotify:track:6iYCxsk2wgJhex5IUMyZE4"
+        api.playFromPosition(uri, 84320)
+        val plays = requests.filter { it.url.encodedPath == "/v1/me/player/play" }
+        assertEquals(2, plays.size)
+        plays.forEach { request ->
+            val buffer = okio.Buffer()
+            requireNotNull(request.body).writeTo(buffer)
+            val payload = JSONObject(buffer.readUtf8())
+            assertEquals(uri, payload.getJSONArray("uris").getString(0))
+            assertEquals(84320L, payload.getLong("position_ms"))
+        }
+        assertEquals("phone", plays.last().url.queryParameter("device_id"))
+    }
+
+    @Test fun bundledMemoriesHaveAllIdsAndOfflineArtwork() {
+        val entries = context.assets.open("memories/catalog.json").bufferedReader().use {
+            MemoryCatalog.parse(it.readText())
+        }
+        assertEquals((1..60).toList(), entries.map { it.id })
+        entries.forEach { entry ->
+            context.assets.open("memories/art/${entry.id}.jpg").use {
+                assertTrue("Missing artwork for ${entry.id}", it.read() >= 0)
+            }
+        }
+    }
+
     @Test fun playbackParsesProgressAndDeviceAndAccepts204AndNonMusic() = runBlocking {
         responses += 200 to """{"item":$track,"progress_ms":42000,"is_playing":true,"device":{"name":"Meu celular"}}"""
         responses += 204 to ""

@@ -6,7 +6,7 @@ O primeiro Pudinzinho foi criado por Kinderman; o segundo, pela Lyndsay. Este é
 ## Primeira entrega
 
 - Identidade blush/creme/framboesa, tema escuro ameixa por padrão e navegação adaptativa (barra no celular, trilho em telas largas).
-- Lembranças offline com sorteio sem repetição por ciclo e favoritos locais.
+- Lembranças da Marina: 60 cartões nativos em vidro fosco, trechos e capas offline, favoritos e sorteio sem repetição; toque para ouvir no trecho sincronizado.
 - OAuth Spotify com Authorization Code + PKCE, verificação de state, renovação e armazenamento AES-GCM com Android Keystore.
 - Reconhecimento das duas contas predefinidas depois de consultar `/me`.
 - Spotify App Remote **real**, versão 0.8.0: reprodução, pausa, navegação, busca de posição e reconexão pelo ciclo de vida.
