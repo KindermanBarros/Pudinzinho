@@ -82,3 +82,8 @@ Refactored AudiobookSentencePlanner and TtsPlaybackController so paragraphs are 
 **Date:** 2026-11-30 · **Time:** 11:53 · America/La_Paz
 
 Raised GGML graph node capacity to 131072 in kokoro.cpp, added PcmAudioEncoder.applyMicroFade and stitchSegments in OpusAudioCache.kt, and refactored TtsPlaybackController.kt to synthesize safe <=200-char sentence units with bisect fallback, stitch each paragraph into one single WAV MediaItem, auto-resume ExoPlayer from STATE_ENDED/STATE_IDLE, and buffer 25s of audio ahead.
+
+## Add whole-book pre-render mode, progress/ETA notifications, and back-to-back streaming generation
+**Date:** 2026-11-30 · **Time:** 13:29 · America/La_Paz
+
+Added EtaTracker in :core, ProgressNotificationHelper and TtsBackgroundTaskService (dataSync, ndroid:exported="false", POST_NOTIFICATIONS on API 33+), persistent ilesDir/books/<bookId>/audio/ storage in OpusAudioCache, preRenderBook/cancelPreRender and back-to-back paragraph generation in TtsPlaybackController, and progress + ETA UI in TtsBenchmarkScreen, LibraryBooksScreen, and ReaderScreen.
