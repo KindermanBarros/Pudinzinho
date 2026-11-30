@@ -26,7 +26,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         handledCallbackFingerprint = savedInstanceState?.getString(STATE_HANDLED_CALLBACK)
-        if (savedInstanceState == null) handleCallback(intent)
+        handleCallback(intent)
         setContent { PudinzinhoApp(model) }
     }
     override fun onStart() { super.onStart(); model.start() }
