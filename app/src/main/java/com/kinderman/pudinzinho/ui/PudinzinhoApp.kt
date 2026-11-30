@@ -36,7 +36,12 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
     val current = backStack.last() as Screen
     val context = LocalContext.current
     val openLink: (String) -> Unit = { value ->
-        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(value))) }
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(value)).apply {
+            if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(intent) }.onFailure {
+            model.reportError("Não foi possível abrir o navegador para continuar no Spotify.")
+        }
     }
     val login = { model.authorizationUri()?.let { openLink(it.toString()) }; Unit }
     fun navigate(screen: Screen) { if (screen != current) backStack.add(screen) }
@@ -70,7 +75,9 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                         },
                         bottomBar = {
                             Column {
-                                if (playback.track != null && current != Screen.Player) MiniPlayer(playback, model::togglePlayback) { navigate(Screen.Player) }
+                                if (playback.track != null && current != Screen.Player) {
+                                    MiniPlayer(playback, model::togglePlayback, playback.connected || state.canControlWebPlayback) { navigate(Screen.Player) }
+                                }
                                 if (!wide) NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                                     tabs.forEach { tab ->
                                         NavigationBarItem(selected = current == tab.screen, onClick = {
@@ -103,7 +110,7 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                                 val position by model.position.collectAsStateWithLifecycle()
                                                 PlayerScreen(state, playback, position, model::togglePlayback,
                                                     model::previous, model::next, model::seek, model::adjustOffset,
-                                                    { model.loadLyrics(true) }, model::reconnect)
+                                                    { model.loadLyrics(true) }, model::reconnect, model::seekToLyric)
                                             }
                                             Screen.Settings -> SettingsScreen(state, model.configured, login, model::logout, model::setDarkMode, openLink)
                                         }

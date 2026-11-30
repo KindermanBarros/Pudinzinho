@@ -144,4 +144,28 @@ class SpotifyMusicApiTest {
         assertNull(player.state.value.track)
         assertTrue(player.state.value.paused)
     }
+
+    @Test fun webPlaybackControlsUseOwnAuthTokenAndFallbackToAvailableDevice() = runBlocking {
+        responses += 404 to "{}"
+        responses += 200 to """{"devices":[{"id":"pc-1","name":"Meu PC","is_active":false,"is_restricted":false}]}"""
+        responses += 204 to ""
+        api.play("spotify:track:abc")
+        assertEquals("PUT", requests[0].method)
+        assertEquals("/v1/me/player/play", requests[0].url.encodedPath)
+        assertEquals("/v1/me/player/devices", requests[1].url.encodedPath)
+        assertEquals("pc-1", requests[2].url.queryParameter("device_id"))
+
+        responses += 204 to ""
+        api.play("spotify:playlist:xyz", preferredDeviceId = "pc-1")
+        val playlistBody = okio.Buffer().also { requests.last().body!!.writeTo(it) }.readUtf8()
+        assertEquals("spotify:playlist:xyz", JSONObject(playlistBody).getString("context_uri"))
+
+        responses += 204 to ""
+        api.pause("pc-1")
+        assertEquals("/v1/me/player/pause", requests.last().url.encodedPath)
+
+        responses += 204 to ""
+        api.seek(30_000, "pc-1")
+        assertEquals("30000", requests.last().url.queryParameter("position_ms"))
+    }
 }
