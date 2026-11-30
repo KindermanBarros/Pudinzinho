@@ -3,7 +3,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <queries><package android:name="com.spotify.music" /></queries>
     <application android:name=".PudinzinhoApplication" android:allowBackup="false"
-        android:icon="@drawable/ic_pudinzinho" android:label="@string/app_name"
+        android:icon="@drawable/icon_pudding" android:label="@string/app_name"
         android:supportsRtl="true" android:theme="@style/Theme.Pudinzinho"
         android:usesCleartextTraffic="false">
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
