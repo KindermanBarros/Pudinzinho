@@ -1,4 +1,4 @@
-﻿# GIT_STANDARDS
+# GIT_STANDARDS
 
 > **Sealed.** Edit only when the user explicitly asks. Read this file only when the user asks for a git action.
 
@@ -25,7 +25,18 @@ Branch names start with the Jira ID, then a brief description of about four word
 
 ## Commits
 
-Template: `<JIRA-ID>: <Imperative verb> <rest of phrase>`
+Template: `<Category>: <Imperative description>`
+
+| Category | Use for |
+|---|---|
+| `Feature` | New additions to the app |
+| `Bug` | Corrections to existing behavior |
+| `Docs` | Documentation changes |
+| `Infra` | Only app infrastructure, API infrastructure, settings and library updates |
+
+- Preserve this exact category capitalization. Jira IDs are not required for commits.
+- Split changes into coherent commits by purpose. User-facing API features are Feature; API behavior corrections are Bug.
+- Use the configured Git identity; do not overwrite another contributor's identity automatically.
 
 - Capitalized imperative verb; subject 72 characters or fewer.
 - Sign off with `git commit -s`.
@@ -62,5 +73,3 @@ The PR body follows `.github/pull_request_template.md` when that file exists. If
 - `# Changes`
 - `# PR Checklist`
 - `# Screenshots/Videos/Documentation (Mandatory for UI tasks)`
-
-
