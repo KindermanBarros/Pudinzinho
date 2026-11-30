@@ -4,8 +4,11 @@ import android.os.SystemClock
 import com.kinderman.pudinzinho.core.Couple
 import com.kinderman.pudinzinho.core.Partner
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -18,8 +21,17 @@ enum class MusicCollection(val label: String) {
     Search("Buscar"), Saved("Curtidas"), Top("Seu top"), Recent("Recentes"), Queue("Fila"), Playlist("Playlist")
 }
 data class TrackPage(val tracks: List<MusicTrack>, val nextCursor: String? = null)
-data class WebPlayback(val track: MusicTrack?, val playing: Boolean, val progressMs: Long,
-    val deviceName: String?, val observedAtMs: Long)
+data class WebPlayback(
+    val track: MusicTrack?,
+    val playing: Boolean,
+    val progressMs: Long,
+    val deviceName: String?,
+    val observedAtMs: Long,
+    val canSeek: Boolean = true,
+    val canSkipNext: Boolean = true,
+    val canSkipPrevious: Boolean = true,
+    val deviceId: String? = null,
+)
 
 class SpotifyRepository(private val auth: SpotifyAuth, private val http: OkHttpClient) {
     private var retryAtMs = 0L
@@ -34,10 +46,87 @@ class SpotifyRepository(private val auth: SpotifyAuth, private val http: OkHttpC
     suspend fun currentlyPlaying(): WebPlayback? = parsePlayback(getOptional("me/player/currently-playing"))
 
     private fun parsePlayback(item: JSONObject?): WebPlayback? = item?.let {
-        WebPlayback(it.optJSONObject("item")?.let(::parseTrack), it.optBoolean("is_playing"),
-            it.optLong("progress_ms", 0).coerceAtLeast(0),
-            it.optJSONObject("device")?.optString("name")?.takeIf(String::isNotBlank),
-            SystemClock.elapsedRealtime())
+        val device = it.optJSONObject("device")
+        val disallows = it.optJSONObject("actions")?.optJSONObject("disallows")
+        WebPlayback(
+            track = it.optJSONObject("item")?.let(::parseTrack),
+            playing = it.optBoolean("is_playing"),
+            progressMs = it.optLong("progress_ms", 0).coerceAtLeast(0),
+            deviceName = device?.optString("name")?.takeIf(String::isNotBlank),
+            observedAtMs = SystemClock.elapsedRealtime(),
+            canSeek = disallows?.optBoolean("seeking") != true,
+            canSkipNext = disallows?.optBoolean("skipping_next") != true,
+            canSkipPrevious = disallows?.optBoolean("skipping_prev") != true,
+            deviceId = device?.optString("id")?.takeIf(String::isNotBlank),
+        )
+    }
+
+    suspend fun play(uri: String, preferredDeviceId: String? = null) {
+        val payload = JSONObject().apply {
+            if (uri.startsWith("spotify:track:")) put("uris", JSONArray().put(uri))
+            else put("context_uri", uri)
+        }
+        val body = payload.toString().toRequestBody(JSON_MEDIA)
+        val params = preferredDeviceId?.let { mapOf("device_id" to it) }.orEmpty()
+        try {
+            send("PUT", "me/player/play", params, body)
+        } catch (e: HttpFailure) {
+            if (e.status != 404 || preferredDeviceId != null) throw mapPlaybackError(e)
+            val fallbackDevice = availableDeviceId()
+                ?: throw IllegalStateException("Abra o Spotify em algum aparelho para iniciar a reprodução.", e)
+            try {
+                send("PUT", "me/player/play", mapOf("device_id" to fallbackDevice), body)
+            } catch (retryError: HttpFailure) {
+                throw mapPlaybackError(retryError)
+            }
+        }
+    }
+
+    suspend fun pause(deviceId: String? = null) = control("PUT", "me/player/pause",
+        deviceId?.let { mapOf("device_id" to it) }.orEmpty(), EMPTY_BODY)
+
+    suspend fun resume(deviceId: String? = null) = control("PUT", "me/player/play",
+        deviceId?.let { mapOf("device_id" to it) }.orEmpty(), EMPTY_BODY)
+
+    suspend fun next(deviceId: String? = null) = control("POST", "me/player/next",
+        deviceId?.let { mapOf("device_id" to it) }.orEmpty(), EMPTY_BODY)
+
+    suspend fun previous(deviceId: String? = null) = control("POST", "me/player/previous",
+        deviceId?.let { mapOf("device_id" to it) }.orEmpty(), EMPTY_BODY)
+
+    suspend fun seek(positionMs: Long, deviceId: String? = null) {
+        val params = buildMap {
+            put("position_ms", positionMs.coerceAtLeast(0).toString())
+            deviceId?.let { put("device_id", it) }
+        }
+        control("PUT", "me/player/seek", params, EMPTY_BODY)
+    }
+
+    private suspend fun control(method: String, path: String, params: Map<String, String>, body: RequestBody) {
+        try {
+            send(method, path, params, body)
+        } catch (e: HttpFailure) {
+            throw mapPlaybackError(e)
+        }
+    }
+
+    private suspend fun availableDeviceId(): String? {
+        if (!auth.hasScope("user-read-playback-state")) return null
+        val devices = getOptional("me/player/devices")?.optJSONArray("devices")?.objects().orEmpty()
+        val chosen = devices.firstOrNull { it.optBoolean("is_active") && !it.optBoolean("is_restricted") }
+            ?: devices.firstOrNull { !it.optBoolean("is_restricted") }
+        return chosen?.optString("id")?.takeIf(String::isNotBlank)
+    }
+
+    private fun mapPlaybackError(e: HttpFailure): Exception = when (e.status) {
+        404 -> IllegalStateException("Abra o Spotify em algum aparelho para controlar a reprodução.", e)
+        403 -> IllegalStateException(
+            if (!auth.hasScope("user-modify-playback-state"))
+                "Atualize o acesso ao Spotify nas configurações para controlar a reprodução."
+            else "O Spotify recusou o comando de reprodução nesta conta ou aparelho.",
+            e,
+        )
+        else -> e
     }
 
     suspend fun tracks(source: MusicCollection, cursor: String? = null,
@@ -64,7 +153,7 @@ class SpotifyRepository(private val auth: SpotifyAuth, private val http: OkHttpC
         val items = page.optJSONArray(if (source == MusicCollection.Queue) "queue" else "items") ?: JSONArray()
         val tracks = items.objects().mapNotNull { item ->
             val track = when (source) {
-                MusicCollection.Saved, MusicCollection.Recent -> item.optJSONObject("track")
+                MusicCollection.Saved, MusicCollection.Recent -> item.optJSONObject("track") ?: item.optJSONObject("item")
                 MusicCollection.Playlist -> item.optJSONObject("item") ?: item.optJSONObject("track")
                 else -> item
             }
@@ -86,10 +175,12 @@ class SpotifyRepository(private val auth: SpotifyAuth, private val http: OkHttpC
             else "Tente conectar novamente."
             throw IllegalStateException("Não foi possível identificar sua conta Spotify (perfil, HTTP ${e.status}). $guidance", e)
         }
-        return Couple.identify(profile.getString("id")) ?: run {
+        val partner = Couple.identify(profile.getString("id")) ?: run {
             auth.logout()
             error("Este Pudinzinho é exclusivo para Kinderman e Lyndsay. Conecte uma das duas contas.")
         }
+        auth.rememberPartner(partner)
+        return partner
     }
 
     suspend fun search(query: String): List<MusicTrack> {
@@ -116,14 +207,24 @@ class SpotifyRepository(private val auth: SpotifyAuth, private val http: OkHttpC
     private suspend fun get(path: String, parameters: Map<String, String> = emptyMap()): JSONObject =
         getOptional(path, parameters) ?: JSONObject()
 
-    private suspend fun getOptional(path: String, parameters: Map<String, String> = emptyMap()): JSONObject? {
+    private suspend fun getOptional(path: String, parameters: Map<String, String> = emptyMap()): JSONObject? =
+        send("GET", path, parameters, null)?.let(::JSONObject)
+
+    private suspend fun send(
+        method: String,
+        path: String,
+        parameters: Map<String, String> = emptyMap(),
+        body: RequestBody? = null,
+    ): String? {
         if (SystemClock.elapsedRealtime() < retryAtMs) throw HttpFailure(429)
 
         val url = "https://api.spotify.com/v1/$path".toHttpUrl().newBuilder().apply {
             parameters.forEach { (key, value) -> addQueryParameter(key, value) }
         }.build()
-        suspend fun request(token: String) = http.newCall(Request.Builder().url(url)
-            .header("Authorization", "Bearer $token").identify().build()).awaitText()
+        suspend fun request(token: String) = http.newCall(
+            Request.Builder().url(url).method(method, body)
+                .header("Authorization", "Bearer $token").identify().build()
+        ).awaitText()
         val response = try {
             try { request(auth.accessToken()) } catch (e: HttpFailure) {
                 if (e.status != 401) throw e
@@ -134,7 +235,7 @@ class SpotifyRepository(private val auth: SpotifyAuth, private val http: OkHttpC
                 (e.retryAfter?.toLongOrNull() ?: 30L).coerceIn(1, 86_400) * 1000
             throw e
         }
-        return response.takeIf { it.isNotBlank() }?.let(::JSONObject)
+        return response.takeIf { it.isNotBlank() }
     }
 
     private fun parseTrack(item: JSONObject): MusicTrack? {
@@ -146,6 +247,11 @@ class SpotifyRepository(private val auth: SpotifyAuth, private val http: OkHttpC
             (item.optJSONArray("artists") ?: JSONArray()).objects().joinToString(", ") { it.getString("name") },
             album.optString("name"), item.optLong("duration_ms").coerceAtLeast(0),
             album.optJSONArray("images")?.optJSONObject(0)?.optString("url"))
+    }
+
+    private companion object {
+        val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
+        val EMPTY_BODY = ByteArray(0).toRequestBody(null)
     }
 }
 

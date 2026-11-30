@@ -2,16 +2,23 @@ package com.kinderman.pudinzinho.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -20,9 +27,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.kinderman.pudinzinho.core.LyricsTimeline
@@ -32,7 +45,8 @@ import java.util.Locale
 @Composable
 fun PlayerScreen(state: AppUiState, playback: PlaybackState, positionMs: Long,
     toggle: () -> Unit, previous: () -> Unit, next: () -> Unit, seek: (Long) -> Unit,
-    adjustOffset: (Long) -> Unit, retryLyrics: () -> Unit, reconnect: () -> Unit) {
+    adjustOffset: (Long) -> Unit, retryLyrics: () -> Unit, reconnect: () -> Unit,
+    onLyricClick: (Long) -> Unit = seek) {
     val track = playback.track
     if (track == null) {
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -46,27 +60,117 @@ fun PlayerScreen(state: AppUiState, playback: PlaybackState, positionMs: Long,
         }
         return
     }
-    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
-        state.playbackDevice?.let { Text("Tocando em $it", style = MaterialTheme.typography.labelMedium) }
-        state.playbackApiError?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-        if (!playback.connected) MessageBanner(playback.error ?: "Reprodução desconectada", "Conectar", reconnect)
-        else playback.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        BoxWithConstraints(Modifier.weight(1f)) {
-            if (maxWidth >= 840.dp) {
-                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
+    val canControl = playback.connected || state.canControlWebPlayback
+    val canSeek = if (playback.connected) playback.canSeek else (state.canControlWebPlayback && state.canWebSeek)
+    val canSkipNext = if (playback.connected) playback.canSkipNext else (state.canControlWebPlayback && state.canWebSkipNext)
+    val canSkipPrevious = if (playback.connected) playback.canSkipPrevious else (state.canControlWebPlayback && state.canWebSkipPrevious)
+
+    val listState = rememberSaveable(track.uri, saver = LazyListState.Saver) { LazyListState() }
+    val plainScrollState = rememberSaveable(track.uri, saver = ScrollState.Saver) { ScrollState(0) }
+    val document = state.lyrics
+    val hasScrollableLyrics = document != null && !document.instrumental &&
+        (document.lines.isNotEmpty() || document.plainText.isNotBlank())
+    val isAtTop by remember(document, listState, plainScrollState) {
+        derivedStateOf {
+            when {
+                document == null || document.instrumental -> true
+                document.lines.isEmpty() -> plainScrollState.value <= 8
+                else -> listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset <= 8
+            }
+        }
+    }
+
+    var collapsed by rememberSaveable(track.uri) { mutableStateOf(false) }
+    var downwardDragPx by remember(track.uri) { mutableFloatStateOf(0f) }
+    var scrollingUp by remember(track.uri) { mutableStateOf(false) }
+    val collapseThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
+
+    LaunchedEffect(hasScrollableLyrics) {
+        if (!hasScrollableLyrics) {
+            collapsed = false
+            downwardDragPx = 0f
+            scrollingUp = false
+        }
+    }
+    LaunchedEffect(isAtTop, scrollingUp) {
+        if (collapsed && scrollingUp && isAtTop) {
+            collapsed = false
+            scrollingUp = false
+            downwardDragPx = 0f
+        }
+    }
+
+    val collapseScrollConnection = remember(track.uri, hasScrollableLyrics, collapseThresholdPx) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && hasScrollableLyrics) {
+                    if (available.y < -1f) {
+                        scrollingUp = false
+                        downwardDragPx += -available.y
+                        if (!collapsed && downwardDragPx >= collapseThresholdPx) {
+                            collapsed = true
+                            downwardDragPx = 0f
+                        }
+                    } else if (available.y > 1f) {
+                        scrollingUp = true
+                        downwardDragPx = 0f
+                    }
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
+        if (maxWidth >= 840.dp) {
+            Column(Modifier.fillMaxSize()) {
+                state.playbackDevice?.let { Text("Tocando em $it", style = MaterialTheme.typography.labelMedium) }
+                state.playbackApiError?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                if (!playback.connected && !state.canControlWebPlayback) MessageBanner(playback.error ?: "Reprodução desconectada", "Conectar", reconnect)
+                else playback.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
                     Column(Modifier.width(320.dp).fillMaxHeight().verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        TrackControls(playback, positionMs, toggle, previous, next, seek, largeCover = true)
+                        TrackControls(playback, positionMs, toggle, previous, next, seek, canControl, canSeek, canSkipNext, canSkipPrevious, largeCover = true)
                         OffsetControls(state.lyricOffsetMs, adjustOffset)
                     }
-                    LyricsPanel(state, positionMs, track.uri, retryLyrics, Modifier.weight(1f))
+                    LyricsPanel(state, positionMs, track.uri, track.durationMs, canSeek, onLyricClick, retryLyrics, listState, plainScrollState, Modifier.weight(1f))
                 }
-            } else {
-                Column(Modifier.fillMaxSize()) {
-                    TrackControls(playback, positionMs, toggle, previous, next, seek)
-                    OffsetControls(state.lyricOffsetMs, adjustOffset)
-                    LyricsPanel(state, positionMs, track.uri, retryLyrics, Modifier.weight(1f))
+            }
+        } else {
+            Column(Modifier.fillMaxSize().nestedScroll(collapseScrollConnection)) {
+                AnimatedVisibility(
+                    visible = collapsed,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut(),
+                ) {
+                    Column(Modifier.fillMaxWidth()) {
+                        Text(
+                            text = track.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    }
                 }
+                AnimatedVisibility(
+                    visible = !collapsed,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut(),
+                ) {
+                    Column(Modifier.fillMaxWidth()) {
+                        state.playbackDevice?.let { Text("Tocando em $it", style = MaterialTheme.typography.labelMedium) }
+                        state.playbackApiError?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        if (!playback.connected && !state.canControlWebPlayback) MessageBanner(playback.error ?: "Reprodução desconectada", "Conectar", reconnect)
+                        else playback.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        TrackControls(playback, positionMs, toggle, previous, next, seek, canControl, canSeek, canSkipNext, canSkipPrevious)
+                        OffsetControls(state.lyricOffsetMs, adjustOffset)
+                    }
+                }
+                LyricsPanel(state, positionMs, track.uri, track.durationMs, canSeek, onLyricClick, retryLyrics, listState, plainScrollState, Modifier.weight(1f))
             }
         }
     }
@@ -74,7 +178,10 @@ fun PlayerScreen(state: AppUiState, playback: PlaybackState, positionMs: Long,
 
 @Composable
 private fun TrackControls(playback: PlaybackState, positionMs: Long, toggle: () -> Unit,
-    previous: () -> Unit, next: () -> Unit, seek: (Long) -> Unit, largeCover: Boolean = false) {
+    previous: () -> Unit, next: () -> Unit, seek: (Long) -> Unit,
+    canControl: Boolean = playback.connected, canSeek: Boolean = playback.canSeek,
+    canSkipNext: Boolean = playback.canSkipNext, canSkipPrevious: Boolean = playback.canSkipPrevious,
+    largeCover: Boolean = false) {
     val track = playback.track ?: return
     val context = LocalContext.current
     var dragging by rememberSaveable(track.uri) { mutableStateOf(false) }
@@ -102,17 +209,17 @@ private fun TrackControls(playback: PlaybackState, positionMs: Long, toggle: () 
         Slider(value = if (dragging) scrubber else positionMs.toFloat().coerceAtMost(track.durationMs.toFloat()),
             onValueChange = { dragging = true; scrubber = it },
             onValueChangeFinished = { seek(scrubber.toLong()); dragging = false },
-            valueRange = 0f..track.durationMs.toFloat().coerceAtLeast(1f), enabled = playback.connected && playback.canSeek)
+            valueRange = 0f..track.durationMs.toFloat().coerceAtLeast(1f), enabled = canSeek)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(formatTime(positionMs), style = MaterialTheme.typography.labelSmall)
             Text(formatTime(track.durationMs), style = MaterialTheme.typography.labelSmall)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = previous, enabled = playback.connected && playback.canSkipPrevious) { Icon(Icons.Rounded.SkipPrevious, "Música anterior") }
-            FilledIconButton(onClick = toggle, enabled = playback.connected, modifier = Modifier.padding(horizontal = 20.dp).size(56.dp)) {
+            IconButton(onClick = previous, enabled = canSkipPrevious) { Icon(Icons.Rounded.SkipPrevious, "Música anterior") }
+            FilledIconButton(onClick = toggle, enabled = canControl, modifier = Modifier.padding(horizontal = 20.dp).size(56.dp)) {
                 Icon(if (playback.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, if (playback.paused) "Reproduzir" else "Pausar")
             }
-            IconButton(onClick = next, enabled = playback.connected && playback.canSkipNext) { Icon(Icons.Rounded.SkipNext, "Próxima música") }
+            IconButton(onClick = next, enabled = canSkipNext) { Icon(Icons.Rounded.SkipNext, "Próxima música") }
         }
     }
 }
@@ -127,9 +234,10 @@ private fun OffsetControls(offsetMs: Long, adjust: (Long) -> Unit) {
 }
 
 @Composable
-private fun LyricsPanel(state: AppUiState, positionMs: Long, trackUri: String, retry: () -> Unit, modifier: Modifier = Modifier) {
+private fun LyricsPanel(state: AppUiState, positionMs: Long, trackUri: String, trackDurationMs: Long,
+    canSeek: Boolean, onLyricClick: (Long) -> Unit, retry: () -> Unit,
+    listState: LazyListState, plainScrollState: ScrollState, modifier: Modifier = Modifier) {
     val document = state.lyrics
-    val listState = rememberLazyListState()
     val dragged by listState.interactionSource.collectIsDraggedAsState()
     var following by rememberSaveable(trackUri) { mutableStateOf(true) }
     val active = remember(document, positionMs, state.lyricOffsetMs) {
@@ -157,7 +265,7 @@ private fun LyricsPanel(state: AppUiState, positionMs: Long, trackUri: String, r
             document.instrumental -> Text("Uma música sem palavras também diz muito. ♡", Modifier.padding(vertical = 24.dp))
             document.lines.isEmpty() -> {
                 Text("Letra · ${document.source}", style = MaterialTheme.typography.labelSmall)
-                Text(document.plainText, Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 24.dp),
+                Text(document.plainText, Modifier.weight(1f).verticalScroll(plainScrollState).padding(vertical = 24.dp),
                     style = MaterialTheme.typography.titleLarge)
             }
             else -> {
@@ -166,12 +274,26 @@ private fun LyricsPanel(state: AppUiState, positionMs: Long, trackUri: String, r
                     if (!following) TextButton(onClick = { following = true }) { Text("Acompanhar música") }
                 }
                 LazyColumn(state = listState, modifier = Modifier.weight(1f), contentPadding = PaddingValues(top = 40.dp, bottom = 180.dp),
-                    verticalArrangement = Arrangement.spacedBy(22.dp)) {
+                    verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     itemsIndexed(document.lines) { index, line ->
                         val color by animateColorAsState(if (index == active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             label = "Destaque da letra")
-                        Text(line.text.ifBlank { "♪" }, color = color, style = MaterialTheme.typography.headlineSmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif),
-                            fontWeight = if (index == active) FontWeight.Bold else FontWeight.Normal)
+                        Text(
+                            text = line.text.ifBlank { "♪" },
+                            color = color,
+                            style = MaterialTheme.typography.headlineSmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif),
+                            fontWeight = if (index == active) FontWeight.Bold else FontWeight.Normal,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(enabled = canSeek) {
+                                    val targetMs = (line.startMs - state.lyricOffsetMs)
+                                        .coerceIn(0L, trackDurationMs.coerceAtLeast(0L))
+                                    following = true
+                                    onLyricClick(targetMs)
+                                }
+                                .padding(vertical = 4.dp),
+                        )
                     }
                 }
             }

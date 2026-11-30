@@ -52,4 +52,40 @@ class MusicCatalogUiTest {
         compose.runOnIdle { assertEquals(playlist, opened) }
         compose.onNodeWithText("Ouvir").assertExists()
     }
+
+    @Test fun playerCollapsesToSongTitleOnScrollDownAndExpandsBackAtTop() {
+        val track = MusicTrack("spotify:track:abc", "Nossa música favorita", "Artista", "Álbum", 180_000)
+        val lines = (1..30).map { com.kinderman.pudinzinho.core.LyricLine(it * 5_000L, "Verso número $it da nossa canção") }
+        val lyrics = com.kinderman.pudinzinho.core.LyricsDocument("LRCLIB", lines.joinToString("\n") { it.text }, lines)
+        var clickedPosition: Long? = null
+        compose.setContent {
+            PudinzinhoTheme {
+                Surface {
+                    PlayerScreen(
+                        state = AppUiState(partner = Couple.kinderman, restoring = false, lyrics = lyrics, lyricOffsetMs = 500L, canControlWebPlayback = true, canWebSeek = true),
+                        playback = com.kinderman.pudinzinho.data.PlaybackState(connected = true, canSeek = true, track = track, paused = true),
+                        positionMs = 0L,
+                        toggle = {}, previous = {}, next = {}, seek = {}, adjustOffset = {}, retryLyrics = {}, reconnect = {},
+                        onLyricClick = { clickedPosition = it },
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Nossa música favorita").assertIsDisplayed()
+        compose.onNodeWithText("Abrir no Spotify").assertIsDisplayed()
+
+        compose.onNodeWithText("Verso número 2 da nossa canção").performClick()
+        compose.runOnIdle { assertEquals(9_500L, clickedPosition) }
+
+        compose.onNodeWithText("Verso número 3 da nossa canção").performTouchInput { swipeUp() }
+        compose.waitForIdle()
+        compose.onNodeWithText("Nossa música favorita").assertIsDisplayed()
+        compose.onNodeWithText("Abrir no Spotify").assertDoesNotExist()
+
+        repeat(3) {
+            compose.onAllNodes(hasText("Verso número ", substring = true))[0].performTouchInput { swipeDown() }
+            compose.waitForIdle()
+        }
+        compose.onNodeWithText("Abrir no Spotify").assertIsDisplayed()
+    }
 }
