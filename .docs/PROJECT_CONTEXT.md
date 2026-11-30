@@ -2,10 +2,12 @@
 
 | Module | Runtime | Responsibility | Depends on |
 |---|---|---|---|
-| :app | Android API 26+ | Compose UI, auth, playback, lyrics, preferences | :core |
-| :core | Kotlin/JVM | Account models, PKCE, lyrics timeline and playback policy | No project module |
+| :app | Android API 26+ | Compose UI, auth, playback, lyrics, preferences, EdgeTTS (`data/tts` + `cpp/edgetts`) | :core |
+| :core | Kotlin/JVM | Account models, PKCE, lyrics timeline, playback policy, book/Orpheus codecs | No project module |
 
-AppContainer supplies repositories and player to PudinzinhoViewModel; StateFlow supplies UI state. SpotifyCallbackActivity receives authentication callbacks. OkHttp handles HTTP and App Remote connects to Spotify. ViewModel jobs manage session, search, lyrics and playback updates.
+AppContainer supplies repositories, `BookRepository`, `TtsModelManager`, `TtsPlaybackController`, and `TtsBenchmarkRunner` to `PudinzinhoViewModel`; StateFlow supplies UI state. `EdgeTtsBridge` wraps `libedgetts.so` (shared GGML/GGUF runtime for Kokoro-82M & Orpheus-3B + SNAC 24 kHz) with `ThermalScheduler`, `OpusAudioCache`, zero-gap sentence lookahead, and `AudiobookMediaService` (`MediaSessionService`). `BooksScreens` (`LibraryBooksScreen`, `ReaderScreen`) and `TtsBenchmarkScreen` expose the Leituras reader and hardware benchmark lab.
+
+Reader foundation in :core: `BookSegmenter`, `EpubParser`, and `OrpheusCodec`. See [the active task](OngoingTasks/memories_reader_task_state.md).
 
 MemoryCardEntry in :core validates the 60 bundled entries; app MemoryCatalog parses assets/memories/catalog.json. MemoriesScreen renders native glass cards and local album artwork. SpotifyRepository sends positioned play in one Web API request; SpotifyPlayer waits for App Remote track confirmation before seeking. [Catalog provenance](Memories/memory_catalog.md).
 

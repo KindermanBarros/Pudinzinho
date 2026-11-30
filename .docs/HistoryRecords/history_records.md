@@ -42,3 +42,33 @@ Reviewed all 60 memory timestamps against synchronized LRCLIB source lines, full
 Developer tested memories successfully and approved completion. Marked catalog/cards/playback sub-tasks Done, removed generated transcription/enrichment/audit scratch JSON and unusable lock-screen capture, and prepared the memories-only signed-off commit. Preserved original card images, offline album art, signing files and unfinished reader sources. Previous unit, lint and debug/test/release build checks passed; no production code changed during cleanup. Reader remains InProgress.
 
 Closeout validation: memory-only staging excludes BookSegmenter/EpubParser source and tests; signing material remains ignored.
+
+## Shared GGML/GGUF EdgeTTS Infrastructure (Kokoro-82M + Orpheus-3B)
+**Date:** 2026-11-30 · **Time:** 02:10 · America/La_Paz
+
+Implemented unified native C++ GGML/GGUF runtime `libedgetts.so` (`app/src/main/cpp/edgetts/`) supporting Kokoro-82M (with pure-C++ PT-BR G2P) and Orpheus-3B (dual `talker.*` and `llama.*` GGUF layouts + SNAC 24 kHz + baked-in zero-shot voice cloning), alongside `EdgeTtsBridge`, `TtsModelManager` (R2 primary + Hugging Face SHA-256 fallback), `ThermalScheduler`, `OpusAudioCache`, `TtsPlaybackController`, `AudiobookMediaService`, `TtsBenchmarkRunner`, and `TtsBenchmarkScreen`. Passed `:core:test`, `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`, `:app:assembleDebugAndroidTest`, and `:app:assembleRelease`; `connectedDebugAndroidTest` and emulator screenshots could not run because `emulator-5554` did not register on `adb`.
+
+## Leituras Ebook/Audiobook Reader & Zero-Gap EdgeTTS Pipeline
+**Date:** 2026-11-30 · **Time:** 05:30 · America/La_Paz
+
+Completed the **Leituras** ebook & audiobook reader (`LibraryBooksScreen`, Kindle-inspired `ReaderScreen`, `PudinzinhoViewModel`, `PudinzinhoApp`) and connected it to `TtsPlaybackController`'s thermal-aware zero-gap sentence lookahead queue (`AudiobookSentencePlanner`, `PcmAudioEncoder.appendSilence`) and `AudiobookMediaService` (`MediaSessionService`). Added `BooksReaderUiTest` and dynamic GGML backend reporting in `edgetts_jni.cpp`. Passed `:core:test`, `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`, `:app:assembleDebugAndroidTest`, `:app:assembleRelease`, `:app:connectedDebugAndroidTest` on `Galaxy_S24_Ultra_API_37`, and `scripts/verify-screenshots.py` (7 PNGs).
+
+## Icon-Only Bottom Bar, Resumable Orpheus/Kokoro Downloads & Android Book Import Fixes
+**Date:** 2026-11-30 · **Time:** 08:38 · America/La_Paz
+
+Removed text labels from `NavigationBar` in `PudinzinhoApp.kt` (keeping `contentDescription` for accessibility). Added a dedicated no-call-timeout `downloadHttp` client in `PudinzinhoApplication.kt`, `.part` staging with HTTP `Range` (`206`) resume, exact Hugging Face byte sizes, disk-space checks, throttled MB/percentage progress, and cancellation in `TtsModelManager.kt`, `PudinzinhoViewModel.kt`, and `TtsBenchmarkScreen.kt`. Fixed Android `ExpatDocumentBuilderFactory` `DOCTYPE` crashes, HTML entities, percent-encoded hrefs, and `<div>` paragraphs in `EpubParser.kt`, plus SAF query guards, PDF rejection, `windows-1252` fallback, and auto-open on import in `BookRepository.kt` and `PudinzinhoViewModel.kt`. Passed `:core:test`, `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`, `:app:assembleDebugAndroidTest`, `:app:assembleRelease`, `:app:connectedDebugAndroidTest` on `Galaxy_S24_Ultra_API_37`, `scripts/verify-screenshots.py`, and live emulator screenshot inspection.
+
+## Clause-Level Speech Chunking, Strict Lookahead & Orpheus FT/Token Cap
+**Date:** 2026-11-30 · **Time:** 08:55 · America/La_Paz
+
+Added breath-clause chunking (`<= 180` chars) and strict on-demand lookahead (`1` clause for Orpheus, `1–2` for Kokoro, pausing background synthesis when paused) in `TtsPlaybackController.kt`, plus automatic EN/PT voice selection in `PudinzinhoViewModel.kt`. Added proportional `max_audio_tokens` + 8-super-frame repetition guard in `orpheus.cpp`, switched `orpheus-q3_k_m` to `unsloth/orpheus-3b-0.1-ft-Q3_K_M.gguf` with exact byte-size validation in `TtsModelManager.kt`, and replaced indeterminate `LinearProgressIndicator`s in `BooksScreens.kt` and `TtsBenchmarkScreen.kt` to eliminate `setRequestedFrameRate(NaN)` spam. Passed `:core:test`, `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`, `:app:assembleDebugAndroidTest`, `:app:assembleRelease`, `:app:connectedDebugAndroidTest` on `Galaxy_S24_Ultra_API_37`, and `scripts/verify-screenshots.py`.
+
+## 2-Phrase Sliding Lookahead & GGML `-O3` + `dotprod+fp16` Startup Latency Fix
+**Date:** 2026-11-30 · **Time:** 09:22 · America/La_Paz
+
+Forced `-O3 -DNDEBUG` and `armv8.2-a+dotprod+fp16` on all GGML targets in `app/src/main/cpp/edgetts/CMakeLists.txt` (fixing `-O0` Debug kernel builds). Added `preferFastWav` fast-start `.wav` and non-blocking `encodeOggOpus` in `OpusAudioCache.kt`, `80`-char first-clause splitting, 2-phrase sliding lookahead (`maxAhead = 2`), `engineMutex` + `warmUp` pre-loading in `TtsPlaybackController.kt`, and chapter-aware bookmark sync in `PudinzinhoViewModel.kt` / `PudinzinhoApp.kt`. Passed `:core:test`, `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`, `:app:assembleDebugAndroidTest`, `:app:assembleRelease`, `:app:connectedDebugAndroidTest` on `Galaxy_S24_Ultra_API_37`, and `scripts/verify-screenshots.py`.
+
+## Organize commits and prepare 0.1.5 release on PR #6
+**Date:** 2026-11-30 · **Time:** 09:41 · America/La_Paz
+
+Trimmed unused non-Android GGML backend directories from pp/src/main/cpp/edgetts/ggml/, added ndroid-actions/setup-android@v3 (NDK 27.2.12479018 and CMake 3.22.1) to the ui job in .github/workflows/android.yml, updated docs/releases/0.1.5.md and .docs/OngoingTasks/memories_reader_task_state.md, and organized the Leituras reader, shared GGML/GGUF EdgeTTS engine, and icon-only navigation bar into atomic signed-off commits for PR #6.
