@@ -1,4 +1,4 @@
-﻿# PROJECT_CONTEXT — Pudinzinho
+# PROJECT_CONTEXT — Pudinzinho
 
 | Module | Runtime | Responsibility | Depends on |
 |---|---|---|---|
@@ -6,6 +6,8 @@
 | :core | Kotlin/JVM | Account models, PKCE, lyrics timeline and playback policy | No project module |
 
 AppContainer supplies repositories and player to PudinzinhoViewModel; StateFlow supplies UI state. SpotifyCallbackActivity receives authentication callbacks. OkHttp handles HTTP and App Remote connects to Spotify. ViewModel jobs manage session, search, lyrics and playback updates.
+
+MemoryCardEntry in :core validates the 60 bundled entries; app MemoryCatalog parses assets/memories/catalog.json. MemoriesScreen renders native glass cards and local album artwork. SpotifyRepository sends positioned play in one Web API request; SpotifyPlayer waits for App Remote track confirmation before seeking. [Catalog provenance](Memories/memory_catalog.md).
 
 Place screens and state in app's ui package, integrations in data, and platform-independent logic in core. Mirror production packages in src/test or src/androidTest.
 

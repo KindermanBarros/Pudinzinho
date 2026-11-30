@@ -10,6 +10,7 @@ class PudinzinhoApplication : Application() {
 }
 
 class AppContainer(application: Application) {
+    val resources = application.resources
     private val http = OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS)
         .connectTimeout(10, TimeUnit.SECONDS).build()
     val auth = SpotifyAuth(SecureStore(application), http)
