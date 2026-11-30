@@ -14,6 +14,8 @@ class SpotifyCallbackTest {
     @Test fun acceptsOnlyTheConfiguredCallbackEndpoint() {
         assertEquals("pudinzinho://callback", BuildConfig.SPOTIFY_REDIRECT_URI)
         assertTrue(isSpotifyCallback(Uri.parse("pudinzinho://callback?code=test&state=test")))
+        assertTrue(isSpotifyCallback(Uri.parse("pudinzinho://callback/?code=test&state=test")))
+        assertTrue(isSpotifyCallback(Uri.parse("pudinzinho://callback/?code=test&state=test#")))
         assertTrue(isSpotifyCallback(Uri.parse("pudinzinho://callback?error=access_denied&state=test")))
         listOf(
             "pudinzinho://spotify/callback?code=test",
