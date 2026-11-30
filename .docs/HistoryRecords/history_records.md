@@ -22,3 +22,23 @@ Updated GIT_STANDARDS.md with Feature, Bug, Docs and Infra categories, no Jira r
 **Date time:** 2026-11-29 21:09 America/La_Paz
 
 Removed the personal Git identity from GIT_STANDARDS.md at the user's request and corrected the task scope. Global Git configuration remains unchanged. Documentation whitespace check passed; no runtime tests needed. InDevReview.
+
+## Reader parsing foundation (implementation checkpoint)
+**Date:** 2026-11-29 · **Time:** 21:47 · America/La_Paz
+
+Added BookSegmenter and EpubParser in :core, six JVM tests for segmentation, spine order and invalid archives, and the ongoing memories/audiobook implementation plan. Updated PROJECT_CONTEXT and recorded installed Android skills in SKILLS. Unit tests, lintDebug, assembleDebug, assembleDebugAndroidTest and assembleRelease passed. Full feature remains InProgress: catalog, positioned playback, native cards, SAF, reader UI, Kokoro and background audio are pending. Instrumented validation is running separately; no feature screenshots or real Spotify playback validation performed.
+
+`nInstrumented validation completed successfully: :app:connectedDebugAndroidTest on Galaxy_S24_Ultra_API_37. This validates existing app flows; new reader and memory feature integration remains pending.
+
+## Correct memory timing and retain the memory screen
+**Date:** 2026-11-29 · **Time:** 22:51 · America/La_Paz
+
+Reviewed all 60 memory timestamps against synchronized LRCLIB source lines, full excerpt continuation and recording duration using three lightweight agents. Corrected 18 starts in catalog.json, including Passenger from 131420 to 152890 ms; added regression tests and .docs/Memories/timing_audit.md. Memory taps now invoke positioned playback without navigating to Player. Core/app unit tests, lintDebug and debug/test/release builds passed. Data timing correction is InDevReview; live playback of every song is not verified. Physical device was locked during screenshot capture, so app visual verification remains pending. Did not rerun connected fixtures that clear the phone's active authorization. Skills applied: android-cli, testing-setup, spotify-api, adaptive and navigation-3. Full reader implementation remains InProgress.
+
+
+## Accept and commit memories feature
+**Date:** 2026-11-29 · **Time:** 23:02 · America/La_Paz
+
+Developer tested memories successfully and approved completion. Marked catalog/cards/playback sub-tasks Done, removed generated transcription/enrichment/audit scratch JSON and unusable lock-screen capture, and prepared the memories-only signed-off commit. Preserved original card images, offline album art, signing files and unfinished reader sources. Previous unit, lint and debug/test/release build checks passed; no production code changed during cleanup. Reader remains InProgress.
+
+Closeout validation: memory-only staging excludes BookSegmenter/EpubParser source and tests; signing material remains ignored.
