@@ -44,7 +44,11 @@ class SpotifyLoginTest {
                 val restored = SpotifyAuth(SecureStore(context), http, clientId)
                 restored.complete(callback)
                 assertEquals(partner, SpotifyRepository(restored, http).currentPartner())
+                assertEquals(partner, restored.state.value.partner)
                 assertTrue(restored.hasSession())
+                val reopenedOffline = SpotifyAuth(SecureStore(context), OkHttpClient(), clientId)
+                assertTrue(reopenedOffline.state.value.hasToken)
+                assertEquals(partner, reopenedOffline.state.value.partner)
                 assertEquals(1, fixture.tokenRequests)
                 assertEquals(1, fixture.profileRequests)
                 assertNull(store.read("pending"))
@@ -104,6 +108,29 @@ class SpotifyLoginTest {
             assertTrue(error?.message.orEmpty().contains("conclusão do login (HTTP 400)"))
             assertEquals(0, fixture.profileRequests)
             assertFalse(auth.hasSession())
+        }
+    }
+
+    @Test fun rejectedRefreshClearsAuthStateWithoutErasingPendingLogin() = runBlocking {
+        withTimeout(10_000) {
+            val http = OkHttpClient.Builder().addInterceptor(Interceptor { chain ->
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                    .code(400).message("Revoked")
+                    .body("""{"error":"invalid_grant"}""".toResponseBody("application/json".toMediaType())).build()
+            }).build()
+            val auth = SpotifyAuth(store, http, clientId)
+            store.write("token", org.json.JSONObject().put("access_token", "expired")
+                .put("refresh_token", "revoked").put("partner_id", Couple.kinderman.spotifyId)
+                .put("scope", SpotifyAuth.SCOPES).put("expires_at", 0L).toString())
+            assertEquals(Couple.kinderman, auth.syncState().partner)
+            val pendingAuth = auth.authorizationUri()
+            assertNotNull(store.read("pending"))
+            val error = runCatching { auth.accessToken(forceRefresh = true) }.exceptionOrNull()
+            assertTrue(error is HttpFailure)
+            assertFalse(auth.state.value.hasToken)
+            assertNull(auth.state.value.partner)
+            assertNotNull("Pending PKCE state must survive background refresh failure", store.read("pending"))
+            assertEquals(pendingAuth.getQueryParameter("state"), org.json.JSONObject(store.read("pending")!!).getString("state"))
         }
     }
 

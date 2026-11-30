@@ -111,7 +111,7 @@ fun SettingsScreen(state: AppUiState, configured: Boolean, login: () -> Unit, lo
 }
 
 @Composable
-fun MiniPlayer(state: PlaybackState, toggle: () -> Unit, open: () -> Unit) {
+fun MiniPlayer(state: PlaybackState, toggle: () -> Unit, canControl: Boolean = state.connected, open: () -> Unit) {
     Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.primaryContainer) {
         Row(Modifier.clickable(onClick = open).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (state.cover != null) Image(state.cover.asImageBitmap(), "Capa da música", Modifier.size(36.dp))
@@ -121,7 +121,7 @@ fun MiniPlayer(state: PlaybackState, toggle: () -> Unit, open: () -> Unit) {
                 Text(state.track?.title.orEmpty(), maxLines = 1, style = MaterialTheme.typography.titleSmall)
                 Text(state.track?.artist.orEmpty(), maxLines = 1, style = MaterialTheme.typography.bodySmall)
             }
-            IconButton(onClick = toggle, enabled = state.connected) {
+            IconButton(onClick = toggle, enabled = canControl) {
                 Icon(if (state.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, if (state.paused) "Reproduzir" else "Pausar")
             }
         }

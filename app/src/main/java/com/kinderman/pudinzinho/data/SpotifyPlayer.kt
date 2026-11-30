@@ -43,7 +43,9 @@ class SpotifyPlayer(private val context: Context) {
         if (remote?.isConnected == true || mutableState.value.connecting) return
         if (BuildConfig.SPOTIFY_CLIENT_ID.isBlank()) return
         if (!SpotifyAppRemote.isSpotifyInstalled(context)) {
-            mutableState.value = mutableState.value.copy(error = "Instale o Spotify para conectar a reprodução.")
+            if (showAuthView) {
+                mutableState.value = mutableState.value.copy(error = "Instale o Spotify para conectar a reprodução.")
+            }
             return
         }
         connectionStartedAtMs = SystemClock.elapsedRealtime()
@@ -55,7 +57,7 @@ class SpotifyPlayer(private val context: Context) {
             override fun onConnected(appRemote: SpotifyAppRemote) {
                 if (attempt != generation) { SpotifyAppRemote.disconnect(appRemote); return }
                 remote = appRemote
-                mutableState.value = mutableState.value.copy(connected = true, connecting = false)
+                mutableState.value = mutableState.value.copy(connected = true, connecting = false, error = null)
                 val updates = appRemote.playerApi.subscribeToPlayerState()
                 subscription = updates
                 updates.setEventCallback { player ->
@@ -74,7 +76,7 @@ class SpotifyPlayer(private val context: Context) {
             override fun onFailure(error: Throwable) {
                 if (attempt == generation) mutableState.value = mutableState.value.copy(
                     connected = false, connecting = false,
-                    error = "Abra o Spotify e tente conectar a reprodução novamente.")
+                    error = if (showAuthView) "Abra o Spotify e tente conectar a reprodução novamente." else mutableState.value.error)
             }
         })
     }
@@ -167,7 +169,35 @@ class SpotifyPlayer(private val context: Context) {
     }
     fun next() { if (mutableState.value.canSkipNext) remote?.playerApi?.skipNext()?.setErrorCallback(::report) }
     fun previous() { if (mutableState.value.canSkipPrevious) remote?.playerApi?.skipPrevious()?.setErrorCallback(::report) }
-    fun seek(positionMs: Long) {
-        if (mutableState.value.canSeek) remote?.playerApi?.seekTo(positionMs)?.setErrorCallback(::report)
+    fun seek(positionMs: Long, resumeIfPaused: Boolean = false) {
+        val current = mutableState.value
+        val clamped = positionMs.coerceIn(0L, current.track?.durationMs?.coerceAtLeast(0L) ?: Long.MAX_VALUE)
+        if (current.canSeek) {
+            remote?.playerApi?.let { api ->
+                api.seekTo(clamped).setErrorCallback(::report)
+                if (resumeIfPaused && current.paused) {
+                    api.resume().setErrorCallback(::report)
+                }
+                val playing = !current.paused || resumeIfPaused
+                mutableState.value = current.copy(
+                    paused = !playing,
+                    anchor = current.anchor.copy(
+                        positionMs = clamped,
+                        observedAtMs = SystemClock.elapsedRealtime(),
+                        speed = if (playing) 1f else 0f,
+                    ),
+                )
+            }
+        }
+    }
+    fun previewWebSeek(positionMs: Long, playing: Boolean) {
+        if (remote?.isConnected == true) return
+        val current = mutableState.value
+        val duration = current.track?.durationMs?.coerceAtLeast(0L) ?: 0L
+        val clamped = positionMs.coerceIn(0L, duration)
+        mutableState.value = current.copy(
+            paused = !playing,
+            anchor = PlaybackAnchor(clamped, SystemClock.elapsedRealtime(), if (playing && current.track != null) 1f else 0f, duration),
+        )
     }
 }

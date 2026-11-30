@@ -2,13 +2,31 @@ package com.kinderman.pudinzinho.data
 
 import android.net.Uri
 import com.kinderman.pudinzinho.BuildConfig
+import com.kinderman.pudinzinho.core.Couple
+import com.kinderman.pudinzinho.core.Partner
 import com.kinderman.pudinzinho.core.Pkce
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+
+data class AuthState(
+    val hasToken: Boolean = false,
+    val partner: Partner? = null,
+    val scopes: Set<String> = emptySet(),
+) {
+    val canReadPlayback: Boolean
+        get() = scopes.contains("user-read-playback-state") || scopes.contains("user-read-currently-playing")
+    val canControlPlayback: Boolean
+        get() = scopes.contains("user-modify-playback-state")
+}
 
 class SpotifyAuth(
     private val store: SecureStore,
@@ -16,7 +34,11 @@ class SpotifyAuth(
     private val clientId: String = BuildConfig.SPOTIFY_CLIENT_ID,
 ) {
     private val mutex = Mutex()
+    private val mutableState = MutableStateFlow(readAuthState())
+    val state: StateFlow<AuthState> = mutableState.asStateFlow()
     val configured get() = clientId.isNotBlank()
+
+    fun syncState(): AuthState = readAuthState().also { mutableState.value = it }
 
     fun authorizationUri(): Uri {
         check(configured) { "Configure o Client ID Spotify para conectar sua conta." }
@@ -36,7 +58,7 @@ class SpotifyAuth(
             .build()
     }
 
-    suspend fun complete(uri: Uri) = mutex.withLock {
+    suspend fun complete(uri: Uri): String = mutex.withLock {
         require(isSpotifyCallback(uri)) {
             "Retorno de autenticação inválido."
         }
@@ -52,58 +74,113 @@ class SpotifyAuth(
             .add("redirect_uri", BuildConfig.SPOTIFY_REDIRECT_URI)
             .add("client_id", clientId)
             .add("code_verifier", pending.getString("verifier")).build()
-        try {
-            saveToken(tokenRequest(body), null, pending.optString("scope"))
-        } catch (e: HttpFailure) {
-            throw IllegalStateException("O Spotify recusou a conclusão do login (HTTP ${e.status}). Inicie a conexão novamente.", e)
+        val previousPartnerId = store.read("token")?.let(::JSONObject)?.optString("partner_id")
+            ?.takeIf { it.isNotBlank() }
+        withContext(NonCancellable) {
+            try {
+                saveToken(tokenRequest(body), null, pending.optString("scope").ifBlank { SCOPES }, previousPartnerId)
+            } catch (e: HttpFailure) {
+                throw IllegalStateException("O Spotify recusou a conclusão do login (HTTP ${e.status}). Inicie a conexão novamente.", e)
+            }
         }
     }
 
     suspend fun accessToken(forceRefresh: Boolean = false): String = mutex.withLock {
-        val token = store.read("token")?.let(::JSONObject) ?: error("Conecte seu Spotify primeiro.")
+        val token = store.read("token")?.let(::JSONObject) ?: run {
+            mutableState.value = AuthState()
+            error("Conecte seu Spotify primeiro.")
+        }
         if (!forceRefresh && token.getLong("expires_at") > System.currentTimeMillis() + 60_000) {
+            mutableState.value = parseAuthState(token)
             return@withLock token.getString("access_token")
         }
-        val refresh = token.optString("refresh_token").takeIf { it.isNotBlank() }
-            ?: error("Conecte seu Spotify novamente.")
+        val refresh = token.optString("refresh_token").takeIf { it.isNotBlank() } ?: run {
+            store.remove("token")
+            mutableState.value = AuthState()
+            error("Conecte seu Spotify novamente.")
+        }
         val body = FormBody.Builder().add("grant_type", "refresh_token").add("refresh_token", refresh)
             .add("client_id", clientId).build()
-        try {
-            saveToken(tokenRequest(body), refresh, token.optString("scope"))
-        } catch (e: HttpFailure) {
-            if (e.status == 400 || e.status == 401) store.clear()
-            throw e
+        withContext(NonCancellable) {
+            try {
+                saveToken(tokenRequest(body), refresh, token.optString("scope"),
+                    token.optString("partner_id").takeIf { it.isNotBlank() })
+            } catch (e: HttpFailure) {
+                if (e.status == 400 || e.status == 401) {
+                    // Remove only the invalidated session token so an in-progress pending PKCE login is preserved.
+                    store.remove("token")
+                    mutableState.value = AuthState()
+                }
+                throw e
+            }
         }
+    }
+
+    fun rememberPartner(partner: Partner) {
+        val current = store.read("token")?.let(::JSONObject) ?: return
+        current.put("partner_id", partner.spotifyId)
+        store.write("token", current.toString())
+        mutableState.value = parseAuthState(current)
     }
 
     private suspend fun tokenRequest(body: FormBody): JSONObject = JSONObject(http.newCall(
         Request.Builder().url("https://accounts.spotify.com/api/token").post(body).identify().build()
     ).awaitText())
 
-    private fun saveToken(response: JSONObject, existingRefresh: String?, existingScope: String): String {
+    private fun saveToken(
+        response: JSONObject,
+        existingRefresh: String?,
+        existingScope: String,
+        existingPartnerId: String?,
+    ): String {
         val access = response.getString("access_token")
         val refresh = response.optString("refresh_token").takeIf { it.isNotBlank() } ?: existingRefresh
+        val resolvedScope = response.optString("scope").takeIf { response.has("scope") } ?: existingScope
         val token = JSONObject().put("access_token", access)
             .put("expires_at", System.currentTimeMillis() + response.getLong("expires_in") * 1000)
-            .put("scope", if (response.has("scope")) response.getString("scope") else existingScope)
+            .put("scope", resolvedScope)
         refresh?.let { token.put("refresh_token", it) }
+        existingPartnerId?.let { token.put("partner_id", it) }
         store.write("token", token.toString())
+        mutableState.value = parseAuthState(token)
         return access
     }
 
-    fun hasScope(scope: String): Boolean = store.read("token")?.let {
-        JSONObject(it).optString("scope").split(" ").contains(scope)
-    } == true
+    private fun readAuthState(): AuthState = store.read("token")?.let(::JSONObject)?.let(::parseAuthState) ?: AuthState()
 
-    fun needsMusicAuthorization() = MUSIC_SCOPES.any { !hasScope(it) }
+    private fun parseAuthState(token: JSONObject): AuthState = AuthState(
+        hasToken = token.optString("access_token").isNotBlank(),
+        partner = token.optString("partner_id").takeIf { it.isNotBlank() }?.let(Couple::identify),
+        scopes = token.optString("scope").split(" ").filter { it.isNotBlank() }.toSet(),
+    )
 
-    companion object {
-        val MUSIC_SCOPES = listOf("user-read-playback-state", "user-read-currently-playing",
-            "user-library-read", "user-top-read", "user-read-recently-played")
-        val SCOPES = (listOf("user-read-private", "app-remote-control", "playlist-read-private",
-            "playlist-read-collaborative") + MUSIC_SCOPES).joinToString(" ")
+    fun hasScope(scope: String): Boolean = syncState().scopes.contains(scope)
+
+    fun needsMusicAuthorization(): Boolean {
+        val scopes = syncState().scopes
+        return MUSIC_SCOPES.any { !scopes.contains(it) }
     }
 
-    fun hasSession() = store.read("token") != null
-    fun logout() = store.clear()
+    companion object {
+        val MUSIC_SCOPES = listOf(
+            "user-read-playback-state",
+            "user-modify-playback-state",
+            "user-read-currently-playing",
+            "user-library-read",
+            "user-top-read",
+            "user-read-recently-played",
+        )
+        val SCOPES = (listOf(
+            "user-read-private",
+            "app-remote-control",
+            "playlist-read-private",
+            "playlist-read-collaborative",
+        ) + MUSIC_SCOPES).joinToString(" ")
+    }
+
+    fun hasSession(): Boolean = syncState().hasToken
+    fun logout() {
+        store.clear()
+        mutableState.value = AuthState()
+    }
 }
