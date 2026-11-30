@@ -21,12 +21,13 @@ import androidx.navigation3.ui.NavDisplay
 import kotlinx.serialization.Serializable
 
 @Serializable
-enum class Screen : NavKey { Home, Search, Together, Memories, Player, Settings, Playlist }
+enum class Screen : NavKey { Home, Search, Together, Memories, Books, Reader, Player, Settings, Playlist, TtsBenchmark }
 private data class Tab(val screen: Screen, val label: String, val icon: ImageVector)
 private val tabs = listOf(Tab(Screen.Home, "Início", Icons.Rounded.FavoriteBorder),
     Tab(Screen.Search, "Descobrir", Icons.Rounded.Search),
     Tab(Screen.Together, "Nós dois", Icons.Rounded.LibraryMusic),
-    Tab(Screen.Memories, "Lembranças", Icons.Rounded.AutoAwesome))
+    Tab(Screen.Memories, "Lembranças", Icons.Rounded.AutoAwesome),
+    Tab(Screen.Books, "Leituras", Icons.Rounded.AutoStories))
 
 @Composable
 fun PudinzinhoApp(model: PudinzinhoViewModel) {
@@ -57,13 +58,13 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                         tabs.forEach { tab ->
                             NavigationRailItem(selected = current == tab.screen, onClick = {
                                 backStack.clear(); backStack.add(tab.screen)
-                            }, icon = { Icon(tab.icon, null) }, label = { Text(tab.label) })
+                            }, icon = { Icon(tab.icon, contentDescription = tab.label) }, label = { Text(tab.label) })
                         }
                     }
                     Scaffold(modifier = Modifier.weight(1f), containerColor = MaterialTheme.colorScheme.background,
                         topBar = {
                             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                if (current == Screen.Player || current == Screen.Settings || current == Screen.Playlist) {
+                                if (current == Screen.Player || current == Screen.Settings || current == Screen.Playlist || current == Screen.TtsBenchmark || current == Screen.Reader) {
                                     IconButton(onClick = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) }) {
                                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Voltar")
                                     }
@@ -82,7 +83,7 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                     tabs.forEach { tab ->
                                         NavigationBarItem(selected = current == tab.screen, onClick = {
                                             backStack.clear(); backStack.add(tab.screen)
-                                        }, icon = { Icon(tab.icon, null) }, label = { Text(tab.label) })
+                                        }, icon = { Icon(tab.icon, contentDescription = tab.label) })
                                     }
                                 }
                             }
@@ -108,13 +109,81 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                             Screen.Memories -> MemoriesScreen { entry ->
                                                 model.playFromPosition(entry)
                                             }
+                                            Screen.Books -> LibraryBooksScreen(
+                                                books = state.books,
+                                                bookmarks = state.bookBookmarks,
+                                                loading = state.booksLoading,
+                                                error = state.booksError,
+                                                onImportUri = { uri -> model.importBookUri(uri) { navigate(Screen.Reader) } },
+                                                onOpenBook = { id -> model.openBook(id) { navigate(Screen.Reader) } },
+                                                onDeleteBook = model::deleteBook,
+                                                onOpenTtsLab = {
+                                                    model.refreshTtsPackages()
+                                                    navigate(Screen.TtsBenchmark)
+                                                },
+                                            )
+                                            Screen.Reader -> {
+                                                val book = state.activeBook
+                                                val tts by model.ttsPlayback.collectAsStateWithLifecycle()
+                                                if (book != null) {
+                                                    val installed = model.ttsPackages.filter { it.id in state.ttsInstalledIds }
+                                                    ReaderScreen(
+                                                        book = book,
+                                                        chapterIndex = state.readerChapterIndex,
+                                                        style = state.readerStyle,
+                                                        installedPackages = installed,
+                                                        selectedPackageId = state.readerPackageId,
+                                                        selectedVoiceId = state.readerVoiceId,
+                                                        speed = state.readerSpeed,
+                                                        isPlaying = tts.isPlaying && tts.activeBookId == book.summary.id,
+                                                        isSynthesizing = tts.isSynthesizing && tts.activeBookId == book.summary.id,
+                                                        activeSentenceGlobalIndex = if (tts.activeBookId == book.summary.id) tts.activeSentenceGlobalIndex else -1,
+                                                        onSelectChapter = model::selectBookChapter,
+                                                        onUpdateStyle = model::updateReaderStyle,
+                                                        onSelectPackage = model::setReaderTtsPackage,
+                                                        onSelectVoice = model::setReaderTtsVoice,
+                                                        onCycleSpeed = model::cycleReaderSpeed,
+                                                        onTogglePlay = model::toggleBookNarration,
+                                                        onPrevSentence = model::previousBookSentence,
+                                                        onNextSentence = model::nextBookSentence,
+                                                        onTapSentence = { sentIdx -> model.narrateFromSentence(sentIdx) },
+                                                        onOpenTtsLab = {
+                                                            model.refreshTtsPackages()
+                                                            navigate(Screen.TtsBenchmark)
+                                                        },
+                                                    )
+                                                }
+                                            }
                                             Screen.Player -> {
                                                 val position by model.position.collectAsStateWithLifecycle()
                                                 PlayerScreen(state, playback, position, model::togglePlayback,
                                                     model::previous, model::next, model::seek, model::adjustOffset,
                                                     { model.loadLyrics(true) }, model::reconnect, model::seekToLyric)
                                             }
-                                            Screen.Settings -> SettingsScreen(state, model.configured, login, model::logout, model::setDarkMode, openLink)
+                                            Screen.Settings -> SettingsScreen(state, model.configured, login, model::logout, model::setDarkMode, openLink) {
+                                                model.refreshTtsPackages()
+                                                navigate(Screen.TtsBenchmark)
+                                            }
+                                            Screen.TtsBenchmark -> TtsBenchmarkScreen(
+                                                packages = model.ttsPackages,
+                                                installedIds = state.ttsInstalledIds,
+                                                downloadingId = state.ttsDownloadingId,
+                                                downloadProgress = state.ttsDownloadProgress,
+                                                downloadedBytes = state.ttsDownloadedBytes,
+                                                totalBytes = state.ttsTotalBytes,
+                                                r2BaseUrl = state.ttsR2BaseUrl,
+                                                useGpu = state.ttsUseGpu,
+                                                benchmarking = state.ttsBenchmarking,
+                                                lastBenchmark = state.ttsLastBenchmark,
+                                                ttsError = state.ttsError,
+                                                onSaveR2Url = model::setTtsR2BaseUrl,
+                                                onToggleGpu = model::setTtsUseGpu,
+                                                onDownloadPackage = model::downloadTtsPackage,
+                                                onCancelDownload = model::cancelTtsDownload,
+                                                onDeletePackage = model::deleteTtsPackage,
+                                                onSpeakSample = model::speakTtsSample,
+                                                onRunBenchmark = model::runTtsBenchmark,
+                                            )
                                         }
                                     }
                                 })
@@ -126,7 +195,16 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
     }
     LaunchedEffect(current, state.partner) {
         if (current == Screen.Together) model.loadPlaylists()
+        if (current == Screen.Books || current == Screen.Reader) {
+            model.loadBooks()
+            model.refreshTtsPackages()
+        }
         if (current == Screen.Search && state.collection == com.kinderman.pudinzinho.data.MusicCollection.Playlist)
             model.browse(com.kinderman.pudinzinho.data.MusicCollection.Search)
+    }
+    LaunchedEffect(current, state.activeBook?.summary?.id, state.readerPackageId, state.ttsInstalledIds) {
+        if (current == Screen.Reader) {
+            model.warmUpReaderTts()
+        }
     }
 }
