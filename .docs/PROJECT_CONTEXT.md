@@ -1,0 +1,14 @@
+﻿# PROJECT_CONTEXT — Pudinzinho
+
+| Module | Runtime | Responsibility | Depends on |
+|---|---|---|---|
+| :app | Android API 26+ | Compose UI, auth, playback, lyrics, preferences | :core |
+| :core | Kotlin/JVM | Account models, PKCE, lyrics timeline and playback policy | No project module |
+
+AppContainer supplies repositories and player to PudinzinhoViewModel; StateFlow supplies UI state. SpotifyCallbackActivity receives authentication callbacks. OkHttp handles HTTP and App Remote connects to Spotify. ViewModel jobs manage session, search, lyrics and playback updates.
+
+Place screens and state in app's ui package, integrations in data, and platform-independent logic in core. Mirror production packages in src/test or src/androidTest.
+
+Spotify requires configured Client ID and authorization; offline memories remain available without it. Confirmed physical-device matrix: Pending. Minimum SDK is not proof of device compatibility.
+
+Existing plans: [docs/plan.md](../docs/plan.md) and [PLAN.md](../PLAN.md). Preserve ongoing changes. Product: [README](../README.md). Rules: [ARCHITECTURE](ARCHITECTURE.md).
