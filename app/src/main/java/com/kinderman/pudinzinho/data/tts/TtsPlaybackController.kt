@@ -15,6 +15,8 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import android.os.SystemClock
+import com.kinderman.pudinzinho.core.EtaTracker
 import com.kinderman.pudinzinho.core.BookChapter
 import com.kinderman.pudinzinho.core.OrpheusCodec
 import com.kinderman.pudinzinho.data.SpotifyPlayer
@@ -214,6 +216,26 @@ data class TtsPlaybackUiState(
     val error: String? = null,
 )
 
+data class BookPreRenderUiState(
+    val bookId: String? = null,
+    val bookTitle: String = "",
+    val isRunning: Boolean = false,
+    val completedParagraphs: Int = 0,
+    val totalParagraphs: Int = 0,
+    val progress: Float = 0f,
+    val etaText: String? = null,
+    val error: String? = null,
+)
+
+data class BookPreRenderSummary(
+    val bookId: String,
+    val cachedParagraphs: Int,
+    val totalParagraphs: Int,
+) {
+    val isComplete: Boolean get() = totalParagraphs > 0 && cachedParagraphs >= totalParagraphs
+    val fraction: Float get() = if (totalParagraphs > 0) cachedParagraphs.toFloat() / totalParagraphs.toFloat() else 0f
+}
+
 /**
  * Coordinates GGML synthesis (`EdgeTtsBridge`), thermal throttling (`ThermalScheduler`),
  * Opus caching (`OpusAudioCache`), `AudioFocus` (pausing Spotify), and Media3 `ExoPlayer` playback.
@@ -228,6 +250,8 @@ class TtsPlaybackController(
 ) {
     private val mutableState = MutableStateFlow(TtsPlaybackUiState())
     val state = mutableState.asStateFlow()
+    private val mutablePreRenderState = MutableStateFlow(BookPreRenderUiState())
+    val preRenderState = mutablePreRenderState.asStateFlow()
 
     private val audioManager = context.getSystemService(AudioManager::class.java)
     private var exoPlayer: ExoPlayer? = null
@@ -236,6 +260,7 @@ class TtsPlaybackController(
     private var loadedKokoroPkg: String? = null
     private var loadedOrpheusPkg: String? = null
     private var synthJob: Job? = null
+    private var preRenderJob: Job? = null
 
     private var currentBook: StoredBook? = null
     private var currentScope: CoroutineScope? = null
@@ -417,6 +442,7 @@ class TtsPlaybackController(
         val startIdx = 0
 
         synthJob?.cancel()
+        preRenderJob?.cancel()
         currentBook = book
         currentScope = scope
         bookmarkListener = onBookmark
@@ -455,33 +481,20 @@ class TtsPlaybackController(
                     itemDurationsMs.clear()
                 }
 
+                val persistentDir = bookAudioDir(book.summary.id, packageId, voiceId)
                 for (i in startIdx until sentences.size) {
                     var schedule = thermalScheduler.schedule(preferGpu = useGpu)
-                    val targetAheadMs = if (thermalScheduler.currentThermalLevel() >= 3) 12_000L else 25_000L
-                    val minAheadItems = if (thermalScheduler.currentThermalLevel() >= 3) 1 else 2
-                    val maxAheadItems = 8
                     if (i > startIdx) {
-                        while (true) {
-                            val (unplayedAhead, bufferedAheadMs, isPausedBuffered) = withContext(Dispatchers.Main) {
+                        while (!userWantsPlay) {
+                            val unplayedAhead = withContext(Dispatchers.Main) {
                                 val player = getOrCreatePlayer()
                                 val curIdx = player.currentMediaItemIndex.coerceAtLeast(0)
-                                val ahead = (player.mediaItemCount - 1 - curIdx).coerceAtLeast(0)
-                                var aheadMs = if (curIdx < itemDurationsMs.size) {
-                                    (itemDurationsMs[curIdx] - player.currentPosition).coerceAtLeast(0L)
-                                } else 0L
-                                for (k in (curIdx + 1) until minOf(player.mediaItemCount, itemDurationsMs.size)) {
-                                    aheadMs += itemDurationsMs[k]
-                                }
-                                val pausedWithBuffer = !player.playWhenReady && ahead >= minAheadItems
-                                Triple(ahead, aheadMs, pausedWithBuffer)
+                                (player.mediaItemCount - 1 - curIdx).coerceAtLeast(0)
                             }
-                            if ((unplayedAhead < minAheadItems || bufferedAheadMs < targetAheadMs) &&
-                                unplayedAhead < maxAheadItems &&
-                                !isPausedBuffered
-                            ) break
-                            delay(if (isPausedBuffered) 250L else 50L)
-                            schedule = thermalScheduler.schedule(preferGpu = useGpu)
+                            if (unplayedAhead < 2) break
+                            delay(200L)
                         }
+                        schedule = thermalScheduler.schedule(preferGpu = useGpu)
                         if (schedule.cooldownMs > 0L) delay(schedule.cooldownMs)
                     }
 
@@ -495,6 +508,8 @@ class TtsPlaybackController(
                                 speed = speed,
                                 useGpu = schedule.preferGpu,
                                 sent = sent,
+                                persistentDir = persistentDir,
+                                preferFastWav = true,
                                 isCancelled = { coroutineContext[Job]?.isActive != true },
                             )
                         }
@@ -543,6 +558,32 @@ class TtsPlaybackController(
                     }
                 }
                 lookaheadCompletedChapter = true
+                // Pre-warm the first 2 paragraphs of the next chapter so chapter transitions have zero wait.
+                val nextChapter = book.chapters.getOrNull(chapterIndex + 1)
+                if (nextChapter != null && userWantsPlay) {
+                    val nextParas = AudiobookSentencePlanner.flattenChapter(nextChapter, null, pkgEngine).take(2)
+                    for (np in nextParas) {
+                        if (!userWantsPlay) break
+                        val schedule = thermalScheduler.schedule(preferGpu = useGpu)
+                        withContext(synthDispatcher) {
+                            engineMutex.withLock {
+                                runCatching {
+                                    synthesizeParagraphOrOverride(
+                                        packageId = packageId,
+                                        voiceId = voiceId,
+                                        language = language,
+                                        speed = speed,
+                                        useGpu = schedule.preferGpu,
+                                        sent = np,
+                                        persistentDir = persistentDir,
+                                        preferFastWav = true,
+                                        isCancelled = { coroutineContext[Job]?.isActive != true },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 withContext(Dispatchers.Main) {
                     val player = getOrCreatePlayer()
                     if (player.playbackState == Player.STATE_ENDED && userWantsPlay) {
@@ -708,6 +749,151 @@ class TtsPlaybackController(
         }
     }
 
+    fun bookAudioDir(bookId: String, packageId: String, voiceId: String): File {
+        val safePkg = packageId.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        val safeVoice = voiceId.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        return File(File(File(context.filesDir, "books"), bookId), "audio/${safePkg}_$safeVoice")
+    }
+
+    fun inspectBookPreRender(
+        book: StoredBook,
+        packageId: String,
+        voiceId: String,
+        speed: Float,
+    ): BookPreRenderSummary {
+        val pkg = modelManager.listPackages().firstOrNull { it.id == packageId }
+            ?: return BookPreRenderSummary(book.summary.id, 0, 0)
+        val allParas = book.chapters.flatMap { AudiobookSentencePlanner.flattenChapter(it, null, pkg.engine) }
+        if (allParas.isEmpty()) return BookPreRenderSummary(book.summary.id, 0, 0)
+        val dir = bookAudioDir(book.summary.id, packageId, voiceId)
+        var cached = 0
+        for (para in allParas) {
+            val key = opusCache.cacheKey(pkg.engine.name, packageId, voiceId, speed, para.text, para.units.lastOrNull()?.pauseMs ?: 340)
+            if (opusCache.getCachedIfPresent(key, dir) != null) cached++
+        }
+        return BookPreRenderSummary(book.summary.id, cached, allParas.size)
+    }
+
+    fun preRenderBook(
+        scope: CoroutineScope,
+        book: StoredBook,
+        packageId: String,
+        voiceId: String,
+        speed: Float,
+        useGpu: Boolean,
+        onSummaryUpdated: (BookPreRenderSummary) -> Unit = {},
+    ) {
+        val pkg = modelManager.listPackages().firstOrNull { it.id == packageId } ?: return
+        val allParas = book.chapters.flatMap { AudiobookSentencePlanner.flattenChapter(it, null, pkg.engine) }
+        if (allParas.isEmpty()) return
+
+        preRenderJob?.cancel()
+        val language = book.summary.language.ifBlank { "pt-br" }
+        val persistentDir = bookAudioDir(book.summary.id, packageId, voiceId)
+        persistentDir.mkdirs()
+
+        val totalParas = allParas.size
+        val totalChars = allParas.sumOf { it.text.length.coerceAtLeast(1) }.toLong()
+
+        preRenderJob = scope.launch {
+            TtsBackgroundTaskService.startPreRender(context, book.summary.title)
+            val etaTracker = EtaTracker()
+            var completedParas = 0
+            var completedChars = 0L
+
+            mutablePreRenderState.value = BookPreRenderUiState(
+                bookId = book.summary.id,
+                bookTitle = book.summary.title,
+                isRunning = true,
+                completedParagraphs = 0,
+                totalParagraphs = totalParas,
+                progress = 0f,
+                etaText = null,
+            )
+            ProgressNotificationHelper.notifyBookPreRender(context, book.summary.title, 0, totalParas, 0f, null, force = true)
+
+            try {
+                for (para in allParas) {
+                    val key = opusCache.cacheKey(pkg.engine.name, packageId, voiceId, speed, para.text, para.units.lastOrNull()?.pauseMs ?: 340)
+                    val alreadyCached = opusCache.getCachedIfPresent(key, persistentDir) != null
+                    if (!alreadyCached) {
+                        val schedule = thermalScheduler.schedule(preferGpu = useGpu)
+                        if (schedule.cooldownMs > 0L) delay(schedule.cooldownMs)
+                        withContext(synthDispatcher) {
+                            engineMutex.withLock {
+                                synthesizeParagraphOrOverride(
+                                    packageId = packageId,
+                                    voiceId = voiceId,
+                                    language = language,
+                                    speed = speed,
+                                    useGpu = schedule.preferGpu,
+                                    sent = para,
+                                    persistentDir = persistentDir,
+                                    preferFastWav = false,
+                                    isCancelled = { coroutineContext[Job]?.isActive != true },
+                                )
+                            }
+                        }
+                    }
+                    completedParas++
+                    completedChars += para.text.length.coerceAtLeast(1)
+                    val eta = etaTracker.update(completedChars, totalChars, SystemClock.elapsedRealtime())
+                    mutablePreRenderState.value = BookPreRenderUiState(
+                        bookId = book.summary.id,
+                        bookTitle = book.summary.title,
+                        isRunning = true,
+                        completedParagraphs = completedParas,
+                        totalParagraphs = totalParas,
+                        progress = eta.fraction,
+                        etaText = eta.formattedEta,
+                    )
+                    ProgressNotificationHelper.notifyBookPreRender(
+                        context = context,
+                        bookTitle = book.summary.title,
+                        completedParagraphs = completedParas,
+                        totalParagraphs = totalParas,
+                        progress = eta.fraction,
+                        etaText = eta.formattedEta,
+                    )
+                    if (completedParas % 5 == 0 || completedParas == totalParas) {
+                        onSummaryUpdated(BookPreRenderSummary(book.summary.id, completedParas, totalParas))
+                    }
+                }
+                mutablePreRenderState.value = BookPreRenderUiState(
+                    bookId = book.summary.id,
+                    bookTitle = book.summary.title,
+                    isRunning = false,
+                    completedParagraphs = totalParas,
+                    totalParagraphs = totalParas,
+                    progress = 1f,
+                    etaText = null,
+                )
+                onSummaryUpdated(BookPreRenderSummary(book.summary.id, totalParas, totalParas))
+                ProgressNotificationHelper.notifyBookPreRenderFinished(context, book.summary.title, totalParas, success = true)
+                TtsBackgroundTaskService.stop(context)
+            } catch (c: CancellationException) {
+                mutablePreRenderState.update { it.copy(isRunning = false, etaText = null) }
+                onSummaryUpdated(BookPreRenderSummary(book.summary.id, completedParas, totalParas))
+                ProgressNotificationHelper.cancelNotification(context, ProgressNotificationHelper.NOTIFICATION_ID_BOOK_PRERENDER)
+                TtsBackgroundTaskService.stop(context)
+                throw c
+            } catch (e: Exception) {
+                mutablePreRenderState.update { it.copy(isRunning = false, error = e.message ?: "Falha na pré-geração.") }
+                onSummaryUpdated(BookPreRenderSummary(book.summary.id, completedParas, totalParas))
+                ProgressNotificationHelper.notifyBookPreRenderFinished(context, book.summary.title, totalParas, success = false, error = e.message)
+                TtsBackgroundTaskService.stop(context)
+            }
+        }
+    }
+
+    fun cancelPreRender() {
+        preRenderJob?.cancel()
+        preRenderJob = null
+        mutablePreRenderState.update { it.copy(isRunning = false, etaText = null) }
+        ProgressNotificationHelper.cancelNotification(context, ProgressNotificationHelper.NOTIFICATION_ID_BOOK_PRERENDER)
+        TtsBackgroundTaskService.stop(context)
+    }
+
     private fun synthesizeParagraphOrOverride(
         packageId: String,
         voiceId: String,
@@ -715,10 +901,23 @@ class TtsPlaybackController(
         speed: Float,
         useGpu: Boolean,
         sent: NarratableSentence,
+        persistentDir: File? = null,
+        preferFastWav: Boolean = true,
         isCancelled: () -> Boolean,
     ): Pair<File, SynthesisMetrics> {
         synthesisOverride?.let { return it(packageId, voiceId, language, speed, useGpu, sent.text, sent.pauseMs) }
-        return synthesizeParagraphToCachedFile(packageId, voiceId, language, speed, useGpu, sent.units, sent.text, isCancelled)
+        return synthesizeParagraphToCachedFile(
+            packageId = packageId,
+            voiceId = voiceId,
+            language = language,
+            speed = speed,
+            useGpu = useGpu,
+            units = sent.units,
+            fullText = sent.text,
+            persistentDir = persistentDir,
+            preferFastWav = preferFastWav,
+            isCancelled = isCancelled,
+        )
     }
 
     private fun synthesizeParagraphToCachedFile(
@@ -729,6 +928,8 @@ class TtsPlaybackController(
         useGpu: Boolean,
         units: List<SynthesisSubUnit>,
         fullText: String,
+        persistentDir: File? = null,
+        preferFastWav: Boolean = true,
         isCancelled: () -> Boolean,
     ): Pair<File, SynthesisMetrics> {
         val pkg = requireNotNull(modelManager.listPackages().firstOrNull { it.id == packageId }) {
@@ -736,7 +937,7 @@ class TtsPlaybackController(
         }
         require(modelManager.isInstalled(packageId)) { "Baixe o modelo ${pkg.title} primeiro." }
         val key = opusCache.cacheKey(pkg.engine.name, packageId, voiceId, speed, fullText, units.lastOrNull()?.pauseMs ?: 340)
-        opusCache.getCachedIfPresent(key)?.let { cached ->
+        opusCache.getCachedIfPresent(key, persistentDir)?.let { cached ->
             val estMs = ((cached.length() - 44L).coerceAtLeast(0L) * 1000L) / 48_000L
             return cached to SynthesisMetrics(0L, 0L, estMs, 0f, ((cached.length() - 44L) / 2L).toInt())
         }
@@ -760,7 +961,8 @@ class TtsPlaybackController(
         val synthMs = synthNs / 1_000_000L
         val audioDurationMs = (stitchedPcm.size * 1000L) / 24_000L
         val rtf = if (audioDurationMs > 0L) synthMs.toFloat() / audioDurationMs.toFloat() else 0f
-        val outFile = opusCache.getOrEncode(key, stitchedPcm, 24_000, preferFastWav = true)
+        val targetDir = persistentDir ?: opusCache.cacheDir
+        val outFile = opusCache.getOrEncode(key, stitchedPcm, 24_000, preferFastWav = preferFastWav, outputDir = targetDir)
         return outFile to SynthesisMetrics(loadMs, synthMs, audioDurationMs, rtf, stitchedPcm.size)
     }
 

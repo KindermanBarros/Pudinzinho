@@ -93,6 +93,8 @@ import com.kinderman.pudinzinho.core.BookSentence
 import com.kinderman.pudinzinho.data.BookBookmark
 import com.kinderman.pudinzinho.data.BookSummary
 import com.kinderman.pudinzinho.data.StoredBook
+import com.kinderman.pudinzinho.data.tts.BookPreRenderSummary
+import com.kinderman.pudinzinho.data.tts.BookPreRenderUiState
 import com.kinderman.pudinzinho.data.tts.TtsModelCatalog
 import com.kinderman.pudinzinho.data.tts.TtsModelPackage
 import java.io.File
@@ -114,11 +116,15 @@ data class ReaderStyleState(
 fun LibraryBooksScreen(
     books: List<BookSummary>,
     bookmarks: Map<String, BookBookmark>,
+    preRenderState: BookPreRenderUiState = BookPreRenderUiState(),
+    preRenderSummaries: Map<String, BookPreRenderSummary> = emptyMap(),
     loading: Boolean,
     error: String?,
     onImportUri: (Uri) -> Unit,
     onOpenBook: (String) -> Unit,
     onDeleteBook: (String) -> Unit,
+    onPreRenderBook: (String) -> Unit = {},
+    onCancelPreRender: () -> Unit = {},
     onOpenTtsLab: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -225,6 +231,55 @@ fun LibraryBooksScreen(
                                         color = MaterialTheme.colorScheme.primary,
                                     )
                                 }
+                                val isPreRendering = preRenderState.isRunning && preRenderState.bookId == book.id
+                                val summary = preRenderSummaries[book.id]
+                                if (isPreRendering) {
+                                    val pct = (preRenderState.progress.coerceIn(0f, 1f) * 100f).toInt()
+                                    LinearProgressIndicator(
+                                        progress = { preRenderState.progress.coerceIn(0f, 1f) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    val text = if (!preRenderState.etaText.isNullOrBlank()) {
+                                        stringResource(
+                                            R.string.book_prerender_progress_eta,
+                                            preRenderState.completedParagraphs,
+                                            preRenderState.totalParagraphs,
+                                            pct,
+                                            preRenderState.etaText.orEmpty(),
+                                        )
+                                    } else {
+                                        stringResource(
+                                            R.string.book_prerender_progress,
+                                            preRenderState.completedParagraphs,
+                                            preRenderState.totalParagraphs,
+                                            pct,
+                                        )
+                                    }
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(text, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                                        TextButton(onClick = onCancelPreRender) { Text(stringResource(R.string.tts_cancel)) }
+                                    }
+                                } else if (summary != null && summary.isComplete) {
+                                    Text(
+                                        stringResource(R.string.book_prerender_ready),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                } else if (summary != null && summary.cachedParagraphs > 0) {
+                                    Text(
+                                        stringResource(R.string.book_prerender_resume, (summary.fraction * 100f).toInt()),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.secondary,
+                                    )
+                                }
+                            }
+                            if (!preRenderState.isRunning) {
+                                val summary = preRenderSummaries[book.id]
+                                if (summary == null || !summary.isComplete) {
+                                    TextButton(onClick = { onPreRenderBook(book.id) }) {
+                                        Text(stringResource(R.string.book_prerender_button), style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
                             }
                             IconButton(onClick = { onDeleteBook(book.id) }) {
                                 Icon(Icons.Rounded.DeleteOutline, stringResource(R.string.books_delete))
@@ -249,6 +304,8 @@ fun ReaderScreen(
     isPlaying: Boolean,
     isSynthesizing: Boolean,
     activeSentenceGlobalIndex: Int,
+    preRenderState: BookPreRenderUiState = BookPreRenderUiState(),
+    preRenderSummary: BookPreRenderSummary? = null,
     onSelectChapter: (Int) -> Unit,
     onUpdateStyle: (ReaderStyleState) -> Unit,
     onSelectPackage: (String) -> Unit,
@@ -258,6 +315,8 @@ fun ReaderScreen(
     onPrevSentence: () -> Unit,
     onNextSentence: () -> Unit,
     onTapSentence: (Int) -> Unit,
+    onStartPreRender: () -> Unit = {},
+    onCancelPreRender: () -> Unit = {},
     onOpenTtsLab: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -343,12 +402,17 @@ fun ReaderScreen(
                             speed = speed,
                             isPlaying = isPlaying,
                             isSynthesizing = isSynthesizing,
+                            isPreRendering = preRenderState.isRunning && preRenderState.bookId == book.summary.id,
+                            preRenderState = preRenderState,
+                            preRenderSummary = preRenderSummary,
                             onSelectPackage = onSelectPackage,
                             onSelectVoice = onSelectVoice,
                             onCycleSpeed = onCycleSpeed,
                             onTogglePlay = onTogglePlay,
                             onPrevSentence = onPrevSentence,
                             onNextSentence = onNextSentence,
+                            onStartPreRender = onStartPreRender,
+                            onCancelPreRender = onCancelPreRender,
                             onOpenTtsLab = onOpenTtsLab,
                         )
                         HorizontalDivider()
@@ -486,12 +550,17 @@ private fun AudiobookControlStrip(
     speed: Float,
     isPlaying: Boolean,
     isSynthesizing: Boolean,
+    isPreRendering: Boolean = false,
+    preRenderState: BookPreRenderUiState = BookPreRenderUiState(),
+    preRenderSummary: BookPreRenderSummary? = null,
     onSelectPackage: (String) -> Unit,
     onSelectVoice: (String) -> Unit,
     onCycleSpeed: () -> Unit,
     onTogglePlay: () -> Unit,
     onPrevSentence: () -> Unit,
     onNextSentence: () -> Unit,
+    onStartPreRender: () -> Unit = {},
+    onCancelPreRender: () -> Unit = {},
     onOpenTtsLab: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -517,6 +586,51 @@ private fun AudiobookControlStrip(
                 }
                 OutlinedButton(onClick = onCycleSpeed) {
                     Text("${"%.2f".format(Locale.ROOT, speed)}x")
+                }
+                if (!isPreRendering) {
+                    if (preRenderSummary != null && preRenderSummary.isComplete) {
+                        Text(
+                            stringResource(R.string.book_prerender_ready),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    } else {
+                        val label = if (preRenderSummary != null && preRenderSummary.cachedParagraphs > 0) {
+                            stringResource(R.string.book_prerender_resume, (preRenderSummary.fraction * 100f).toInt())
+                        } else {
+                            stringResource(R.string.book_prerender_button)
+                        }
+                        OutlinedButton(onClick = onStartPreRender, enabled = !preRenderState.isRunning) {
+                            Text(label, maxLines = 1)
+                        }
+                    }
+                }
+            }
+            if (isPreRendering) {
+                val pct = (preRenderState.progress.coerceIn(0f, 1f) * 100f).toInt()
+                LinearProgressIndicator(
+                    progress = { preRenderState.progress.coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                val text = if (!preRenderState.etaText.isNullOrBlank()) {
+                    stringResource(
+                        R.string.book_prerender_progress_eta,
+                        preRenderState.completedParagraphs,
+                        preRenderState.totalParagraphs,
+                        pct,
+                        preRenderState.etaText.orEmpty(),
+                    )
+                } else {
+                    stringResource(
+                        R.string.book_prerender_progress,
+                        preRenderState.completedParagraphs,
+                        preRenderState.totalParagraphs,
+                        pct,
+                    )
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(text, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                    TextButton(onClick = onCancelPreRender) { Text(stringResource(R.string.tts_cancel)) }
                 }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

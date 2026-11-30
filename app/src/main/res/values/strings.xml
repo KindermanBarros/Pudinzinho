@@ -22,6 +22,12 @@
     <string name="tts_remove">Remover</string>
     <string name="tts_cancel">Cancelar</string>
     <string name="tts_download_progress_mb">%1$d MB / %2$d MB (%3$d%%)</string>
+    <string name="tts_download_progress_eta">%1$d MB / %2$d MB (%3$d%%) · %4$s</string>
+    <string name="book_prerender_button">Pré-gerar livro</string>
+    <string name="book_prerender_resume">Retomar áudio (%1$d%%)</string>
+    <string name="book_prerender_ready">Áudio offline pronto ✓</string>
+    <string name="book_prerender_progress">Gerando áudio: %1$d/%2$d (%3$d%%)</string>
+    <string name="book_prerender_progress_eta">Gerando áudio: %1$d/%2$d (%3$d%%) · %4$s</string>
     <string name="tab_books">Leituras</string>
     <string name="books_heading">Nossas Leituras</string>
     <string name="books_subtitle">Capítulos e audiolivros narrados no aparelho, com fluxo contínuo por parágrafo.</string>

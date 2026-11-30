@@ -149,7 +149,7 @@ object PcmAudioEncoder {
  * Caches synthesized 24 kHz mono sentences as compact Ogg Opus (API 29+) or WAV (API 26–28)
  * under `cacheDir/tts_opus/` for zero-gap Media3 ExoPlayer playback.
  */
-class OpusAudioCache(private val cacheDir: File) {
+class OpusAudioCache(val cacheDir: File) {
     init {
         cacheDir.mkdirs()
     }
@@ -167,7 +167,13 @@ class OpusAudioCache(private val cacheDir: File) {
             .joinToString("") { "%02x".format(Locale.ROOT, it) }
     }
 
-    fun getCachedIfPresent(key: String): File? {
+    fun getCachedIfPresent(key: String, persistentDir: File? = null): File? {
+        if (persistentDir != null) {
+            val pOgg = File(persistentDir, "$key.ogg")
+            if (pOgg.isFile && pOgg.length() > 0L) return pOgg
+            val pWav = File(persistentDir, "$key.wav")
+            if (pWav.isFile && pWav.length() > 44L) return pWav
+        }
         val oggFile = File(cacheDir, "$key.ogg")
         if (oggFile.isFile && oggFile.length() > 0L) return oggFile
         val wavFile = File(cacheDir, "$key.wav")
@@ -180,18 +186,27 @@ class OpusAudioCache(private val cacheDir: File) {
         samples: FloatArray,
         sampleRate: Int = 24_000,
         preferFastWav: Boolean = false,
+        outputDir: File = cacheDir,
     ): File {
-        val oggFile = File(cacheDir, "$key.ogg")
-        if (oggFile.isFile && oggFile.length() > 0L) return oggFile
-        val wavFile = File(cacheDir, "$key.wav")
-        if (wavFile.isFile && wavFile.length() > 0L) return wavFile
+        outputDir.mkdirs()
+        getCachedIfPresent(key, outputDir)?.let { return it }
+
+        val oggFile = File(outputDir, "$key.ogg")
+        val wavFile = File(outputDir, "$key.wav")
 
         if (!preferFastWav && Build.VERSION.SDK_INT >= 29) {
-            val encoded = runCatching { encodeOggOpus(oggFile, samples, sampleRate) }.isSuccess
-            if (encoded && oggFile.isFile && oggFile.length() > 0L) return oggFile
+            val tmpOgg = File(outputDir, "$key.ogg.tmp")
+            val encoded = runCatching { encodeOggOpus(tmpOgg, samples, sampleRate) }.isSuccess
+            if (encoded && tmpOgg.isFile && tmpOgg.length() > 0L && tmpOgg.renameTo(oggFile)) return oggFile
+            tmpOgg.delete()
             oggFile.delete()
         }
-        wavFile.writeBytes(PcmAudioEncoder.toWavBytes(samples, sampleRate))
+        val tmpWav = File(outputDir, "$key.wav.tmp")
+        tmpWav.writeBytes(PcmAudioEncoder.toWavBytes(samples, sampleRate))
+        if (!tmpWav.renameTo(wavFile)) {
+            wavFile.writeBytes(tmpWav.readBytes())
+            tmpWav.delete()
+        }
         return wavFile
     }
 

@@ -150,6 +150,22 @@ class TtsPipelineTest {
         assertEquals(0f, stitched[3600], 0.0001f)
     }
 
+    @Test fun persistentOutputDirTakesPriorityInGetCachedIfPresent() {
+        val cacheDir = java.nio.file.Files.createTempDirectory("opus-cache").toFile()
+        val persistDir = java.nio.file.Files.createTempDirectory("opus-persist").toFile()
+        try {
+            val cache = OpusAudioCache(cacheDir)
+            val key = cache.cacheKey("KOKORO", "kokoro-q8", "pf_dora", 1.0f, "Olá.", 340)
+            val written = cache.getOrEncode(key, floatArrayOf(0f, 0.2f, -0.2f), 24_000, preferFastWav = true, outputDir = persistDir)
+            assertTrue(written.parentFile == persistDir)
+            val found = cache.getCachedIfPresent(key, persistentDir = persistDir)
+            assertEquals(written.canonicalPath, found?.canonicalPath)
+        } finally {
+            cacheDir.deleteRecursively()
+            persistDir.deleteRecursively()
+        }
+    }
+
     @Test fun fastStartWavSkipsMediaCodecAndWritesValidWav() {
         val dir = java.nio.file.Files.createTempDirectory("opus-fast-wav").toFile()
         try {

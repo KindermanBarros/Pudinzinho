@@ -1,7 +1,13 @@
 package com.kinderman.pudinzinho.ui
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -36,6 +42,23 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
     val backStack = rememberNavBackStack(Screen.Home)
     val current = backStack.last() as Screen
     val context = LocalContext.current
+    var pendingNotificationAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) {
+        pendingNotificationAction?.invoke()
+        pendingNotificationAction = null
+    }
+    fun runWithNotificationPermission(action: () -> Unit) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingNotificationAction = action
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            action()
+        }
+    }
     val openLink: (String) -> Unit = { value ->
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(value)).apply {
             if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -109,22 +132,30 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                             Screen.Memories -> MemoriesScreen { entry ->
                                                 model.playFromPosition(entry)
                                             }
-                                            Screen.Books -> LibraryBooksScreen(
-                                                books = state.books,
-                                                bookmarks = state.bookBookmarks,
-                                                loading = state.booksLoading,
-                                                error = state.booksError,
-                                                onImportUri = { uri -> model.importBookUri(uri) { navigate(Screen.Reader) } },
-                                                onOpenBook = { id -> model.openBook(id) { navigate(Screen.Reader) } },
-                                                onDeleteBook = model::deleteBook,
-                                                onOpenTtsLab = {
-                                                    model.refreshTtsPackages()
-                                                    navigate(Screen.TtsBenchmark)
-                                                },
-                                            )
+                                            Screen.Books -> {
+                                                val preRender by model.ttsPreRender.collectAsStateWithLifecycle()
+                                                LibraryBooksScreen(
+                                                    books = state.books,
+                                                    bookmarks = state.bookBookmarks,
+                                                    preRenderState = preRender,
+                                                    preRenderSummaries = state.bookPreRenderSummaries,
+                                                    loading = state.booksLoading,
+                                                    error = state.booksError,
+                                                    onImportUri = { uri -> model.importBookUri(uri) { navigate(Screen.Reader) } },
+                                                    onOpenBook = { id -> model.openBook(id) { navigate(Screen.Reader) } },
+                                                    onDeleteBook = model::deleteBook,
+                                                    onPreRenderBook = { id -> runWithNotificationPermission { model.startBookPreRender(id) } },
+                                                    onCancelPreRender = model::cancelBookPreRender,
+                                                    onOpenTtsLab = {
+                                                        model.refreshTtsPackages()
+                                                        navigate(Screen.TtsBenchmark)
+                                                    },
+                                                )
+                                            }
                                             Screen.Reader -> {
                                                 val book = state.activeBook
                                                 val tts by model.ttsPlayback.collectAsStateWithLifecycle()
+                                                val preRender by model.ttsPreRender.collectAsStateWithLifecycle()
                                                 if (book != null) {
                                                     val installed = model.ttsPackages.filter { it.id in state.ttsInstalledIds }
                                                     ReaderScreen(
@@ -138,6 +169,8 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                                         isPlaying = tts.isPlaying && tts.activeBookId == book.summary.id,
                                                         isSynthesizing = tts.isSynthesizing && tts.activeBookId == book.summary.id,
                                                         activeSentenceGlobalIndex = if (tts.activeBookId == book.summary.id) tts.activeSentenceGlobalIndex else -1,
+                                                        preRenderState = preRender,
+                                                        preRenderSummary = state.bookPreRenderSummaries[book.summary.id],
                                                         onSelectChapter = model::selectBookChapter,
                                                         onUpdateStyle = model::updateReaderStyle,
                                                         onSelectPackage = model::setReaderTtsPackage,
@@ -147,6 +180,8 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                                         onPrevSentence = model::previousBookSentence,
                                                         onNextSentence = model::nextBookSentence,
                                                         onTapSentence = { sentIdx -> model.narrateFromSentence(sentIdx) },
+                                                        onStartPreRender = { runWithNotificationPermission { model.startBookPreRender(book.summary.id) } },
+                                                        onCancelPreRender = model::cancelBookPreRender,
                                                         onOpenTtsLab = {
                                                             model.refreshTtsPackages()
                                                             navigate(Screen.TtsBenchmark)
@@ -171,6 +206,7 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                                 downloadProgress = state.ttsDownloadProgress,
                                                 downloadedBytes = state.ttsDownloadedBytes,
                                                 totalBytes = state.ttsTotalBytes,
+                                                downloadEta = state.ttsDownloadEta,
                                                 r2BaseUrl = state.ttsR2BaseUrl,
                                                 useGpu = state.ttsUseGpu,
                                                 benchmarking = state.ttsBenchmarking,
@@ -178,7 +214,7 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                                 ttsError = state.ttsError,
                                                 onSaveR2Url = model::setTtsR2BaseUrl,
                                                 onToggleGpu = model::setTtsUseGpu,
-                                                onDownloadPackage = model::downloadTtsPackage,
+                                                onDownloadPackage = { id -> runWithNotificationPermission { model.downloadTtsPackage(id) } },
                                                 onCancelDownload = model::cancelTtsDownload,
                                                 onDeletePackage = model::deleteTtsPackage,
                                                 onSpeakSample = model::speakTtsSample,
