@@ -61,6 +61,3 @@ Plan every task that modifies files before you edit anything. Questions and read
 
 | Task | File | Started |
 |---|---|---|
-| Harness setup | [setup_harness_task_state.md](OngoingTasks/setup_harness_task_state.md) | 2026-11-29 20:43 America/La_Paz |
-
-
