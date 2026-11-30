@@ -1,6 +1,6 @@
 # Memories and natural audiobook reader - InDevReview - 5
 
-- Date time: 2026-11-30 09:22 America/La_Paz
+- Date time: 2026-11-30 15:09 America/La_Paz
 - Task objective: Deliver shared GGML/GGUF (`libedgetts.so`) on-device AI TTS infrastructure (Kokoro-82M + Orpheus-3B + SNAC 24 kHz + baked-in zero-shot Kinderman voice cloning) with Cloudflare R2 / Hugging Face model management, ADPF thermal scheduling, Opus caching, Media3 zero-gap lookahead playback, `AudiobookMediaService`, `TtsBenchmarkScreen`, and the **Leituras** (`LibraryBooksScreen` + `ReaderScreen`) ebook/audiobook reader.
 - Current milestone status: **InDevReview**. Forced `-O3 -DNDEBUG` and `armv8.2-a+dotprod+fp16` on all GGML targets in `CMakeLists.txt`, added fast-start `.wav` (`preferFastWav = true`) on the first spoken clause, `80`-char fast-start clause limit, 2-phrase sliding lookahead (`maxAhead = 2`, `1` when thermal `>= 3`), `engineMutex` + `warmUp` pre-loading on `ReaderScreen`, and chapter-aware bookmark sync. `:core:test`, `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`, `:app:assembleDebugAndroidTest`, `:app:assembleRelease`, `:app:connectedDebugAndroidTest` on `Galaxy_S24_Ultra_API_37`, and `scripts/verify-screenshots.py` all passed.
 - Open questions: None; baked-in zero-shot voice clone reads pre-encoded SNAC prompt assets (`assets/tts/orpheus_voice_pt.json` and `assets/tts/orpheus_voice_en.json`, or WAV fallback) produced by an offline preparation script so the user can drop in their clean PT-BR/EN WAV recordings without any runtime UI recording feature.

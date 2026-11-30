@@ -87,3 +87,8 @@ Raised GGML graph node capacity to 131072 in kokoro.cpp, added PcmAudioEncoder.a
 **Date:** 2026-11-30 · **Time:** 13:29 · America/La_Paz
 
 Added EtaTracker in :core, ProgressNotificationHelper and TtsBackgroundTaskService (dataSync, ndroid:exported="false", POST_NOTIFICATIONS on API 33+), persistent ilesDir/books/<bookId>/audio/ storage in OpusAudioCache, preRenderBook/cancelPreRender and back-to-back paragraph generation in TtsPlaybackController, and progress + ETA UI in TtsBenchmarkScreen, LibraryBooksScreen, and ReaderScreen.
+
+## Speed up Orpheus inference, track granular TTS progress, and lock UI during generation
+**Date:** 2026-11-30 · **Time:** 15:09 · America/La_Paz
+
+Optimized Orpheus-3B native inference in `app/src/main/cpp/edgetts/` (`gguf_loader.cpp` read-only `mmap` avoiding zram thrashing, `orpheus.cpp` persistent `ggml_threadpool_t`, 5.4x `vocab_slice_start` `output_w` slice, stack top-K sampler, `-pt` speaker fix, `progress_permille` + `abort_requested`, and 4-core big-core cap in `ThermalScheduler.kt`), added granular intra-paragraph/chapter/download percentage tracking and fixed the `TtsBackgroundTaskService` `0%` notification overwrite race, updated the pre-generate button to `"Save\nOffline"` with clean spacing in `BooksScreens.kt`, and locked paragraph creation and model/voice/speed/GPU parameters while generating across `BooksScreens.kt`, `TtsBenchmarkScreen.kt`, and `PudinzinhoViewModel.kt`. `:core:test`, `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`, `:app:assembleDebugAndroidTest`, `:app:assembleRelease`, `:app:connectedDebugAndroidTest` on `Galaxy_S24_Ultra_API_37`, and `scripts/verify-screenshots.py` all passed.
