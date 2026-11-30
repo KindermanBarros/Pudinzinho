@@ -77,3 +77,8 @@ Trimmed unused non-Android GGML backend directories from pp/src/main/cpp/edgett
 **Date:** 2026-11-30 · **Time:** 11:01 · America/La_Paz
 
 Refactored AudiobookSentencePlanner and TtsPlaybackController so paragraphs are the smallest reader/playback unit without comma splits, added PcmAudioEncoder.trimEdges and sample-accurate 24 kHz WAV transitions for continuous audio, and updated ReaderParagraphText in BooksScreens.kt to highlight and tap-select entire paragraphs.
+
+## Fix player stops at period splits in large paragraphs
+**Date:** 2026-11-30 · **Time:** 11:53 · America/La_Paz
+
+Raised GGML graph node capacity to 131072 in kokoro.cpp, added PcmAudioEncoder.applyMicroFade and stitchSegments in OpusAudioCache.kt, and refactored TtsPlaybackController.kt to synthesize safe <=200-char sentence units with bisect fallback, stitch each paragraph into one single WAV MediaItem, auto-resume ExoPlayer from STATE_ENDED/STATE_IDLE, and buffer 25s of audio ahead.
