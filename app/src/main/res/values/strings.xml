@@ -1,1 +1,13 @@
-<resources><string name="app_name">Pudinzinho</string></resources>
+<resources>
+    <string name="app_name">Pudinzinho</string>
+    <string name="memories_heading">Nossas Lembranças</string>
+    <string name="memories_subtitle">Um pouquinho de nós, em cada verso.</string>
+    <string name="memory_favorite">Guardar nos favoritos</string>
+    <string name="memory_unfavorite">Remover dos favoritos</string>
+    <string name="memory_another">Outra lembrança</string>
+    <string name="memory_description">Lembrança %1$d de 60</string>
+    <string name="memory_ready">Lembrança carregada</string>
+    <string name="memory_play_excerpt">Tocar deste trecho · %1$s</string>
+    <string name="memory_connect">Conecte seu Spotify para ouvir esta lembrança.</string>
+    <string name="memory_authorize">Atualize o acesso ao Spotify para ouvir esta lembrança.</string>
+</resources>
