@@ -16,6 +16,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.kinderman.pudinzinho.MainActivity
+import com.kinderman.pudinzinho.R
 
 /**
  * Manages determinate progress notifications (with ETA and Cancel actions)
@@ -25,10 +26,41 @@ object ProgressNotificationHelper {
     const val CHANNEL_ID = "pudinzinho_tasks"
     const val NOTIFICATION_ID_MODEL_DOWNLOAD = 4101
     const val NOTIFICATION_ID_BOOK_PRERENDER = 4102
+    const val NOTIFICATION_ID_NARRATION = 4103
 
     private const val MIN_UPDATE_INTERVAL_MS = 500L
     private var lastDownloadNotifyMs = 0L
     private var lastPreRenderNotifyMs = 0L
+    private var lastNarrationPercent = -1
+
+    @SuppressLint("MissingPermission")
+    fun notifyNarrationGeneration(context: Context, progress: Float) {
+        if (!canPostNotifications(context)) return
+        val percent = (progress.coerceIn(0f, 1f) * 100).toInt()
+        if (percent == lastNarrationPercent) return
+        ensureChannel(context)
+        val cancelIntent = PendingIntent.getService(
+            context,
+            3,
+            Intent(context, AudiobookMediaService::class.java).apply {
+                action = AudiobookMediaService.ACTION_CANCEL_GENERATION
+            },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle(context.getString(R.string.reader_synthesizing))
+            .setContentText(context.getString(R.string.reader_generation_percent, percent))
+            .setProgress(100, percent, false)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setContentIntent(openAppPendingIntent(context))
+            .addAction(0, context.getString(R.string.reader_cancel_generation), cancelIntent)
+            .build()
+        NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_NARRATION, notification)
+        lastNarrationPercent = percent
+    }
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= 26) {
@@ -177,6 +209,7 @@ object ProgressNotificationHelper {
     }
 
     fun cancelNotification(context: Context, notificationId: Int) {
+        if (notificationId == NOTIFICATION_ID_NARRATION) lastNarrationPercent = -1
         runCatching { NotificationManagerCompat.from(context).cancel(notificationId) }
     }
 

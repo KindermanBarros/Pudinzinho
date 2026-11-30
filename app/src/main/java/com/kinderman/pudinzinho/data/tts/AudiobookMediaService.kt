@@ -1,5 +1,6 @@
 package com.kinderman.pudinzinho.data.tts
 
+import android.content.Intent
 import androidx.annotation.OptIn
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
@@ -7,6 +8,11 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.kinderman.pudinzinho.PudinzinhoApplication
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * Background Media3 playback service for Pudinzinho audiobooks.
@@ -14,6 +20,7 @@ import com.kinderman.pudinzinho.PudinzinhoApplication
  */
 class AudiobookMediaService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -36,13 +43,44 @@ class AudiobookMediaService : MediaSessionService() {
             override fun seekToPreviousMediaItem() = controller.previousSentence()
         }
         mediaSession = MediaSession.Builder(this, forwardingPlayer).build()
+        serviceScope.launch {
+            controller.state.collect { state ->
+                if (state.activeBookId != null && state.isGenerating) {
+                    ProgressNotificationHelper.notifyNarrationGeneration(
+                        this@AudiobookMediaService,
+                        state.synthesisProgress,
+                    )
+                } else {
+                    ProgressNotificationHelper.cancelNotification(
+                        this@AudiobookMediaService,
+                        ProgressNotificationHelper.NOTIFICATION_ID_NARRATION,
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_CANCEL_GENERATION) {
+            (application as PudinzinhoApplication).container.ttsController.cancelGeneration()
+            return START_NOT_STICKY
+        }
+        return super.onStartCommand(intent, flags, startId)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
     override fun onDestroy() {
+        serviceScope.cancel()
+        ProgressNotificationHelper.cancelNotification(
+            this, ProgressNotificationHelper.NOTIFICATION_ID_NARRATION,
+        )
         mediaSession?.release()
         mediaSession = null
         super.onDestroy()
+    }
+
+    companion object {
+        const val ACTION_CANCEL_GENERATION = "com.kinderman.pudinzinho.tts.CANCEL_GENERATION"
     }
 }
