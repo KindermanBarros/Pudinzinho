@@ -5,8 +5,8 @@ import com.kinderman.pudinzinho.BuildConfig
 
 fun isSpotifyCallback(uri: Uri): Boolean {
     val expected = Uri.parse(BuildConfig.SPOTIFY_REDIRECT_URI)
-    return uri.scheme == expected.scheme &&
+    return uri.scheme?.lowercase() == expected.scheme?.lowercase() &&
         uri.encodedAuthority == expected.encodedAuthority &&
-        uri.encodedPath.orEmpty() == expected.encodedPath.orEmpty() &&
-        uri.fragment == null
+        uri.encodedPath.orEmpty().trimEnd('/') == expected.encodedPath.orEmpty().trimEnd('/') &&
+        uri.fragment.isNullOrEmpty()
 }
