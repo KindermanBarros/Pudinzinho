@@ -1,8 +1,8 @@
+import com.android.build.api.dsl.ApplicationExtension
 import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
 }
@@ -15,13 +15,13 @@ val spotifyClientId = providers.gradleProperty("SPOTIFY_CLIENT_ID")
 require(spotifyClientId.isEmpty() || spotifyClientId.matches(Regex("[a-fA-F0-9]{32}"))) {
     "SPOTIFY_CLIENT_ID deve ser um Client ID Spotify de 32 caracteres hexadecimais."
 }
-android {
+configure<ApplicationExtension> {
     namespace = "com.kinderman.pudinzinho"
-    compileSdk = 36
+    compileSdk = 37
     defaultConfig {
         applicationId = "com.kinderman.pudinzinho"
         minSdk = 26
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 6
         versionName = "0.1.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -32,25 +32,32 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
     signingConfigs.getByName("debug") {
-        val configuredKeystore = providers.environmentVariable("PUDINZINHO_DEBUG_KEYSTORE").orNull
+        val configuredKeystore = providers.environmentVariable("PUDINZINHO_DEBUG_KEYSTORE")
+            .orElse(providers.gradleProperty("PUDINZINHO_DEBUG_KEYSTORE"))
+            .orNull ?: local.getProperty("PUDINZINHO_DEBUG_KEYSTORE")?.takeIf { it.isNotBlank() }
         val fixedSigningRequired = providers.gradleProperty("PUDINZINHO_REQUIRE_FIXED_SIGNING")
             .map { it.toBoolean() }.getOrElse(false)
-        check(!fixedSigningRequired || configuredKeystore?.let { file(it).isFile } == true) {
+        check(!fixedSigningRequired || configuredKeystore?.let { rootProject.file(it).isFile } == true) {
             "A chave permanente do Pudinzinho é obrigatória para gerar APKs distribuíveis."
         }
-        configuredKeystore?.let { storeFile = file(it) }
+        configuredKeystore?.let { rootProject.file(it) }?.takeIf { it.isFile }?.let { storeFile = it }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+}
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
 }
 dependencies {
     implementation(project(":core"))
@@ -75,8 +82,8 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.mockwebserver)
     androidTestUtil(libs.androidx.test.services)
-    androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.test)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.runner)
+    androidTestImplementation(libs.androidx.espresso)
 }
