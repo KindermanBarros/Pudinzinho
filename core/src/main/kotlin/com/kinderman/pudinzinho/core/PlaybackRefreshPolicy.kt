@@ -2,6 +2,7 @@ package com.kinderman.pudinzinho.core
 
 /** Serializes snapshots and prevents delayed responses from replacing newer SDK events. */
 class PlaybackRefreshPolicy {
+    @ConsistentCopyVisibility
     data class Ticket internal constructor(val id: Long, internal val revision: Long)
 
     private var sequence = 0L
