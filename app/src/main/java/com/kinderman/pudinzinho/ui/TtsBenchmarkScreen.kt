@@ -45,6 +45,7 @@ fun TtsBenchmarkScreen(
     downloadProgress: Float,
     downloadedBytes: Long = 0L,
     totalBytes: Long = 0L,
+    downloadEta: String? = null,
     r2BaseUrl: String,
     useGpu: Boolean,
     benchmarking: Boolean,
@@ -117,8 +118,13 @@ fun TtsBenchmarkScreen(
                         val totMb = ((if (totalBytes > 0L) totalBytes else pkg.totalSizeBytes) / (1024L * 1024L)).toInt().coerceAtLeast(1)
                         val pct = (downloadProgress.coerceIn(0f, 1f) * 100f).toInt()
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            val progressText = if (!downloadEta.isNullOrBlank()) {
+                                stringResource(R.string.tts_download_progress_eta, dlMb, totMb, pct, downloadEta)
+                            } else {
+                                stringResource(R.string.tts_download_progress_mb, dlMb, totMb, pct)
+                            }
                             Text(
-                                stringResource(R.string.tts_download_progress_mb, dlMb, totMb, pct),
+                                progressText,
                                 style = MaterialTheme.typography.labelSmall,
                                 modifier = Modifier.weight(1f),
                             )

@@ -56,6 +56,7 @@ data class AppUiState(
     val ttsDownloadProgress: Float = 0f,
     val ttsDownloadedBytes: Long = 0L,
     val ttsTotalBytes: Long = 0L,
+    val ttsDownloadEta: String? = null,
     val ttsR2BaseUrl: String = "",
     val ttsUseGpu: Boolean = false,
     val ttsBenchmarking: Boolean = false,
@@ -63,6 +64,7 @@ data class AppUiState(
     val ttsError: String? = null,
     val books: List<com.kinderman.pudinzinho.data.BookSummary> = emptyList(),
     val bookBookmarks: Map<String, com.kinderman.pudinzinho.data.BookBookmark> = emptyMap(),
+    val bookPreRenderSummaries: Map<String, com.kinderman.pudinzinho.data.tts.BookPreRenderSummary> = emptyMap(),
     val booksLoading: Boolean = false,
     val booksError: String? = null,
     val activeBook: com.kinderman.pudinzinho.data.StoredBook? = null,
@@ -471,14 +473,61 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
 
     val ttsPackages get() = container.ttsModels.listPackages()
     val ttsPlayback = container.ttsController.state
+    val ttsPreRender = container.ttsController.preRenderState
 
     fun loadBooks() {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             mutableState.update { it.copy(booksLoading = true, booksError = null) }
             val list = container.books.listBooks()
             val marks = list.mapNotNull { b -> container.books.getBookmark(b.id)?.let { b.id to it } }.toMap()
-            mutableState.update { it.copy(books = list, bookBookmarks = marks, booksLoading = false) }
+            val st = state.value
+            val pkgId = if (st.readerPackageId in st.ttsInstalledIds) st.readerPackageId
+            else st.ttsInstalledIds.firstOrNull()
+            val summaries = if (pkgId != null) {
+                list.mapNotNull { b ->
+                    container.books.loadBook(b.id)?.let { loaded ->
+                        b.id to container.ttsController.inspectBookPreRender(loaded, pkgId, st.readerVoiceId, st.readerSpeed)
+                    }
+                }.toMap()
+            } else emptyMap()
+            mutableState.update {
+                it.copy(
+                    books = list,
+                    bookBookmarks = marks,
+                    bookPreRenderSummaries = summaries,
+                    booksLoading = false,
+                )
+            }
         }
+    }
+
+    fun startBookPreRender(bookId: String? = null) {
+        val st = state.value
+        val pkgId = if (st.readerPackageId in st.ttsInstalledIds) st.readerPackageId
+        else st.ttsInstalledIds.firstOrNull() ?: return
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val targetBook = when {
+                bookId != null && st.activeBook?.summary?.id == bookId -> st.activeBook
+                bookId != null -> container.books.loadBook(bookId)
+                else -> st.activeBook
+            } ?: return@launch
+            container.ttsController.preRenderBook(
+                scope = viewModelScope,
+                book = targetBook,
+                packageId = pkgId,
+                voiceId = st.readerVoiceId,
+                speed = st.readerSpeed,
+                useGpu = st.ttsUseGpu,
+            ) { summary ->
+                mutableState.update {
+                    it.copy(bookPreRenderSummaries = it.bookPreRenderSummaries + (summary.bookId to summary))
+                }
+            }
+        }
+    }
+
+    fun cancelBookPreRender() {
+        container.ttsController.cancelPreRender()
     }
 
     fun importBookUri(uri: Uri, onImported: () -> Unit = {}) {
@@ -668,14 +717,20 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
 
     fun downloadTtsPackage(packageId: String) {
         if (state.value.ttsDownloadingId != null) return
-        val pkgTotal = ttsPackages.firstOrNull { it.id == packageId }?.totalSizeBytes ?: 0L
+        val pkg = ttsPackages.firstOrNull { it.id == packageId }
+        val pkgTotal = pkg?.totalSizeBytes ?: 0L
+        val pkgTitle = pkg?.title ?: packageId
+        val appCtx = container.applicationContext
         ttsDownloadJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            com.kinderman.pudinzinho.data.tts.TtsBackgroundTaskService.startDownload(appCtx, pkgTitle)
+            val etaTracker = com.kinderman.pudinzinho.core.EtaTracker()
             mutableState.update {
                 it.copy(
                     ttsDownloadingId = packageId,
                     ttsDownloadProgress = 0f,
                     ttsDownloadedBytes = 0L,
                     ttsTotalBytes = pkgTotal,
+                    ttsDownloadEta = null,
                     ttsError = null,
                 )
             }
@@ -688,25 +743,42 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
                     val now = SystemClock.elapsedRealtime()
                     if (now - lastEmitMs >= 120L || done >= total) {
                         lastEmitMs = now
-                        val progress = if (total > 0L) done.toFloat() / total.toFloat() else 0f
+                        val eta = etaTracker.update(done, total, now)
                         mutableState.update {
                             it.copy(
-                                ttsDownloadProgress = progress,
+                                ttsDownloadProgress = eta.fraction,
                                 ttsDownloadedBytes = done,
                                 ttsTotalBytes = total,
+                                ttsDownloadEta = eta.formattedEta,
                             )
                         }
+                        com.kinderman.pudinzinho.data.tts.ProgressNotificationHelper.notifyModelDownload(
+                            context = appCtx,
+                            title = pkgTitle,
+                            downloadedBytes = done,
+                            totalBytes = total,
+                            etaText = eta.formattedEta,
+                        )
                     }
                 }
+                val err = result.exceptionOrNull()?.message
                 mutableState.update {
                     it.copy(
                         ttsDownloadingId = null,
                         ttsDownloadProgress = 0f,
                         ttsDownloadedBytes = 0L,
                         ttsTotalBytes = 0L,
-                        ttsError = result.exceptionOrNull()?.message,
+                        ttsDownloadEta = null,
+                        ttsError = err,
                     )
                 }
+                com.kinderman.pudinzinho.data.tts.ProgressNotificationHelper.notifyModelDownloadFinished(
+                    context = appCtx,
+                    title = pkgTitle,
+                    success = result.isSuccess,
+                    error = err,
+                )
+                com.kinderman.pudinzinho.data.tts.TtsBackgroundTaskService.stop(appCtx)
                 refreshTtsPackages()
             } catch (c: CancellationException) {
                 mutableState.update {
@@ -715,14 +787,21 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
                         ttsDownloadProgress = 0f,
                         ttsDownloadedBytes = 0L,
                         ttsTotalBytes = 0L,
+                        ttsDownloadEta = null,
                     )
                 }
+                com.kinderman.pudinzinho.data.tts.ProgressNotificationHelper.cancelNotification(
+                    appCtx,
+                    com.kinderman.pudinzinho.data.tts.ProgressNotificationHelper.NOTIFICATION_ID_MODEL_DOWNLOAD,
+                )
+                com.kinderman.pudinzinho.data.tts.TtsBackgroundTaskService.stop(appCtx)
                 throw c
             }
         }
     }
 
     fun cancelTtsDownload() {
+        container.ttsModels.requestCancelActiveDownload()
         ttsDownloadJob?.cancel()
         ttsDownloadJob = null
         mutableState.update {
@@ -731,8 +810,14 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
                 ttsDownloadProgress = 0f,
                 ttsDownloadedBytes = 0L,
                 ttsTotalBytes = 0L,
+                ttsDownloadEta = null,
             )
         }
+        com.kinderman.pudinzinho.data.tts.ProgressNotificationHelper.cancelNotification(
+            container.applicationContext,
+            com.kinderman.pudinzinho.data.tts.ProgressNotificationHelper.NOTIFICATION_ID_MODEL_DOWNLOAD,
+        )
+        com.kinderman.pudinzinho.data.tts.TtsBackgroundTaskService.stop(container.applicationContext)
     }
 
     fun deleteTtsPackage(packageId: String) {
