@@ -115,7 +115,11 @@ fun TtsBenchmarkScreen(
             OutlinedCard(shape = RoundedCornerShape(20.dp)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(pkg.title, style = MaterialTheme.typography.titleMedium)
-                    Text(pkg.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        pkg.subtitleRes?.let { androidx.compose.ui.res.stringResource(it) } ?: pkg.subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     if (isDownloading) {
                         LinearProgressIndicator(progress = { downloadProgress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                         val dlMb = (downloadedBytes / (1024L * 1024L)).toInt()
