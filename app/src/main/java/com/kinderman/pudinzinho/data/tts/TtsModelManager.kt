@@ -179,6 +179,13 @@ class TtsModelManager(
         }
     }
 
+    @Volatile
+    private var activeDownloadCancelRequested = false
+
+    fun requestCancelActiveDownload() {
+        activeDownloadCancelRequested = true
+    }
+
     fun packageDir(packageId: String): File = File(modelsDir, packageId)
 
     fun installBlocking(
@@ -186,6 +193,8 @@ class TtsModelManager(
         isCancelled: () -> Boolean = { Thread.currentThread().isInterrupted },
         onProgress: (bytesDownloaded: Long, totalBytes: Long) -> Unit,
     ): Result<File> = try {
+        activeDownloadCancelRequested = false
+        val combinedCancelled = { activeDownloadCancelRequested || isCancelled() }
         val pkg = requireNotNull(catalog.firstOrNull { it.id == packageId }) {
             "Pacote desconhecido: $packageId"
         }
@@ -209,7 +218,7 @@ class TtsModelManager(
 
         var accumulated = 0L
         for (modelFile in pkg.files) {
-            if (isCancelled()) throw CancellationException("Download cancelado.")
+            if (combinedCancelled()) throw CancellationException("Download cancelado.")
             val stagedComplete = File(stageDir, modelFile.relativePath)
             stagedComplete.parentFile?.mkdirs()
             if (stagedComplete.isFile && verifySha256(stagedComplete, modelFile.sha256)) {
@@ -225,7 +234,7 @@ class TtsModelManager(
             downloadAndVerify(
                 modelFile = modelFile,
                 partFile = partFile,
-                isCancelled = isCancelled,
+                isCancelled = combinedCancelled,
                 onTotalForFile = { fileBytes ->
                     accumulated = baseBeforeFile + fileBytes
                     onProgress(accumulated, pkg.totalSizeBytes)
