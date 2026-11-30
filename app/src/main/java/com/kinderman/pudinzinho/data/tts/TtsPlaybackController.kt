@@ -43,39 +43,62 @@ data class NarratableSentence(
 )
 
 object AudiobookSentencePlanner {
-    private const val MAX_CHUNK_CHARS = 160
-    private const val FIRST_CLAUSE_MAX_CHARS = 80
-    private const val INTRA_PARAGRAPH_PAUSE_MS = 180
-    private const val PARAGRAPH_END_PAUSE_MS = 450
-    private val conjunctions = listOf(" and ", " but ", " or ", " nor ", " e ", " mas ", " ou ", " que ")
+    private const val KOKORO_SEGMENT_MAX_CHARS = 360
+    private const val ORPHEUS_SEGMENT_MAX_CHARS = 240
+    private const val INTRA_PARAGRAPH_PAUSE_MS = 90
+    private const val PARAGRAPH_END_PAUSE_MS = 340
 
-    fun flattenChapter(chapter: BookChapter, startGlobalSentenceIndex: Int? = null): List<NarratableSentence> {
+    fun flattenChapter(
+        chapter: BookChapter,
+        startGlobalSentenceIndex: Int? = null,
+        engine: TtsEngineType = TtsEngineType.KOKORO,
+    ): List<NarratableSentence> {
+        val maxSegmentChars = if (engine == TtsEngineType.ORPHEUS) ORPHEUS_SEGMENT_MAX_CHARS else KOKORO_SEGMENT_MAX_CHARS
         val out = ArrayList<NarratableSentence>()
-        var markedFirst = false
         for (paragraph in chapter.paragraphs) {
             val nonBlank = paragraph.sentences.filter { s -> s.text.any { it.isLetterOrDigit() } }
-            nonBlank.forEachIndexed { idx, sentence ->
-                val finalPauseMs = if (idx == nonBlank.lastIndex) PARAGRAPH_END_PAUSE_MS else INTRA_PARAGRAPH_PAUSE_MS
-                val isFirstSpoken = !markedFirst &&
-                    (startGlobalSentenceIndex == null || sentence.globalIndex >= startGlobalSentenceIndex)
-                if (isFirstSpoken) markedFirst = true
-                val clauses = if (isFirstSpoken && sentence.text.trim().length > FIRST_CLAUSE_MAX_CHARS) {
-                    val firstOnly = splitSentenceIntoClauses(sentence.text, FIRST_CLAUSE_MAX_CHARS, finalPauseMs)
-                    if (firstOnly.size > 1) {
-                        val rest = sentence.text.trim().substring(firstOnly.first().first.length).trimStart()
-                        listOf(firstOnly.first()) + splitSentenceIntoClauses(rest, MAX_CHUNK_CHARS, finalPauseMs)
-                    } else firstOnly
-                } else {
-                    splitSentenceIntoClauses(sentence.text, MAX_CHUNK_CHARS, finalPauseMs)
+            if (nonBlank.isEmpty()) continue
+            if (startGlobalSentenceIndex != null && nonBlank.last().globalIndex < startGlobalSentenceIndex) {
+                continue
+            }
+            val paragraphGlobalIndex = nonBlank.first().globalIndex
+            val segments = ArrayList<Pair<String, Int>>()
+            val buffer = StringBuilder()
+
+            fun flushBuffer(pauseMs: Int) {
+                if (buffer.isNotEmpty()) {
+                    segments.add(buffer.toString() to pauseMs)
+                    buffer.clear()
                 }
-                clauses.forEachIndexed { chunkIdx, (clauseText, pauseMs) ->
+            }
+
+            for (sentence in nonBlank) {
+                val clean = sentence.text.trim()
+                if (clean.length > maxSegmentChars) {
+                    flushBuffer(INTRA_PARAGRAPH_PAUSE_MS)
+                    segments.addAll(splitOversizeSentence(clean, maxSegmentChars))
+                } else if (buffer.isEmpty()) {
+                    buffer.append(clean)
+                } else if (buffer.length + 1 + clean.length <= maxSegmentChars) {
+                    buffer.append(' ').append(clean)
+                } else {
+                    flushBuffer(INTRA_PARAGRAPH_PAUSE_MS)
+                    buffer.append(clean)
+                }
+            }
+            flushBuffer(PARAGRAPH_END_PAUSE_MS)
+
+            if (segments.isNotEmpty()) {
+                val lastIdx = segments.lastIndex
+                segments[lastIdx] = segments[lastIdx].first to PARAGRAPH_END_PAUSE_MS
+                segments.forEachIndexed { chunkIdx, (segText, pauseMs) ->
                     out.add(
                         NarratableSentence(
                             chapterIndex = chapter.index,
                             paragraphIndex = paragraph.index,
-                            globalIndex = sentence.globalIndex,
+                            globalIndex = paragraphGlobalIndex,
                             chunkIndex = chunkIdx,
-                            text = clauseText,
+                            text = segText,
                             pauseMs = pauseMs,
                         )
                     )
@@ -85,9 +108,9 @@ object AudiobookSentencePlanner {
         return out
     }
 
-    fun splitSentenceIntoClauses(
+    fun splitOversizeSentence(
         text: String,
-        maxChars: Int = MAX_CHUNK_CHARS,
+        maxChars: Int = KOKORO_SEGMENT_MAX_CHARS,
         finalPauseMs: Int = INTRA_PARAGRAPH_PAUSE_MS,
     ): List<Pair<String, Int>> {
         val clean = text.trim()
@@ -96,42 +119,19 @@ object AudiobookSentencePlanner {
 
         val result = ArrayList<Pair<String, Int>>()
         var remaining = clean
-        val minCut = (maxChars / 3).coerceAtLeast(16)
+        val minCut = (maxChars / 2).coerceAtLeast(32)
         while (remaining.length > maxChars) {
             val window = remaining.substring(0, maxChars)
-            var cutIdx = -1
-            var pause = 40
-
             val primaryIdx = window.lastIndexOfAny(charArrayOf(';', ':', '—', '–'))
-            if (primaryIdx >= minCut) {
-                cutIdx = primaryIdx + 1
-                pause = 120
-            } else {
-                val commaIdx = window.lastIndexOf(',')
-                if (commaIdx >= minCut) {
-                    cutIdx = commaIdx + 1
-                    pause = 90
-                } else {
-                    val lowerWin = window.lowercase()
-                    var bestConj = -1
-                    for (conj in conjunctions) {
-                        val pos = lowerWin.lastIndexOf(conj)
-                        if (pos >= minCut && pos > bestConj) bestConj = pos
-                    }
-                    if (bestConj >= minCut) {
-                        cutIdx = bestConj
-                        pause = 60
-                    } else {
-                        val spaceIdx = window.lastIndexOf(' ')
-                        cutIdx = if (spaceIdx >= minCut) spaceIdx else maxChars
-                        pause = 40
-                    }
-                }
+            val cutIdx = when {
+                primaryIdx >= minCut -> primaryIdx + 1
+                window.lastIndexOf(',') >= minCut -> window.lastIndexOf(',') + 1
+                window.lastIndexOf(' ') >= minCut -> window.lastIndexOf(' ')
+                else -> maxChars
             }
-
             val piece = remaining.substring(0, cutIdx).trim()
             if (piece.any { it.isLetterOrDigit() }) {
-                result.add(piece to pause)
+                result.add(piece to 40)
             }
             remaining = remaining.substring(cutIdx).trimStart()
         }
@@ -153,6 +153,7 @@ data class TtsPlaybackUiState(
     val isPlaying: Boolean = false,
     val activeBookId: String? = null,
     val activeChapterIndex: Int = 0,
+    val activeParagraphIndex: Int = -1,
     val activeSentenceGlobalIndex: Int = -1,
     val lastMetrics: SynthesisMetrics? = null,
     val error: String? = null,
@@ -210,14 +211,22 @@ class TtsPlaybackController(
                             val bookId = parts[1]
                             val chIdx = parts[2].toIntOrNull() ?: return
                             val sentIdx = parts[3].toIntOrNull() ?: return
+                            val paraIdx = parts.getOrNull(4)?.toIntOrNull() ?: -1
+                            val prev = state.value
+                            val changed = prev.activeBookId != bookId ||
+                                prev.activeChapterIndex != chIdx ||
+                                prev.activeSentenceGlobalIndex != sentIdx
                             mutableState.update {
                                 it.copy(
                                     activeBookId = bookId,
                                     activeChapterIndex = chIdx,
+                                    activeParagraphIndex = paraIdx,
                                     activeSentenceGlobalIndex = sentIdx,
                                 )
                             }
-                            bookmarkListener?.invoke(bookId, chIdx, sentIdx)
+                            if (changed) {
+                                bookmarkListener?.invoke(bookId, chIdx, sentIdx)
+                            }
                         }
                     }
 
@@ -329,11 +338,10 @@ class TtsPlaybackController(
         onBookmark: (bookId: String, chapterIndex: Int, sentenceGlobalIndex: Int) -> Unit = { _, _, _ -> },
     ) {
         val chapter = book.chapters.getOrNull(chapterIndex) ?: return
-        val sentences = AudiobookSentencePlanner.flattenChapter(chapter, startGlobalSentenceIndex)
+        val pkgEngine = modelManager.listPackages().firstOrNull { it.id == packageId }?.engine ?: TtsEngineType.KOKORO
+        val sentences = AudiobookSentencePlanner.flattenChapter(chapter, startGlobalSentenceIndex, pkgEngine)
         if (sentences.isEmpty()) return
-        val startIdx = startGlobalSentenceIndex?.let { target ->
-            sentences.indexOfFirst { it.globalIndex >= target }.takeIf { it >= 0 }
-        } ?: 0
+        val startIdx = 0
 
         synthJob?.cancel()
         currentBook = book
@@ -342,7 +350,6 @@ class TtsPlaybackController(
         lookaheadCompletedChapter = false
 
         val language = book.summary.language.ifBlank { "pt-br" }
-        val pkgEngine = modelManager.listPackages().firstOrNull { it.id == packageId }?.engine ?: TtsEngineType.KOKORO
 
         synthJob = scope.launch {
             mutableState.update {
@@ -355,6 +362,7 @@ class TtsPlaybackController(
                     useGpu = useGpu,
                     activeBookId = book.summary.id,
                     activeChapterIndex = chapterIndex,
+                    activeParagraphIndex = sentences[startIdx].paragraphIndex,
                     activeSentenceGlobalIndex = sentences[startIdx].globalIndex,
                     isSynthesizing = true,
                     error = null,
@@ -374,7 +382,7 @@ class TtsPlaybackController(
 
                 for (i in startIdx until sentences.size) {
                     var schedule = thermalScheduler.schedule(preferGpu = useGpu)
-                    val maxAhead = if (thermalScheduler.currentThermalLevel() >= 3) 1 else 2
+                    val maxAhead = if (thermalScheduler.currentThermalLevel() >= 3) 2 else 3
                     if (i > startIdx) {
                         while (true) {
                             val (unplayedAhead, isPausedBuffered) = withContext(Dispatchers.Main) {
@@ -384,7 +392,7 @@ class TtsPlaybackController(
                                 ahead to pausedWithBuffer
                             }
                             if (unplayedAhead < maxAhead && !isPausedBuffered) break
-                            delay(if (isPausedBuffered) 250L else 120L)
+                            delay(if (isPausedBuffered) 250L else 50L)
                             schedule = thermalScheduler.schedule(preferGpu = useGpu)
                         }
                         if (schedule.cooldownMs > 0L) delay(schedule.cooldownMs)
@@ -401,7 +409,7 @@ class TtsPlaybackController(
                                 useGpu = schedule.preferGpu,
                                 text = sent.text,
                                 pauseMs = sent.pauseMs,
-                                preferFastWav = (i == startIdx),
+                                preferFastWav = true,
                             )
                         }
                     }
@@ -410,7 +418,7 @@ class TtsPlaybackController(
                         "pkg=$packageId idx=${i - startIdx} len=${sent.text.length} load=${metrics.loadMs}ms synth=${metrics.synthMs}ms audio=${metrics.audioDurationMs}ms rtf=${"%.2f".format(Locale.ROOT, metrics.rtf)}",
                     )
                     val item = MediaItem.Builder()
-                        .setMediaId("book|${book.summary.id}|$chapterIndex|${sent.globalIndex}|${sent.chunkIndex}")
+                        .setMediaId("book|${book.summary.id}|$chapterIndex|${sent.globalIndex}|${sent.paragraphIndex}|${sent.chunkIndex}")
                         .setUri(Uri.fromFile(audioFile))
                         .setMediaMetadata(
                             MediaMetadata.Builder()
@@ -467,20 +475,34 @@ class TtsPlaybackController(
         val scope = currentScope ?: return
         val st = state.value
         val chapter = book.chapters.getOrNull(st.activeChapterIndex) ?: return
-        val sentences = AudiobookSentencePlanner.flattenChapter(chapter)
-        val curIdx = sentences.indexOfFirst { it.globalIndex == st.activeSentenceGlobalIndex }
-        if (curIdx >= 0 && curIdx + 1 < sentences.size) {
-            narrateBook(
-                scope = scope,
-                book = book,
-                chapterIndex = st.activeChapterIndex,
-                startGlobalSentenceIndex = sentences[curIdx + 1].globalIndex,
-                packageId = st.activePackageId,
-                voiceId = st.voiceId,
-                speed = st.speed,
-                useGpu = st.useGpu,
-                onBookmark = bookmarkListener ?: { _, _, _ -> },
-            )
+        val segments = AudiobookSentencePlanner.flattenChapter(chapter, engine = st.activeEngine)
+        val curSegIdx = segments.indexOfFirst { it.globalIndex == st.activeSentenceGlobalIndex }
+        val curPara = if (curSegIdx >= 0) segments[curSegIdx].paragraphIndex else st.activeParagraphIndex
+        val nextSeg = segments.firstOrNull { it.paragraphIndex > curPara }
+        if (nextSeg != null) {
+            scope.launch(Dispatchers.Main) {
+                val player = getOrCreatePlayer()
+                val targetMediaIdPrefix = "book|${book.summary.id}|${st.activeChapterIndex}|${nextSeg.globalIndex}|"
+                val bufferedIdx = (0 until player.mediaItemCount).firstOrNull { idx ->
+                    player.getMediaItemAt(idx).mediaId.startsWith(targetMediaIdPrefix)
+                }
+                if (bufferedIdx != null) {
+                    player.seekTo(bufferedIdx, 0L)
+                    player.play()
+                } else {
+                    narrateBook(
+                        scope = scope,
+                        book = book,
+                        chapterIndex = st.activeChapterIndex,
+                        startGlobalSentenceIndex = nextSeg.globalIndex,
+                        packageId = st.activePackageId,
+                        voiceId = st.voiceId,
+                        speed = st.speed,
+                        useGpu = st.useGpu,
+                        onBookmark = bookmarkListener ?: { _, _, _ -> },
+                    )
+                }
+            }
         } else if (st.activeChapterIndex + 1 < book.chapters.size) {
             narrateBook(
                 scope = scope,
@@ -501,23 +523,38 @@ class TtsPlaybackController(
         val scope = currentScope ?: return
         val st = state.value
         val chapter = book.chapters.getOrNull(st.activeChapterIndex) ?: return
-        val sentences = AudiobookSentencePlanner.flattenChapter(chapter)
-        val curIdx = sentences.indexOfFirst { it.globalIndex == st.activeSentenceGlobalIndex }
-        if (curIdx > 0) {
-            narrateBook(
-                scope = scope,
-                book = book,
-                chapterIndex = st.activeChapterIndex,
-                startGlobalSentenceIndex = sentences[curIdx - 1].globalIndex,
-                packageId = st.activePackageId,
-                voiceId = st.voiceId,
-                speed = st.speed,
-                useGpu = st.useGpu,
-                onBookmark = bookmarkListener ?: { _, _, _ -> },
-            )
+        val segments = AudiobookSentencePlanner.flattenChapter(chapter, engine = st.activeEngine)
+        val curSegIdx = segments.indexOfFirst { it.globalIndex == st.activeSentenceGlobalIndex }
+        val curPara = if (curSegIdx >= 0) segments[curSegIdx].paragraphIndex else st.activeParagraphIndex
+        val prevParaIdx = segments.lastOrNull { it.paragraphIndex < curPara }?.paragraphIndex
+        val prevSeg = prevParaIdx?.let { p -> segments.firstOrNull { it.paragraphIndex == p } }
+        if (prevSeg != null) {
+            scope.launch(Dispatchers.Main) {
+                val player = getOrCreatePlayer()
+                val targetMediaIdPrefix = "book|${book.summary.id}|${st.activeChapterIndex}|${prevSeg.globalIndex}|"
+                val bufferedIdx = (0 until player.mediaItemCount).firstOrNull { idx ->
+                    player.getMediaItemAt(idx).mediaId.startsWith(targetMediaIdPrefix)
+                }
+                if (bufferedIdx != null) {
+                    player.seekTo(bufferedIdx, 0L)
+                    player.play()
+                } else {
+                    narrateBook(
+                        scope = scope,
+                        book = book,
+                        chapterIndex = st.activeChapterIndex,
+                        startGlobalSentenceIndex = prevSeg.globalIndex,
+                        packageId = st.activePackageId,
+                        voiceId = st.voiceId,
+                        speed = st.speed,
+                        useGpu = st.useGpu,
+                        onBookmark = bookmarkListener ?: { _, _, _ -> },
+                    )
+                }
+            }
         } else if (st.activeChapterIndex > 0) {
             val prevChapter = book.chapters[st.activeChapterIndex - 1]
-            val prevLast = AudiobookSentencePlanner.flattenChapter(prevChapter).lastOrNull()?.globalIndex
+            val prevLast = AudiobookSentencePlanner.flattenChapter(prevChapter, engine = st.activeEngine).lastOrNull()?.globalIndex
             narrateBook(
                 scope = scope,
                 book = book,
@@ -653,7 +690,8 @@ class TtsPlaybackController(
         val audioDurationMs = (rawPcm.size * 1000L) / 24_000L
         val rtf = if (audioDurationMs > 0L) synthMs.toFloat() / audioDurationMs.toFloat() else 0f
 
-        val paddedPcm = PcmAudioEncoder.appendSilence(rawPcm, pauseMs, 24_000)
+        val trimmedPcm = PcmAudioEncoder.trimEdges(rawPcm, 24_000)
+        val paddedPcm = PcmAudioEncoder.appendSilence(trimmedPcm, pauseMs, 24_000)
         val key = opusCache.cacheKey(pkg.engine.name, packageId, voiceId, speed, text, pauseMs)
         val outFile = opusCache.getOrEncode(key, paddedPcm, 24_000, preferFastWav = preferFastWav)
         return outFile to SynthesisMetrics(loadMs, synthMs, audioDurationMs, rtf, rawPcm.size)

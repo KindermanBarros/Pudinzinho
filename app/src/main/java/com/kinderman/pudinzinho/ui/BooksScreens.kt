@@ -8,6 +8,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -457,16 +458,16 @@ fun ReaderScreen(
                         itemsIndexed(chapter.paragraphs, key = { _, p -> p.index }) { _, paragraph ->
                             ReaderParagraphText(
                                 paragraph = paragraph,
-                                activeSentenceGlobalIndex = activeSentenceGlobalIndex,
+                                isSelected = (paragraph.index == activeParagraphIdx),
                                 highlightBg = highlightBg,
                                 textColor = textColor,
                                 fontFamily = bodyFont,
                                 fontSizeSp = style.fontSizeSp,
                                 lineHeightMultiplier = style.lineHeightMultiplier,
                                 justified = style.justified,
-                                onTapSentence = { sentIdx ->
+                                onTapParagraph = { firstGlobalIdx ->
                                     following = true
-                                    onTapSentence(sentIdx)
+                                    onTapSentence(firstGlobalIdx)
                                 },
                             )
                         }
@@ -601,61 +602,47 @@ private fun ReaderTypographyPanel(
 @Composable
 private fun ReaderParagraphText(
     paragraph: BookParagraph,
-    activeSentenceGlobalIndex: Int,
+    isSelected: Boolean,
     highlightBg: Color,
     textColor: Color,
     fontFamily: FontFamily,
     fontSizeSp: Int,
     lineHeightMultiplier: Float,
     justified: Boolean,
-    onTapSentence: (Int) -> Unit,
+    onTapParagraph: (Int) -> Unit,
 ) {
-    val spans = remember(paragraph) {
-        val list = ArrayList<Triple<Int, Int, Int>>(paragraph.sentences.size)
-        var cursor = 0
-        paragraph.sentences.forEachIndexed { idx, s ->
-            if (idx > 0) cursor += 1
-            val start = cursor
-            val end = start + s.text.length
-            list.add(Triple(start, end, s.globalIndex))
-            cursor = end
-        }
-        list
+    val fullText = remember(paragraph) {
+        paragraph.sentences.joinToString(" ") { it.text }
     }
-    val annotated = remember(paragraph, activeSentenceGlobalIndex, highlightBg, textColor) {
-        buildAnnotatedString {
-            paragraph.sentences.forEachIndexed { idx, s ->
-                if (idx > 0) append(' ')
-                val start = length
-                append(s.text)
-                if (s.globalIndex == activeSentenceGlobalIndex) {
-                    addStyle(
-                        SpanStyle(background = highlightBg, color = textColor, fontWeight = FontWeight.SemiBold),
-                        start,
-                        length,
-                    )
-                }
-            }
-        }
-    }
-    var layoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val firstGlobalIndex = paragraph.sentences.firstOrNull()?.globalIndex ?: -1
     Text(
-        text = annotated,
+        text = fullText,
         style = MaterialTheme.typography.bodyLarge.copy(
             fontFamily = fontFamily,
             fontSize = fontSizeSp.sp,
             lineHeight = (fontSizeSp * lineHeightMultiplier).sp,
             textAlign = if (justified) TextAlign.Justify else TextAlign.Start,
             color = textColor,
+            fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
         ),
-        onTextLayout = { layoutResult = it },
         modifier = Modifier
             .fillMaxWidth()
+            .drawBehind {
+                if (isSelected) {
+                    val padX = 8.dp.toPx()
+                    val padY = 4.dp.toPx()
+                    val r = 10.dp.toPx()
+                    drawRoundRect(
+                        color = highlightBg,
+                        topLeft = androidx.compose.ui.geometry.Offset(-padX, -padY),
+                        size = androidx.compose.ui.geometry.Size(size.width + padX * 2f, size.height + padY * 2f),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r),
+                    )
+                }
+            }
             .pointerInput(paragraph) {
-                detectTapGestures { pos ->
-                    val offset = layoutResult?.getOffsetForPosition(pos) ?: return@detectTapGestures
-                    val hit = spans.firstOrNull { (start, end, _) -> offset in start..end } ?: spans.firstOrNull()
-                    if (hit != null) onTapSentence(hit.third)
+                detectTapGestures {
+                    if (firstGlobalIndex >= 0) onTapParagraph(firstGlobalIndex)
                 }
             },
     )
