@@ -12,6 +12,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TtsModelCatalogTest {
+    @Test fun smallerOrpheusPackageUsesVerifiedFineTunedGgufAndSnac() {
+        val compact = TtsModelCatalog.packages.single { it.id == "orpheus-q2_k" }
+        val existing = TtsModelCatalog.packages.single { it.id == "orpheus-q3_k_m" }
+        assertEquals(TtsEngineType.ORPHEUS, compact.engine)
+        assertEquals(1_463_450_656L, compact.totalSizeBytes)
+        assertEquals(compact.files.sumOf { it.sizeBytes }, compact.totalSizeBytes)
+        assertTrue(compact.totalSizeBytes < existing.totalSizeBytes)
+        assertEquals(1_437_127_200L, compact.files.first().sizeBytes)
+        assertEquals(
+            "1f11731ace630829c5918d9f18a7db0d88eb10514d5dce4d1b169c53ca091aa0",
+            compact.files.first().sha256,
+        )
+        assertTrue(compact.files.first().huggingFaceFallbackUrl.endsWith("orpheus-3b-0.1-ft-Q2_K.gguf"))
+        assertEquals(existing.files.last().sha256, compact.files.last().sha256)
+        assertTrue(compact.files.first().candidateUrls("https://example.com").first().contains("/orpheus-q2_k/"))
+    }
+
     @Test fun resolvesR2PrimaryUrlAndHuggingFaceFallbackUrl() {
         val pkg = TtsModelCatalog.packages.first { it.id == "kokoro-q8" }
         val file = pkg.files.first()

@@ -1,5 +1,7 @@
 package com.kinderman.pudinzinho.data.tts
 
+import androidx.annotation.StringRes
+import com.kinderman.pudinzinho.R
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -38,6 +40,7 @@ data class TtsModelPackage(
     val subtitle: String,
     val totalSizeBytes: Long,
     val files: List<TtsModelFile>,
+    @param:StringRes val subtitleRes: Int? = null,
 ) {
     init {
         files.forEach { it.packagePrefix = "$id/" }
@@ -85,6 +88,28 @@ object TtsModelCatalog {
                     sizeBytes = 192_332_736L,
                     sha256 = "4c91811301b555618e125801b5b44d295655258a4141bcd105cfc93712f61c8c",
                     huggingFaceFallbackUrl = "https://huggingface.co/romara-labs/Kokoro-82M-v1.0-GGUF/resolve/main/Kokoro-82M-v1.0-F16.full.gguf",
+                ),
+            ),
+        ),
+        TtsModelPackage(
+            id = "orpheus-q2_k",
+            engine = TtsEngineType.ORPHEUS,
+            title = "Orpheus-3B Q2_K + SNAC",
+            subtitle = "",
+            subtitleRes = R.string.orpheus_q2_description,
+            totalSizeBytes = 1_463_450_656L,
+            files = listOf(
+                TtsModelFile(
+                    relativePath = "orpheus-3b-q2_k.gguf",
+                    sizeBytes = 1_437_127_200L,
+                    sha256 = "1f11731ace630829c5918d9f18a7db0d88eb10514d5dce4d1b169c53ca091aa0",
+                    huggingFaceFallbackUrl = "https://huggingface.co/unsloth/orpheus-3b-0.1-ft-GGUF/resolve/e2b00302c46af8205f521f60016600aa25a068e6/orpheus-3b-0.1-ft-Q2_K.gguf",
+                ),
+                TtsModelFile(
+                    relativePath = "snac-24khz.gguf",
+                    sizeBytes = 26_323_456L,
+                    sha256 = "b4b044631df62ececa86ab080516b3e619cd8f93caabd5f6758c7eae14981bd8",
+                    huggingFaceFallbackUrl = "https://huggingface.co/cstr/snac-24khz-GGUF/resolve/main/snac-24khz.gguf",
                 ),
             ),
         ),

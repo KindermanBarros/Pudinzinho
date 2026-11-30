@@ -61,6 +61,7 @@
     <string name="reader_play_audiobook">Narrar livro</string>
     <string name="reader_pause_audiobook">Pausar narração</string>
     <string name="reader_synthesizing">Gerando voz neural…</string>
-    <string name="reader_generation_percent">Preparando ?udio ? %1$d%%</string>
-    <string name="reader_cancel_generation">Cancelar gera??o</string>
+    <string name="reader_generation_percent">Preparando áudio · %1$d%%</string>
+    <string name="reader_cancel_generation">Cancelar geração</string>
+    <string name="orpheus_q2_description">Menor download (~1,46 GB); qualidade experimental</string>
 </resources>
