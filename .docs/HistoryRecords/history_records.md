@@ -72,3 +72,8 @@ Forced `-O3 -DNDEBUG` and `armv8.2-a+dotprod+fp16` on all GGML targets in `app/s
 **Date:** 2026-11-30 · **Time:** 09:41 · America/La_Paz
 
 Trimmed unused non-Android GGML backend directories from pp/src/main/cpp/edgetts/ggml/, added ndroid-actions/setup-android@v3 (NDK 27.2.12479018 and CMake 3.22.1) to the ui job in .github/workflows/android.yml, updated docs/releases/0.1.5.md and .docs/OngoingTasks/memories_reader_task_state.md, and organized the Leituras reader, shared GGML/GGUF EdgeTTS engine, and icon-only navigation bar into atomic signed-off commits for PR #6.
+
+## Continuous paragraph-aligned audiobook narration and reader highlight
+**Date:** 2026-11-30 · **Time:** 11:01 · America/La_Paz
+
+Refactored AudiobookSentencePlanner and TtsPlaybackController so paragraphs are the smallest reader/playback unit without comma splits, added PcmAudioEncoder.trimEdges and sample-accurate 24 kHz WAV transitions for continuous audio, and updated ReaderParagraphText in BooksScreens.kt to highlight and tap-select entire paragraphs.
