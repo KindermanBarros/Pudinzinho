@@ -1401,7 +1401,7 @@ static ggml_cgraph* kokoro_build_graph_predictor(kokoro_context* c, int L, int L
     // 4 bidir LSTMs at small L (≤ ~520) + ~10 cat/AdaLN ops.
     // Per LSTM: 2 dirs × L × ~14 ops ≈ 14600 nodes at L=520. 4 LSTMs ≈ 60k.
     // 65536 buffer is generous but well within the 262144 sched ceiling.
-    ggml_cgraph* gf = ggml_new_graph_custom(ctx0, 65536, false);
+    ggml_cgraph* gf = ggml_new_graph_custom(ctx0, 131072, false);
 
     // ---- Inputs ----
     // bert_dur is the per-token output of `bert_proj` (M3 stage `bert_proj_out`),
@@ -1707,7 +1707,7 @@ static ggml_cgraph* kokoro_build_graph_f0n(kokoro_context* c, int T_frames, int 
     ggml_context* ctx0 = ggml_init(ip);
     // shared LSTM at T_frames (~60-1500) is the dominant cost: 2 dirs × T × ~14 ops.
     // 6 AdainResBlk1d (3 F0 + 3 N), each ~25 ops. 1024-node margin.
-    ggml_cgraph* gf = ggml_new_graph_custom(ctx0, 65536, false);
+    ggml_cgraph* gf = ggml_new_graph_custom(ctx0, 131072, false);
 
     // ---- Input ----
     ggml_tensor* en = ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, /*ne0=D+sty=*/640, T_frames);
@@ -2869,7 +2869,7 @@ static ggml_cgraph* kokoro_build_graph_generator(kokoro_context* c, int T_frames
     // Each AdaINResBlock1 has 3 sub-blocks × ~14 ops (adain ×2 + snake ×2 + conv ×2 + add).
     // 8 such blocks (2 noise_res + 6 resblocks). Plus 2 ups, 2 noise_convs, conv_post.
     // Roughly 8*40 + 6*30 + 60 = 600 ops, comfortably within 32k.
-    ggml_cgraph* gf = ggml_new_graph_custom(ctx0, 65536, false);
+    ggml_cgraph* gf = ggml_new_graph_custom(ctx0, 131072, false);
 
     ggml_tensor* x = ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, 512, 2 * T_frames);
     ggml_set_name(x, "x_in");

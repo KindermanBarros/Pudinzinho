@@ -33,6 +33,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+data class SynthesisSubUnit(
+    val text: String,
+    val pauseMs: Int,
+)
+
 data class NarratableSentence(
     val chapterIndex: Int,
     val paragraphIndex: Int,
@@ -40,12 +45,18 @@ data class NarratableSentence(
     val chunkIndex: Int,
     val text: String,
     val pauseMs: Int,
+    val units: List<SynthesisSubUnit> = listOf(SynthesisSubUnit(text, pauseMs)),
 )
 
 object AudiobookSentencePlanner {
-    private const val KOKORO_SEGMENT_MAX_CHARS = 360
-    private const val ORPHEUS_SEGMENT_MAX_CHARS = 240
-    private const val INTRA_PARAGRAPH_PAUSE_MS = 90
+    private const val KOKORO_MAX_UNIT_CHARS = 200
+    private const val KOKORO_MIN_MERGE_CHARS = 65
+    private const val ORPHEUS_MAX_UNIT_CHARS = 170
+    private const val ORPHEUS_MIN_MERGE_CHARS = 55
+    private const val SENTENCE_PAUSE_MS = 140
+    private const val CLAUSE_PAUSE_MS = 80
+    private const val COMMA_FALLBACK_PAUSE_MS = 45
+    private const val SPACE_FALLBACK_PAUSE_MS = 25
     private const val PARAGRAPH_END_PAUSE_MS = 340
 
     fun flattenChapter(
@@ -53,7 +64,8 @@ object AudiobookSentencePlanner {
         startGlobalSentenceIndex: Int? = null,
         engine: TtsEngineType = TtsEngineType.KOKORO,
     ): List<NarratableSentence> {
-        val maxSegmentChars = if (engine == TtsEngineType.ORPHEUS) ORPHEUS_SEGMENT_MAX_CHARS else KOKORO_SEGMENT_MAX_CHARS
+        val maxUnitChars = if (engine == TtsEngineType.ORPHEUS) ORPHEUS_MAX_UNIT_CHARS else KOKORO_MAX_UNIT_CHARS
+        val minMergeChars = if (engine == TtsEngineType.ORPHEUS) ORPHEUS_MIN_MERGE_CHARS else KOKORO_MIN_MERGE_CHARS
         val out = ArrayList<NarratableSentence>()
         for (paragraph in chapter.paragraphs) {
             val nonBlank = paragraph.sentences.filter { s -> s.text.any { it.isLetterOrDigit() } }
@@ -62,81 +74,124 @@ object AudiobookSentencePlanner {
                 continue
             }
             val paragraphGlobalIndex = nonBlank.first().globalIndex
-            val segments = ArrayList<Pair<String, Int>>()
-            val buffer = StringBuilder()
-
-            fun flushBuffer(pauseMs: Int) {
-                if (buffer.isNotEmpty()) {
-                    segments.add(buffer.toString() to pauseMs)
-                    buffer.clear()
-                }
-            }
-
-            for (sentence in nonBlank) {
-                val clean = sentence.text.trim()
-                if (clean.length > maxSegmentChars) {
-                    flushBuffer(INTRA_PARAGRAPH_PAUSE_MS)
-                    segments.addAll(splitOversizeSentence(clean, maxSegmentChars))
-                } else if (buffer.isEmpty()) {
-                    buffer.append(clean)
-                } else if (buffer.length + 1 + clean.length <= maxSegmentChars) {
-                    buffer.append(' ').append(clean)
-                } else {
-                    flushBuffer(INTRA_PARAGRAPH_PAUSE_MS)
-                    buffer.append(clean)
-                }
-            }
-            flushBuffer(PARAGRAPH_END_PAUSE_MS)
-
-            if (segments.isNotEmpty()) {
-                val lastIdx = segments.lastIndex
-                segments[lastIdx] = segments[lastIdx].first to PARAGRAPH_END_PAUSE_MS
-                segments.forEachIndexed { chunkIdx, (segText, pauseMs) ->
-                    out.add(
-                        NarratableSentence(
-                            chapterIndex = chapter.index,
-                            paragraphIndex = paragraph.index,
-                            globalIndex = paragraphGlobalIndex,
-                            chunkIndex = chunkIdx,
-                            text = segText,
-                            pauseMs = pauseMs,
-                        )
-                    )
-                }
-            }
+            val units = buildParagraphUnits(nonBlank.map { it.text }, maxUnitChars, minMergeChars)
+            if (units.isEmpty()) continue
+            val fullText = nonBlank.joinToString(" ") { it.text.trim() }
+            out.add(
+                NarratableSentence(
+                    chapterIndex = chapter.index,
+                    paragraphIndex = paragraph.index,
+                    globalIndex = paragraphGlobalIndex,
+                    chunkIndex = 0,
+                    text = fullText,
+                    pauseMs = PARAGRAPH_END_PAUSE_MS,
+                    units = units,
+                )
+            )
         }
         return out
     }
 
-    fun splitOversizeSentence(
+    fun buildParagraphUnits(
+        rawSentences: List<String>,
+        maxUnitChars: Int = KOKORO_MAX_UNIT_CHARS,
+        minMergeChars: Int = KOKORO_MIN_MERGE_CHARS,
+    ): List<SynthesisSubUnit> {
+        val fine = rawSentences.flatMap { splitFineSentences(it) }.filter { s -> s.any { it.isLetterOrDigit() } }
+        if (fine.isEmpty()) return emptyList()
+
+        val units = ArrayList<SynthesisSubUnit>()
+        val buffer = StringBuilder()
+
+        fun flushBuffer(pauseMs: Int) {
+            if (buffer.isNotEmpty()) {
+                units.add(SynthesisSubUnit(buffer.toString(), pauseMs))
+                buffer.clear()
+            }
+        }
+
+        for (sentence in fine) {
+            val clean = sentence.trim()
+            if (clean.length > maxUnitChars) {
+                flushBuffer(SENTENCE_PAUSE_MS)
+                units.addAll(splitOversizeSentenceBalanced(clean, maxUnitChars))
+            } else if (buffer.isEmpty()) {
+                buffer.append(clean)
+            } else if (buffer.length < minMergeChars && buffer.length + 1 + clean.length <= maxUnitChars) {
+                buffer.append(' ').append(clean)
+            } else {
+                flushBuffer(SENTENCE_PAUSE_MS)
+                buffer.append(clean)
+            }
+        }
+        flushBuffer(PARAGRAPH_END_PAUSE_MS)
+        if (units.isNotEmpty()) {
+            val last = units.last()
+            units[units.lastIndex] = last.copy(pauseMs = PARAGRAPH_END_PAUSE_MS)
+        }
+        return units
+    }
+
+    fun splitFineSentences(raw: String): List<String> {
+        val text = raw.trim()
+        if (text.isEmpty()) return emptyList()
+        val result = ArrayList<String>()
+        var start = 0
+        var i = 0
+        while (i < text.length) {
+            val ch = text[i]
+            if (ch !in ".!?…") {
+                i++
+                continue
+            }
+            var end = i + 1
+            while (end < text.length && text[end] in ".!?…\"'”’»)—–]") end++
+            if (end == text.length || text[end].isWhitespace()) {
+                val piece = text.substring(start, end).trim()
+                if (piece.any { it.isLetterOrDigit() }) result.add(piece)
+                while (end < text.length && text[end].isWhitespace()) end++
+                start = end
+            }
+            i = end
+        }
+        if (start < text.length) {
+            val tail = text.substring(start).trim()
+            if (tail.any { it.isLetterOrDigit() }) result.add(tail)
+        }
+        return result
+    }
+
+    fun splitOversizeSentenceBalanced(
         text: String,
-        maxChars: Int = KOKORO_SEGMENT_MAX_CHARS,
-        finalPauseMs: Int = INTRA_PARAGRAPH_PAUSE_MS,
-    ): List<Pair<String, Int>> {
+        maxChars: Int = KOKORO_MAX_UNIT_CHARS,
+        finalPauseMs: Int = SENTENCE_PAUSE_MS,
+    ): List<SynthesisSubUnit> {
         val clean = text.trim()
         if (clean.isEmpty() || clean.none { it.isLetterOrDigit() }) return emptyList()
-        if (clean.length <= maxChars) return listOf(clean to finalPauseMs)
+        if (clean.length <= maxChars) return listOf(SynthesisSubUnit(clean, finalPauseMs))
 
-        val result = ArrayList<Pair<String, Int>>()
+        val result = ArrayList<SynthesisSubUnit>()
         var remaining = clean
-        val minCut = (maxChars / 2).coerceAtLeast(32)
+        val minCut = (maxChars * 2 / 5).coerceAtLeast(32)
         while (remaining.length > maxChars) {
             val window = remaining.substring(0, maxChars)
             val primaryIdx = window.lastIndexOfAny(charArrayOf(';', ':', '—', '–'))
-            val cutIdx = when {
-                primaryIdx >= minCut -> primaryIdx + 1
-                window.lastIndexOf(',') >= minCut -> window.lastIndexOf(',') + 1
-                window.lastIndexOf(' ') >= minCut -> window.lastIndexOf(' ')
-                else -> maxChars
+            val commaIdx = window.lastIndexOf(',')
+            val spaceIdx = window.lastIndexOf(' ')
+            val (cutIdx, pauseMs) = when {
+                primaryIdx >= minCut -> (primaryIdx + 1) to CLAUSE_PAUSE_MS
+                commaIdx >= minCut -> (commaIdx + 1) to COMMA_FALLBACK_PAUSE_MS
+                spaceIdx >= minCut -> spaceIdx to SPACE_FALLBACK_PAUSE_MS
+                else -> maxChars to SPACE_FALLBACK_PAUSE_MS
             }
             val piece = remaining.substring(0, cutIdx).trim()
             if (piece.any { it.isLetterOrDigit() }) {
-                result.add(piece to 40)
+                result.add(SynthesisSubUnit(piece, pauseMs))
             }
             remaining = remaining.substring(cutIdx).trimStart()
         }
         if (remaining.any { it.isLetterOrDigit() }) {
-            result.add(remaining to finalPauseMs)
+            result.add(SynthesisSubUnit(remaining, finalPauseMs))
         }
         return result
     }
@@ -185,6 +240,8 @@ class TtsPlaybackController(
     private var currentBook: StoredBook? = null
     private var currentScope: CoroutineScope? = null
     private var lookaheadCompletedChapter: Boolean = false
+    @Volatile private var userWantsPlay: Boolean = false
+    private val itemDurationsMs = ArrayList<Long>()
     private var bookmarkListener: ((String, Int, Int) -> Unit)? = null
     private val synthDispatcher = Dispatchers.Default.limitedParallelism(1)
     private val engineMutex = kotlinx.coroutines.sync.Mutex()
@@ -234,26 +291,42 @@ class TtsPlaybackController(
                         mutableState.update { it.copy(isPlaying = isPlaying) }
                     }
 
+                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                        android.util.Log.w("EdgeTTS", "ExoPlayer error at item=${player.currentMediaItemIndex}: ${error.message}")
+                        if (userWantsPlay && player.currentMediaItemIndex + 1 < player.mediaItemCount) {
+                            player.seekTo(player.currentMediaItemIndex + 1, 0L)
+                            player.prepare()
+                            player.play()
+                        } else {
+                            mutableState.update { it.copy(isPlaying = false, isSynthesizing = false) }
+                        }
+                    }
+
                     override fun onPlaybackStateChanged(playbackState: Int) {
-                        if (playbackState == Player.STATE_ENDED && lookaheadCompletedChapter) {
-                            val book = currentBook ?: return
-                            val scope = currentScope ?: return
-                            val nextChapter = state.value.activeChapterIndex + 1
-                            if (nextChapter < book.chapters.size) {
-                                val st = state.value
-                                narrateBook(
-                                    scope = scope,
-                                    book = book,
-                                    chapterIndex = nextChapter,
-                                    startGlobalSentenceIndex = null,
-                                    packageId = st.activePackageId,
-                                    voiceId = st.voiceId,
-                                    speed = st.speed,
-                                    useGpu = st.useGpu,
-                                    onBookmark = bookmarkListener ?: { _, _, _ -> },
-                                )
-                            } else {
-                                mutableState.update { it.copy(isPlaying = false) }
+                        if (playbackState == Player.STATE_ENDED) {
+                            if (lookaheadCompletedChapter) {
+                                val book = currentBook ?: return
+                                val scope = currentScope ?: return
+                                val nextChapter = state.value.activeChapterIndex + 1
+                                if (nextChapter < book.chapters.size) {
+                                    val st = state.value
+                                    narrateBook(
+                                        scope = scope,
+                                        book = book,
+                                        chapterIndex = nextChapter,
+                                        startGlobalSentenceIndex = null,
+                                        packageId = st.activePackageId,
+                                        voiceId = st.voiceId,
+                                        speed = st.speed,
+                                        useGpu = st.useGpu,
+                                        onBookmark = bookmarkListener ?: { _, _, _ -> },
+                                    )
+                                } else {
+                                    userWantsPlay = false
+                                    mutableState.update { it.copy(isPlaying = false, isSynthesizing = false) }
+                                }
+                            } else if (userWantsPlay) {
+                                mutableState.update { it.copy(isSynthesizing = true) }
                             }
                         }
                     }
@@ -348,6 +421,7 @@ class TtsPlaybackController(
         currentScope = scope
         bookmarkListener = onBookmark
         lookaheadCompletedChapter = false
+        userWantsPlay = true
 
         val language = book.summary.language.ifBlank { "pt-br" }
 
@@ -378,20 +452,33 @@ class TtsPlaybackController(
                     val player = getOrCreatePlayer()
                     player.stop()
                     player.clearMediaItems()
+                    itemDurationsMs.clear()
                 }
 
                 for (i in startIdx until sentences.size) {
                     var schedule = thermalScheduler.schedule(preferGpu = useGpu)
-                    val maxAhead = if (thermalScheduler.currentThermalLevel() >= 3) 2 else 3
+                    val targetAheadMs = if (thermalScheduler.currentThermalLevel() >= 3) 12_000L else 25_000L
+                    val minAheadItems = if (thermalScheduler.currentThermalLevel() >= 3) 1 else 2
+                    val maxAheadItems = 8
                     if (i > startIdx) {
                         while (true) {
-                            val (unplayedAhead, isPausedBuffered) = withContext(Dispatchers.Main) {
+                            val (unplayedAhead, bufferedAheadMs, isPausedBuffered) = withContext(Dispatchers.Main) {
                                 val player = getOrCreatePlayer()
-                                val ahead = (player.mediaItemCount - 1 - player.currentMediaItemIndex.coerceAtLeast(0)).coerceAtLeast(0)
-                                val pausedWithBuffer = !player.playWhenReady && ahead >= maxAhead
-                                ahead to pausedWithBuffer
+                                val curIdx = player.currentMediaItemIndex.coerceAtLeast(0)
+                                val ahead = (player.mediaItemCount - 1 - curIdx).coerceAtLeast(0)
+                                var aheadMs = if (curIdx < itemDurationsMs.size) {
+                                    (itemDurationsMs[curIdx] - player.currentPosition).coerceAtLeast(0L)
+                                } else 0L
+                                for (k in (curIdx + 1) until minOf(player.mediaItemCount, itemDurationsMs.size)) {
+                                    aheadMs += itemDurationsMs[k]
+                                }
+                                val pausedWithBuffer = !player.playWhenReady && ahead >= minAheadItems
+                                Triple(ahead, aheadMs, pausedWithBuffer)
                             }
-                            if (unplayedAhead < maxAhead && !isPausedBuffered) break
+                            if ((unplayedAhead < minAheadItems || bufferedAheadMs < targetAheadMs) &&
+                                unplayedAhead < maxAheadItems &&
+                                !isPausedBuffered
+                            ) break
                             delay(if (isPausedBuffered) 250L else 50L)
                             schedule = thermalScheduler.schedule(preferGpu = useGpu)
                         }
@@ -401,21 +488,24 @@ class TtsPlaybackController(
                     val sent = sentences[i]
                     val (audioFile, metrics) = withContext(synthDispatcher) {
                         engineMutex.withLock {
-                            synthesizeOrOverride(
+                            synthesizeParagraphOrOverride(
                                 packageId = packageId,
                                 voiceId = voiceId,
                                 language = language,
                                 speed = speed,
                                 useGpu = schedule.preferGpu,
-                                text = sent.text,
-                                pauseMs = sent.pauseMs,
-                                preferFastWav = true,
+                                sent = sent,
+                                isCancelled = { coroutineContext[Job]?.isActive != true },
                             )
                         }
                     }
+                    if (!audioFile.isFile || audioFile.length() <= 44L) {
+                        android.util.Log.w("EdgeTTS", "Skipping empty audio for para=${sent.paragraphIndex}")
+                        continue
+                    }
                     android.util.Log.i(
                         "EdgeTTS",
-                        "pkg=$packageId idx=${i - startIdx} len=${sent.text.length} load=${metrics.loadMs}ms synth=${metrics.synthMs}ms audio=${metrics.audioDurationMs}ms rtf=${"%.2f".format(Locale.ROOT, metrics.rtf)}",
+                        "pkg=$packageId idx=${i - startIdx} units=${sent.units.size} len=${sent.text.length} load=${metrics.loadMs}ms synth=${metrics.synthMs}ms audio=${metrics.audioDurationMs}ms rtf=${"%.2f".format(Locale.ROOT, metrics.rtf)}",
                     )
                     val item = MediaItem.Builder()
                         .setMediaId("book|${book.summary.id}|$chapterIndex|${sent.globalIndex}|${sent.paragraphIndex}|${sent.chunkIndex}")
@@ -431,18 +521,51 @@ class TtsPlaybackController(
 
                     withContext(Dispatchers.Main) {
                         val player = getOrCreatePlayer()
+                        val newIndex = player.mediaItemCount
+                        itemDurationsMs.add(metrics.audioDurationMs.coerceAtLeast(250L))
                         player.addMediaItem(item)
                         if (i == startIdx) {
                             player.prepare()
                             player.play()
+                        } else if (userWantsPlay && (player.playbackState == Player.STATE_ENDED || player.playbackState == Player.STATE_IDLE || !player.isPlaying)) {
+                            if (player.playbackState == Player.STATE_ENDED || player.playbackState == Player.STATE_IDLE) {
+                                player.seekTo(newIndex, 0L)
+                                player.prepare()
+                            }
+                            player.play()
                         }
                     }
-                    if (i == startIdx) {
+                    if (i == startIdx || state.value.isSynthesizing) {
                         mutableState.update { it.copy(isSynthesizing = false, lastMetrics = metrics) }
+                    }
+                    if (i == startIdx) {
                         onBookmark(book.summary.id, chapterIndex, sent.globalIndex)
                     }
                 }
                 lookaheadCompletedChapter = true
+                withContext(Dispatchers.Main) {
+                    val player = getOrCreatePlayer()
+                    if (player.playbackState == Player.STATE_ENDED && userWantsPlay) {
+                        val nextChapter = state.value.activeChapterIndex + 1
+                        if (nextChapter < book.chapters.size) {
+                            val st = state.value
+                            narrateBook(
+                                scope = scope,
+                                book = book,
+                                chapterIndex = nextChapter,
+                                startGlobalSentenceIndex = null,
+                                packageId = st.activePackageId,
+                                voiceId = st.voiceId,
+                                speed = st.speed,
+                                useGpu = st.useGpu,
+                                onBookmark = bookmarkListener ?: { _, _, _ -> },
+                            )
+                        } else {
+                            userWantsPlay = false
+                            mutableState.update { it.copy(isPlaying = false, isSynthesizing = false) }
+                        }
+                    }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -462,8 +585,10 @@ class TtsPlaybackController(
         scope.launch(Dispatchers.Main) {
             val player = getOrCreatePlayer()
             if (player.isPlaying) {
+                userWantsPlay = false
                 player.pause()
             } else if (player.mediaItemCount > 0) {
+                userWantsPlay = true
                 requestFocusAndPauseSpotify()
                 player.play()
             }
@@ -579,6 +704,113 @@ class TtsPlaybackController(
             engineMutex.withLock {
                 val schedule = thermalScheduler.schedule(preferGpu = useGpu)
                 runCatching { ensureEngineLoadedLocked(pkg, voiceId, language, schedule) }
+            }
+        }
+    }
+
+    private fun synthesizeParagraphOrOverride(
+        packageId: String,
+        voiceId: String,
+        language: String,
+        speed: Float,
+        useGpu: Boolean,
+        sent: NarratableSentence,
+        isCancelled: () -> Boolean,
+    ): Pair<File, SynthesisMetrics> {
+        synthesisOverride?.let { return it(packageId, voiceId, language, speed, useGpu, sent.text, sent.pauseMs) }
+        return synthesizeParagraphToCachedFile(packageId, voiceId, language, speed, useGpu, sent.units, sent.text, isCancelled)
+    }
+
+    private fun synthesizeParagraphToCachedFile(
+        packageId: String,
+        voiceId: String,
+        language: String,
+        speed: Float,
+        useGpu: Boolean,
+        units: List<SynthesisSubUnit>,
+        fullText: String,
+        isCancelled: () -> Boolean,
+    ): Pair<File, SynthesisMetrics> {
+        val pkg = requireNotNull(modelManager.listPackages().firstOrNull { it.id == packageId }) {
+            "Pacote não encontrado: $packageId"
+        }
+        require(modelManager.isInstalled(packageId)) { "Baixe o modelo ${pkg.title} primeiro." }
+        val key = opusCache.cacheKey(pkg.engine.name, packageId, voiceId, speed, fullText, units.lastOrNull()?.pauseMs ?: 340)
+        opusCache.getCachedIfPresent(key)?.let { cached ->
+            val estMs = ((cached.length() - 44L).coerceAtLeast(0L) * 1000L) / 48_000L
+            return cached to SynthesisMetrics(0L, 0L, estMs, 0f, ((cached.length() - 44L) / 2L).toInt())
+        }
+
+        val schedule = thermalScheduler.schedule(preferGpu = useGpu)
+        val loadMs = ensureEngineLoadedLocked(pkg, voiceId, language, schedule)
+        val tSynth0 = System.nanoTime()
+        val speedFactor = speed.coerceIn(0.75f, 1.5f)
+        val stitchedParts = ArrayList<Pair<FloatArray, Int>>(units.size)
+        for (unit in units) {
+            if (isCancelled()) throw CancellationException("Paragraph synthesis cancelled")
+            val pcm = synthesizeRawWithBisectFallback(pkg, voiceId, language, speed, unit.text)
+            if (pcm.isNotEmpty()) {
+                val scaledPauseMs = (unit.pauseMs / speedFactor).toInt().coerceAtLeast(20)
+                stitchedParts.add(pcm to scaledPauseMs)
+            }
+        }
+        val stitchedPcm = PcmAudioEncoder.stitchSegments(stitchedParts, 24_000)
+        val synthNs = System.nanoTime() - tSynth0
+        thermalScheduler.reportActualWorkDuration(synthNs)
+        val synthMs = synthNs / 1_000_000L
+        val audioDurationMs = (stitchedPcm.size * 1000L) / 24_000L
+        val rtf = if (audioDurationMs > 0L) synthMs.toFloat() / audioDurationMs.toFloat() else 0f
+        val outFile = opusCache.getOrEncode(key, stitchedPcm, 24_000, preferFastWav = true)
+        return outFile to SynthesisMetrics(loadMs, synthMs, audioDurationMs, rtf, stitchedPcm.size)
+    }
+
+    private fun synthesizeRawWithBisectFallback(
+        pkg: TtsModelPackage,
+        voiceId: String,
+        language: String,
+        speed: Float,
+        text: String,
+    ): FloatArray {
+        val raw = synthesizeRawOnce(pkg, voiceId, language, speed, text)
+        if (raw.isNotEmpty() || text.length <= 48) return raw
+        val mid = text.length / 2
+        val spaceLeft = text.lastIndexOf(' ', mid)
+        val spaceRight = text.indexOf(' ', mid)
+        val splitIdx = when {
+            spaceLeft > 16 -> spaceLeft
+            spaceRight > 16 -> spaceRight
+            else -> mid
+        }
+        val first = text.substring(0, splitIdx).trim()
+        val second = text.substring(splitIdx).trim()
+        if (first.isEmpty() || second.isEmpty()) return raw
+        val a = synthesizeRawWithBisectFallback(pkg, voiceId, language, speed, first)
+        val b = synthesizeRawWithBisectFallback(pkg, voiceId, language, speed, second)
+        return a + b
+    }
+
+    private fun synthesizeRawOnce(
+        pkg: TtsModelPackage,
+        voiceId: String,
+        language: String,
+        speed: Float,
+        text: String,
+    ): FloatArray = when (pkg.engine) {
+        TtsEngineType.KOKORO -> EdgeTtsBridge.synthesizeKokoro(kokoroHandle, text, speed)
+        TtsEngineType.ORPHEUS -> {
+            val ref = if (voiceId.equals("kinderman", ignoreCase = true)) {
+                OrpheusVoiceReferenceLoader.loadFromAssets(context, language)
+            } else null
+            if (ref != null) {
+                val tokenNums = OrpheusCodec.parseCustomTokenNumbers(ref.audioTokens)
+                if (tokenNums.isNotEmpty()) {
+                    EdgeTtsBridge.synthesizeOrpheusZeroShot(orpheusHandle, ref.transcript, tokenNums, text)
+                } else {
+                    EdgeTtsBridge.synthesizeOrpheus(orpheusHandle, text, "")
+                }
+            } else {
+                val speaker = if (voiceId.equals("kinderman", ignoreCase = true)) "" else voiceId
+                EdgeTtsBridge.synthesizeOrpheus(orpheusHandle, text, speaker)
             }
         }
     }
@@ -709,6 +941,7 @@ class TtsPlaybackController(
     }
 
     fun stop() {
+        userWantsPlay = false
         synthJob?.cancel()
         exoPlayer?.pause()
         mutableState.update { it.copy(isSynthesizing = false, isPlaying = false) }
