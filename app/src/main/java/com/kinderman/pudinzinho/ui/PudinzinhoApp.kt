@@ -134,11 +134,13 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                             }
                                             Screen.Books -> {
                                                 val preRender by model.ttsPreRender.collectAsStateWithLifecycle()
+                                                val tts by model.ttsPlayback.collectAsStateWithLifecycle()
                                                 LibraryBooksScreen(
                                                     books = state.books,
                                                     bookmarks = state.bookBookmarks,
                                                     preRenderState = preRender,
                                                     preRenderSummaries = state.bookPreRenderSummaries,
+                                                    isBusyGenerating = tts.isSynthesizing || tts.isGenerating || preRender.isRunning || state.ttsBenchmarking,
                                                     loading = state.booksLoading,
                                                     error = state.booksError,
                                                     onImportUri = { uri -> model.importBookUri(uri) { navigate(Screen.Reader) } },
@@ -168,6 +170,11 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                                         speed = state.readerSpeed,
                                                         isPlaying = tts.isPlaying && tts.activeBookId == book.summary.id,
                                                         isSynthesizing = tts.isSynthesizing && tts.activeBookId == book.summary.id,
+                                                        isGenerating = tts.isGenerating && tts.activeBookId == book.summary.id,
+                                                        synthesisProgress = if (tts.activeBookId == book.summary.id) tts.synthesisProgress else 0f,
+                                                        generatedParagraphs = if (tts.activeBookId == book.summary.id) tts.generatedParagraphs else 0,
+                                                        totalParagraphs = if (tts.activeBookId == book.summary.id) tts.totalParagraphs else 0,
+                                                        synthesisEtaText = if (tts.activeBookId == book.summary.id) tts.synthesisEtaText else null,
                                                         activeSentenceGlobalIndex = if (tts.activeBookId == book.summary.id) tts.activeSentenceGlobalIndex else -1,
                                                         preRenderState = preRender,
                                                         preRenderSummary = state.bookPreRenderSummaries[book.summary.id],
@@ -180,6 +187,7 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                                         onPrevSentence = model::previousBookSentence,
                                                         onNextSentence = model::nextBookSentence,
                                                         onTapSentence = { sentIdx -> model.narrateFromSentence(sentIdx) },
+                                                        onCancelGeneration = model::cancelBookGeneration,
                                                         onStartPreRender = { runWithNotificationPermission { model.startBookPreRender(book.summary.id) } },
                                                         onCancelPreRender = model::cancelBookPreRender,
                                                         onOpenTtsLab = {
@@ -199,27 +207,34 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                                 model.refreshTtsPackages()
                                                 navigate(Screen.TtsBenchmark)
                                             }
-                                            Screen.TtsBenchmark -> TtsBenchmarkScreen(
-                                                packages = model.ttsPackages,
-                                                installedIds = state.ttsInstalledIds,
-                                                downloadingId = state.ttsDownloadingId,
-                                                downloadProgress = state.ttsDownloadProgress,
-                                                downloadedBytes = state.ttsDownloadedBytes,
-                                                totalBytes = state.ttsTotalBytes,
-                                                downloadEta = state.ttsDownloadEta,
-                                                r2BaseUrl = state.ttsR2BaseUrl,
-                                                useGpu = state.ttsUseGpu,
-                                                benchmarking = state.ttsBenchmarking,
-                                                lastBenchmark = state.ttsLastBenchmark,
-                                                ttsError = state.ttsError,
-                                                onSaveR2Url = model::setTtsR2BaseUrl,
-                                                onToggleGpu = model::setTtsUseGpu,
-                                                onDownloadPackage = { id -> runWithNotificationPermission { model.downloadTtsPackage(id) } },
-                                                onCancelDownload = model::cancelTtsDownload,
-                                                onDeletePackage = model::deleteTtsPackage,
-                                                onSpeakSample = model::speakTtsSample,
-                                                onRunBenchmark = model::runTtsBenchmark,
-                                            )
+                                            Screen.TtsBenchmark -> {
+                                                val tts by model.ttsPlayback.collectAsStateWithLifecycle()
+                                                val preRender by model.ttsPreRender.collectAsStateWithLifecycle()
+                                                TtsBenchmarkScreen(
+                                                    packages = model.ttsPackages,
+                                                    installedIds = state.ttsInstalledIds,
+                                                    downloadingId = state.ttsDownloadingId,
+                                                    downloadProgress = state.ttsDownloadProgress,
+                                                    downloadedBytes = state.ttsDownloadedBytes,
+                                                    totalBytes = state.ttsTotalBytes,
+                                                    downloadEta = state.ttsDownloadEta,
+                                                    r2BaseUrl = state.ttsR2BaseUrl,
+                                                    useGpu = state.ttsUseGpu,
+                                                    benchmarking = state.ttsBenchmarking,
+                                                    isGenerating = tts.isSynthesizing || tts.isGenerating || preRender.isRunning,
+                                                    synthesisProgress = tts.synthesisProgress,
+                                                    lastBenchmark = state.ttsLastBenchmark,
+                                                    ttsError = state.ttsError,
+                                                    onSaveR2Url = model::setTtsR2BaseUrl,
+                                                    onToggleGpu = model::setTtsUseGpu,
+                                                    onDownloadPackage = { id -> runWithNotificationPermission { model.downloadTtsPackage(id) } },
+                                                    onCancelDownload = model::cancelTtsDownload,
+                                                    onCancelGeneration = model::cancelBookGeneration,
+                                                    onDeletePackage = model::deleteTtsPackage,
+                                                    onSpeakSample = model::speakTtsSample,
+                                                    onRunBenchmark = model::runTtsBenchmark,
+                                                )
+                                            }
                                         }
                                     }
                                 })

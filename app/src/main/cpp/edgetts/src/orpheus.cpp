@@ -39,6 +39,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -158,6 +159,7 @@ struct orpheus_context {
 
     ggml_backend_t backend = nullptr;
     ggml_backend_t backend_cpu = nullptr;
+    ggml_threadpool_t threadpool = nullptr;
     ggml_context* ctx_w = nullptr;
     ggml_backend_buffer_t buf_w = nullptr;
     // PLAN #69a: optional second buffer for layers spilled to CPU.
@@ -196,6 +198,13 @@ struct orpheus_context {
     // Sampler RNG state (xorshift64*).
     uint64_t rng_state = 0xdeadbeefcafebabeULL;
 
+    // 5.4x lm_head vocab slice offset (256-row aligned).
+    int vocab_slice_start = 0;
+
+    // Real-time progress (0..1000) and cooperative abort flag.
+    std::atomic<int> progress_permille{0};
+    std::atomic<bool> abort_requested{false};
+
     ~orpheus_context() {
         if (snac_dec) {
             snac_decoder_free(snac_dec);
@@ -223,6 +232,10 @@ struct orpheus_context {
         }
         if (backend && backend != backend_cpu) {
             ggml_backend_free(backend);
+        }
+        if (threadpool) {
+            core_cpu_backend::set_threadpool(backend_cpu, nullptr);
+            core_cpu_backend::threadpool_free(threadpool);
         }
         if (backend_cpu) {
             ggml_backend_free(backend_cpu);
@@ -350,7 +363,10 @@ static void load_metadata(orpheus_context* c, gguf_context* g, const char* path_
 
     if (hp.is_llama_arch && hp.spk_names.empty()) {
         hp.spk_names = {"tara", "leah", "jess", "leo", "dan", "mia", "zac", "zoe"};
-        if (path_model && std::strstr(path_model, "pretrained") != nullptr) {
+        const std::string lower_path = path_model ? lower(path_model) : "";
+        if (lower_path.find("pretrained") != std::string::npos ||
+            lower_path.find("-pt") != std::string::npos ||
+            lower_path.find("_pt") != std::string::npos) {
             hp.tts_model_type = "base";
         }
     }
@@ -413,6 +429,10 @@ extern "C" struct orpheus_context* orpheus_init_from_file(const char* path_model
         return nullptr;
     }
     core_cpu_backend::set_n_threads(c->backend_cpu, c->n_threads);
+    c->threadpool = core_cpu_backend::threadpool_new(c->n_threads);
+    if (c->threadpool) {
+        core_cpu_backend::set_threadpool(c->backend_cpu, c->threadpool);
+    }
     c->backend = params.use_gpu ? crispasr_init_gpu_backend() : c->backend_cpu;
     if (!c->backend) {
         c->backend = c->backend_cpu;
@@ -473,6 +493,11 @@ extern "C" struct orpheus_context* orpheus_init_from_file(const char* path_model
     if (c->hp.tts_model_type == "fixed_speaker" && !c->hp.spk_names.empty()) {
         c->active_speaker = 0;
     }
+    const uint32_t min_special = std::min({c->hp.audio_pre_end, c->hp.audio_end, c->hp.custom_token_offset});
+    if (c->talker.output_w && c->talker.output_w->ne[1] == (int64_t)c->hp.vocab_size &&
+        min_special >= 256 && min_special < c->hp.vocab_size) {
+        c->vocab_slice_start = (int)(min_special & ~255u);
+    }
     return c;
 }
 
@@ -484,9 +509,38 @@ extern "C" void orpheus_set_n_threads(struct orpheus_context* ctx, int n_threads
     if (!ctx) {
         return;
     }
-    ctx->n_threads = n_threads > 0 ? n_threads : 1;
+    const int clamped = n_threads > 0 ? n_threads : 1;
+    if (ctx->n_threads == clamped) {
+        return;
+    }
+    ctx->n_threads = clamped;
     if (ctx->backend_cpu) {
         core_cpu_backend::set_n_threads(ctx->backend_cpu, ctx->n_threads);
+        if (ctx->threadpool) {
+            core_cpu_backend::set_threadpool(ctx->backend_cpu, nullptr);
+            core_cpu_backend::threadpool_free(ctx->threadpool);
+            ctx->threadpool = nullptr;
+        }
+        ctx->threadpool = core_cpu_backend::threadpool_new(ctx->n_threads);
+        if (ctx->threadpool) {
+            core_cpu_backend::set_threadpool(ctx->backend_cpu, ctx->threadpool);
+        }
+    }
+}
+
+extern "C" void orpheus_clear_speaker(struct orpheus_context* ctx) {
+    if (ctx) {
+        ctx->active_speaker = -1;
+    }
+}
+
+extern "C" int orpheus_get_progress_permille(const struct orpheus_context* ctx) {
+    return ctx ? ctx->progress_permille.load(std::memory_order_relaxed) : 0;
+}
+
+extern "C" void orpheus_request_abort(struct orpheus_context* ctx) {
+    if (ctx) {
+        ctx->abort_requested.store(true, std::memory_order_relaxed);
     }
 }
 
@@ -704,7 +758,16 @@ static ggml_cgraph* build_graph_talker_kv(orpheus_context* c, int n_past, int n_
     if (T > 1) {
         cur = ggml_view_2d(ctx0, cur, d, 1, cur->nb[1], (size_t)(T - 1) * cur->nb[1]);
     }
-    cur = ggml_mul_mat(ctx0, c->talker.output_w, cur);
+    if (c->vocab_slice_start > 0) {
+        const int n_out = (int)hp.vocab_size - c->vocab_slice_start;
+        ggml_tensor* out_w = ggml_view_2d(
+            ctx0, c->talker.output_w, d, n_out,
+            c->talker.output_w->nb[1],
+            (size_t)c->vocab_slice_start * c->talker.output_w->nb[1]);
+        cur = ggml_mul_mat(ctx0, out_w, cur);
+    } else {
+        cur = ggml_mul_mat(ctx0, c->talker.output_w, cur);
+    }
     ggml_set_name(cur, "logits");
     ggml_build_forward_expand(gf, cur);
     if (!arena_ctx)
@@ -822,8 +885,9 @@ static float* run_talker_kv(orpheus_context* c, const float* embeds, int n_token
         return nullptr;
     }
     ggml_tensor* out = ggml_graph_get_tensor(gf, "logits");
-    float* r = (float*)malloc((size_t)vocab * sizeof(float));
-    ggml_backend_tensor_get(out, r, 0, (size_t)vocab * sizeof(float));
+    const int n_logits = (int)out->ne[0];
+    float* r = (float*)malloc((size_t)n_logits * sizeof(float));
+    ggml_backend_tensor_get(out, r, 0, (size_t)n_logits * sizeof(float));
     return r;
 }
 
@@ -912,8 +976,9 @@ static float* run_talker_kv_bucket(orpheus_context* c, const float* embeds, int 
     }
 
     ggml_tensor* out = ggml_graph_get_tensor(gf, "logits");
-    float* r = (float*)malloc((size_t)vocab * sizeof(float));
-    ggml_backend_tensor_get(out, r, 0, (size_t)vocab * sizeof(float));
+    const int n_logits = (int)out->ne[0];
+    float* r = (float*)malloc((size_t)n_logits * sizeof(float));
+    ggml_backend_tensor_get(out, r, 0, (size_t)n_logits * sizeof(float));
     return r;
 }
 
@@ -930,32 +995,59 @@ static int argmax_logits(const float* logits, int n) {
     return best;
 }
 
-// Top-k + temperature sampler. xorshift64* RNG via *rng_state. Falls back
-// to argmax when temperature == 0.
+// Zero-alloc top-k + temperature sampler. xorshift64* RNG via *rng_state.
 static int sample_logits(const float* logits, int n, float temperature, int top_k, uint64_t* rng_state) {
     if (temperature <= 0.0f) {
         return argmax_logits(logits, n);
     }
-    if (top_k <= 0 || top_k > n) {
-        top_k = n;
-    }
-    std::vector<int> idx(n);
+    constexpr int kMaxTopK = 64;
+    const int k = std::clamp(top_k <= 0 ? kMaxTopK : top_k, 1, std::min(n, kMaxTopK));
+    struct Cand {
+        float val;
+        int id;
+    };
+    Cand top[kMaxTopK];
+    int count = 0;
+    int min_pos = 0;
     for (int i = 0; i < n; i++) {
-        idx[i] = i;
+        const float v = logits[i];
+        if (count < k) {
+            top[count] = {v, i};
+            if (v < top[min_pos].val) {
+                min_pos = count;
+            }
+            count++;
+        } else if (v > top[min_pos].val) {
+            top[min_pos] = {v, i};
+            min_pos = 0;
+            for (int j = 1; j < k; j++) {
+                if (top[j].val < top[min_pos].val) {
+                    min_pos = j;
+                }
+            }
+        }
     }
-    std::partial_sort(idx.begin(), idx.begin() + top_k, idx.end(), [&](int a, int b) { return logits[a] > logits[b]; });
-    float max_l = logits[idx[0]];
-    std::vector<float> probs(top_k);
+    float max_l = top[0].val;
+    for (int i = 1; i < count; i++) {
+        if (top[i].val > max_l) {
+            max_l = top[i].val;
+        }
+    }
+    float probs[kMaxTopK];
     double sum = 0.0;
-    for (int i = 0; i < top_k; i++) {
-        double p = std::exp((double)(logits[idx[i]] - max_l) / (double)temperature);
+    for (int i = 0; i < count; i++) {
+        double p = std::exp((double)(top[i].val - max_l) / (double)temperature);
         probs[i] = (float)p;
         sum += p;
     }
     if (sum <= 0.0) {
-        return idx[0];
+        int best = 0;
+        for (int i = 1; i < count; i++) {
+            if (top[i].val > top[best].val) best = i;
+        }
+        return top[best].id;
     }
-    for (int i = 0; i < top_k; i++) {
+    for (int i = 0; i < count; i++) {
         probs[i] = (float)(probs[i] / sum);
     }
     uint64_t x = *rng_state ? *rng_state : 0xdeadbeefcafebabeULL;
@@ -965,13 +1057,13 @@ static int sample_logits(const float* logits, int n, float temperature, int top_
     *rng_state = x;
     double r = (double)((x * 0x2545f4914f6cdd1dULL) >> 11) / (double)(1ULL << 53);
     double cum = 0.0;
-    for (int i = 0; i < top_k; i++) {
+    for (int i = 0; i < count; i++) {
         cum += probs[i];
         if (r < cum) {
-            return idx[i];
+            return top[i].id;
         }
     }
-    return idx[top_k - 1];
+    return top[count - 1].id;
 }
 
 // Build the Orpheus talker prompt:
@@ -1059,7 +1151,7 @@ static std::vector<int32_t> build_zero_shot_prompt_ids(
 
 } // namespace
 
-static int32_t* orpheus_synthesize_codes_from_prompt(struct orpheus_context* ctx, const std::vector<int32_t>& prompt_ids, int max_tokens_cap, int* out_n) {
+static int32_t* orpheus_synthesize_codes_from_prompt(struct orpheus_context* ctx, const std::vector<int32_t>& prompt_ids, int max_tokens_cap, int target_text_len, int* out_n) {
     if (out_n) {
         *out_n = 0;
     }
@@ -1067,6 +1159,8 @@ static int32_t* orpheus_synthesize_codes_from_prompt(struct orpheus_context* ctx
         return nullptr;
     }
     const auto& hp = ctx->hp;
+    ctx->abort_requested.store(false, std::memory_order_relaxed);
+    ctx->progress_permille.store(10, std::memory_order_relaxed);
 
     const int default_cap = max_tokens_cap > 0 ? max_tokens_cap : 8192;
     const int max_audio = ctx->params.max_audio_tokens > 0
@@ -1096,6 +1190,7 @@ static int32_t* orpheus_synthesize_codes_from_prompt(struct orpheus_context* ctx
         return nullptr;
     }
     n_past += (int)prompt_ids.size();
+    ctx->progress_permille.store(80, std::memory_order_relaxed);
 
     // AR loop. Sample a token from the last logits, append, decode-step,
     // until we see audio_end (128257) outside the codec block, or until
@@ -1106,18 +1201,26 @@ static int32_t* orpheus_synthesize_codes_from_prompt(struct orpheus_context* ctx
     std::vector<int32_t> custom_ids;
     custom_ids.reserve(max_audio);
     const int top_k = 50; // engine_class.py default sampling shape
+    const int n_logits = (int)hp.vocab_size - ctx->vocab_slice_start;
+    const int expected_steps = std::clamp(target_text_len * 6 + 42, 42, max_audio);
     const bool debug = ctx->params.verbosity >= 2 || crispasr_env::get("CRISPASR_ORPHEUS_DEBUG") != nullptr;
     int n_dropped = 0;
     int first_tok = -1;
     int last_tok = -1;
     for (int step = 0; step < max_audio; step++) {
-        int tok = sample_logits(logits, (int)hp.vocab_size, ctx->params.temperature, top_k, &ctx->rng_state);
+        if (ctx->abort_requested.load(std::memory_order_relaxed)) {
+            free(logits);
+            logits = nullptr;
+            break;
+        }
+        int tok = ctx->vocab_slice_start + sample_logits(logits, n_logits, ctx->params.temperature, top_k, &ctx->rng_state);
         free(logits);
         logits = nullptr;
         if (first_tok < 0) {
             first_tok = tok;
         }
         last_tok = tok;
+        ctx->progress_permille.store(80 + std::min(820, (820 * (step + 1)) / expected_steps), std::memory_order_relaxed);
 
         if (debug && step < 16) {
             fprintf(stderr, "orpheus[ar]: step=%d tok=%d (custom=%d cb_relative=%d)\n", step, tok,
@@ -1131,11 +1234,11 @@ static int32_t* orpheus_synthesize_codes_from_prompt(struct orpheus_context* ctx
         }
         if (tok >= (int)hp.custom_token_offset + 10 && tok < (int)hp.custom_token_offset + (int)hp.custom_token_count) {
             custom_ids.push_back(tok);
-            if (custom_ids.size() >= 56 && (custom_ids.size() % 7) == 0) {
+            if (custom_ids.size() >= 35 && (custom_ids.size() % 7) == 0) {
                 const size_t n = custom_ids.size();
                 const int32_t c0 = custom_ids[n - 7];
                 bool stuck = true;
-                for (int r = 1; r < 8; r++) {
+                for (int r = 1; r < 5; r++) {
                     if (custom_ids[n - 7 - r * 7] != c0) {
                         stuck = false;
                         break;
@@ -1201,8 +1304,9 @@ extern "C" int32_t* orpheus_synthesize_codes(struct orpheus_context* ctx, const 
         return nullptr;
     }
     std::vector<int32_t> prompt_ids = build_prompt_ids(ctx, text);
-    const int dynamic_cap = std::clamp((int)std::strlen(text) * 12 + 168, 210, 2240);
-    return orpheus_synthesize_codes_from_prompt(ctx, prompt_ids, dynamic_cap, out_n);
+    const int text_len = (int)std::strlen(text);
+    const int dynamic_cap = std::clamp(text_len * 8 + 112, 140, 1120);
+    return orpheus_synthesize_codes_from_prompt(ctx, prompt_ids, dynamic_cap, text_len, out_n);
 }
 
 static float* orpheus_decode_codes_to_pcm(struct orpheus_context* ctx, int32_t* codes, int n_codes, int* out_n_samples) {
@@ -1272,11 +1376,13 @@ static float* orpheus_decode_codes_to_pcm(struct orpheus_context* ctx, int32_t* 
 
     int n_pcm = 0;
     float* pcm;
+    ctx->progress_permille.store(930, std::memory_order_relaxed);
     {
         orpheus_bench_stage _bs("snac_decode");
         pcm = snac_decoder_decode(ctx->snac_dec, c0.data(), (int)c0.size(), c1.data(), (int)c1.size(), c2.data(),
                                   (int)c2.size(), &n_pcm);
     }
+    ctx->progress_permille.store(1000, std::memory_order_relaxed);
     if (!pcm || n_pcm <= 0) {
         return nullptr;
     }
@@ -1326,9 +1432,10 @@ extern "C" float* orpheus_synthesize_zero_shot(
     orpheus_bench_stage _bs_synth("synthesize_zero_shot");
     std::vector<int32_t> prompt_ids = build_zero_shot_prompt_ids(
         ctx, ref_transcript, ref_custom_token_nums, n_ref_tokens, target_text);
-    const int dynamic_cap = std::clamp((int)std::strlen(target_text) * 12 + 168, 210, 2240);
+    const int text_len = (int)std::strlen(target_text);
+    const int dynamic_cap = std::clamp(text_len * 8 + 112, 140, 1120);
     int n_codes = 0;
-    int32_t* codes = orpheus_synthesize_codes_from_prompt(ctx, prompt_ids, dynamic_cap, &n_codes);
+    int32_t* codes = orpheus_synthesize_codes_from_prompt(ctx, prompt_ids, dynamic_cap, text_len, &n_codes);
     return orpheus_decode_codes_to_pcm(ctx, codes, n_codes, out_n_samples);
 }
 

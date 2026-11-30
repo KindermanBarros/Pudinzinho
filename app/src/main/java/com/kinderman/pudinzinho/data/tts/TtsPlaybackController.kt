@@ -17,6 +17,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import android.os.SystemClock
 import com.kinderman.pudinzinho.core.EtaTracker
+import com.kinderman.pudinzinho.core.computeBlendedProgress
 import com.kinderman.pudinzinho.core.BookChapter
 import com.kinderman.pudinzinho.core.OrpheusCodec
 import com.kinderman.pudinzinho.data.SpotifyPlayer
@@ -53,7 +54,7 @@ data class NarratableSentence(
 object AudiobookSentencePlanner {
     private const val KOKORO_MAX_UNIT_CHARS = 200
     private const val KOKORO_MIN_MERGE_CHARS = 65
-    private const val ORPHEUS_MAX_UNIT_CHARS = 170
+    private const val ORPHEUS_MAX_UNIT_CHARS = 130
     private const val ORPHEUS_MIN_MERGE_CHARS = 55
     private const val SENTENCE_PAUSE_MS = 140
     private const val CLAUSE_PAUSE_MS = 80
@@ -207,6 +208,11 @@ data class TtsPlaybackUiState(
     val speed: Float = 1.0f,
     val useGpu: Boolean = false,
     val isSynthesizing: Boolean = false,
+    val isGenerating: Boolean = false,
+    val synthesisProgress: Float = 0f,
+    val generatedParagraphs: Int = 0,
+    val totalParagraphs: Int = 0,
+    val synthesisEtaText: String? = null,
     val isPlaying: Boolean = false,
     val activeBookId: String? = null,
     val activeChapterIndex: Int = 0,
@@ -271,6 +277,25 @@ class TtsPlaybackController(
     private val synthDispatcher = Dispatchers.Default.limitedParallelism(1)
     private val engineMutex = kotlinx.coroutines.sync.Mutex()
     private var warmUpJob: Job? = null
+
+    fun isBusyGenerating(): Boolean =
+        state.value.isSynthesizing || state.value.isGenerating || preRenderState.value.isRunning
+
+    fun cancelGeneration() {
+        EdgeTtsBridge.abortOrpheus(orpheusHandle)
+        synthJob?.cancel()
+        synthJob = null
+        mutableState.update {
+            it.copy(
+                isSynthesizing = false,
+                isGenerating = false,
+                synthesisProgress = 0f,
+                generatedParagraphs = 0,
+                totalParagraphs = 0,
+                synthesisEtaText = null,
+            )
+        }
+    }
 
     @MainThread
     fun getOrCreatePlayer(): ExoPlayer {
@@ -375,6 +400,7 @@ class TtsPlaybackController(
     }
 
     fun speakSample(scope: CoroutineScope, text: String, packageId: String, voiceId: String, language: String, speed: Float, useGpu: Boolean) {
+        if (isBusyGenerating()) return
         synthJob?.cancel()
         currentBook = null
         lookaheadCompletedChapter = false
@@ -387,6 +413,8 @@ class TtsPlaybackController(
                     speed = speed,
                     useGpu = useGpu,
                     isSynthesizing = true,
+                    isGenerating = true,
+                    synthesisProgress = 0f,
                     error = null,
                 )
             }
@@ -406,6 +434,8 @@ class TtsPlaybackController(
                 mutableState.update {
                     it.copy(
                         isSynthesizing = false,
+                        isGenerating = false,
+                        synthesisProgress = 1f,
                         isPlaying = true,
                         lastMetrics = metrics,
                     )
@@ -416,6 +446,8 @@ class TtsPlaybackController(
                 mutableState.update {
                     it.copy(
                         isSynthesizing = false,
+                        isGenerating = false,
+                        synthesisProgress = 0f,
                         isPlaying = false,
                         error = e.message ?: "Falha na síntese neural.",
                     )
@@ -435,6 +467,7 @@ class TtsPlaybackController(
         useGpu: Boolean,
         onBookmark: (bookId: String, chapterIndex: Int, sentenceGlobalIndex: Int) -> Unit = { _, _, _ -> },
     ) {
+        if (isBusyGenerating()) return
         val chapter = book.chapters.getOrNull(chapterIndex) ?: return
         val pkgEngine = modelManager.listPackages().firstOrNull { it.id == packageId }?.engine ?: TtsEngineType.KOKORO
         val sentences = AudiobookSentencePlanner.flattenChapter(chapter, startGlobalSentenceIndex, pkgEngine)
@@ -452,6 +485,11 @@ class TtsPlaybackController(
         val language = book.summary.language.ifBlank { "pt-br" }
 
         synthJob = scope.launch {
+            val totalChapterParas = (sentences.size - startIdx).coerceAtLeast(1)
+            val totalChapterChars = (startIdx until sentences.size).sumOf { sentences[it].text.length.coerceAtLeast(1) }.toLong()
+            val chapterEta = EtaTracker().apply { reset(0L, SystemClock.elapsedRealtime()) }
+            var doneChapterParas = 0
+            var doneChapterChars = 0L
             mutableState.update {
                 it.copy(
                     activeEngine = pkgEngine,
@@ -465,6 +503,11 @@ class TtsPlaybackController(
                     activeParagraphIndex = sentences[startIdx].paragraphIndex,
                     activeSentenceGlobalIndex = sentences[startIdx].globalIndex,
                     isSynthesizing = true,
+                    isGenerating = true,
+                    synthesisProgress = 0f,
+                    generatedParagraphs = 0,
+                    totalParagraphs = totalChapterParas,
+                    synthesisEtaText = null,
                     error = null,
                 )
             }
@@ -499,6 +542,7 @@ class TtsPlaybackController(
                     }
 
                     val sent = sentences[i]
+                    val sentChars = sent.text.length.coerceAtLeast(1).toLong()
                     val (audioFile, metrics) = withContext(synthDispatcher) {
                         engineMutex.withLock {
                             synthesizeParagraphOrOverride(
@@ -510,9 +554,33 @@ class TtsPlaybackController(
                                 sent = sent,
                                 persistentDir = persistentDir,
                                 preferFastWav = true,
+                                onIntraProgress = { intra ->
+                                    val blended = computeBlendedProgress(doneChapterChars, sentChars, intra, totalChapterChars)
+                                    val eta = chapterEta.update(
+                                        doneChapterChars + (sentChars * intra).toLong(),
+                                        totalChapterChars,
+                                        SystemClock.elapsedRealtime(),
+                                    )
+                                    mutableState.update {
+                                        it.copy(
+                                            synthesisProgress = if (i == startIdx && it.isSynthesizing) intra else blended,
+                                            synthesisEtaText = eta.formattedEta,
+                                        )
+                                    }
+                                },
                                 isCancelled = { coroutineContext[Job]?.isActive != true },
                             )
                         }
+                    }
+                    doneChapterParas++
+                    doneChapterChars += sentChars
+                    val afterEta = chapterEta.update(doneChapterChars, totalChapterChars, SystemClock.elapsedRealtime())
+                    mutableState.update {
+                        it.copy(
+                            generatedParagraphs = doneChapterParas,
+                            synthesisProgress = afterEta.fraction,
+                            synthesisEtaText = afterEta.formattedEta,
+                        )
                     }
                     if (!audioFile.isFile || audioFile.length() <= 44L) {
                         android.util.Log.w("EdgeTTS", "Skipping empty audio for para=${sent.paragraphIndex}")
@@ -558,6 +626,14 @@ class TtsPlaybackController(
                     }
                 }
                 lookaheadCompletedChapter = true
+                mutableState.update {
+                    it.copy(
+                        isSynthesizing = false,
+                        isGenerating = false,
+                        synthesisProgress = 1f,
+                        synthesisEtaText = null,
+                    )
+                }
                 // Pre-warm the first 2 paragraphs of the next chapter so chapter transitions have zero wait.
                 val nextChapter = book.chapters.getOrNull(chapterIndex + 1)
                 if (nextChapter != null && userWantsPlay) {
@@ -613,6 +689,7 @@ class TtsPlaybackController(
                 mutableState.update {
                     it.copy(
                         isSynthesizing = false,
+                        isGenerating = false,
                         isPlaying = false,
                         error = e.message ?: "Falha na narração do livro.",
                     )
@@ -737,6 +814,7 @@ class TtsPlaybackController(
 
     fun warmUp(scope: CoroutineScope, packageId: String, voiceId: String, language: String, useGpu: Boolean) {
         if (!modelManager.isInstalled(packageId)) return
+        if (isBusyGenerating()) return
         val pkg = modelManager.listPackages().firstOrNull { it.id == packageId } ?: return
         if (pkg.engine == TtsEngineType.KOKORO && kokoroHandle != 0L && loadedKokoroPkg == packageId) return
         if (pkg.engine == TtsEngineType.ORPHEUS && orpheusHandle != 0L && loadedOrpheusPkg == packageId) return
@@ -783,6 +861,7 @@ class TtsPlaybackController(
         useGpu: Boolean,
         onSummaryUpdated: (BookPreRenderSummary) -> Unit = {},
     ) {
+        if (isBusyGenerating()) return
         val pkg = modelManager.listPackages().firstOrNull { it.id == packageId } ?: return
         val allParas = book.chapters.flatMap { AudiobookSentencePlanner.flattenChapter(it, null, pkg.engine) }
         if (allParas.isEmpty()) return
@@ -797,7 +876,7 @@ class TtsPlaybackController(
 
         preRenderJob = scope.launch {
             TtsBackgroundTaskService.startPreRender(context, book.summary.title)
-            val etaTracker = EtaTracker()
+            val etaTracker = EtaTracker().apply { reset(0L, SystemClock.elapsedRealtime()) }
             var completedParas = 0
             var completedChars = 0L
 
@@ -816,8 +895,12 @@ class TtsPlaybackController(
                 for (para in allParas) {
                     val key = opusCache.cacheKey(pkg.engine.name, packageId, voiceId, speed, para.text, para.units.lastOrNull()?.pauseMs ?: 340)
                     val alreadyCached = opusCache.getCachedIfPresent(key, persistentDir) != null
+                    val pChars = para.text.length.coerceAtLeast(1).toLong()
                     if (!alreadyCached) {
-                        val schedule = thermalScheduler.schedule(preferGpu = useGpu)
+                        val schedule = thermalScheduler.schedule(
+                            preferGpu = useGpu,
+                            isLargeLlm = pkg.engine == TtsEngineType.ORPHEUS,
+                        )
                         if (schedule.cooldownMs > 0L) delay(schedule.cooldownMs)
                         withContext(synthDispatcher) {
                             engineMutex.withLock {
@@ -830,13 +913,38 @@ class TtsPlaybackController(
                                     sent = para,
                                     persistentDir = persistentDir,
                                     preferFastWav = false,
+                                    onIntraProgress = { intra ->
+                                        val blended = computeBlendedProgress(completedChars, pChars, intra, totalChars)
+                                        val eta = etaTracker.update(
+                                            completedChars + (pChars * intra).toLong(),
+                                            totalChars,
+                                            SystemClock.elapsedRealtime(),
+                                        )
+                                        mutablePreRenderState.value = BookPreRenderUiState(
+                                            bookId = book.summary.id,
+                                            bookTitle = book.summary.title,
+                                            isRunning = true,
+                                            completedParagraphs = completedParas,
+                                            totalParagraphs = totalParas,
+                                            progress = blended,
+                                            etaText = eta.formattedEta,
+                                        )
+                                        ProgressNotificationHelper.notifyBookPreRender(
+                                            context = context,
+                                            bookTitle = book.summary.title,
+                                            completedParagraphs = completedParas,
+                                            totalParagraphs = totalParas,
+                                            progress = blended,
+                                            etaText = eta.formattedEta,
+                                        )
+                                    },
                                     isCancelled = { coroutineContext[Job]?.isActive != true },
                                 )
                             }
                         }
                     }
                     completedParas++
-                    completedChars += para.text.length.coerceAtLeast(1)
+                    completedChars += pChars
                     val eta = etaTracker.update(completedChars, totalChars, SystemClock.elapsedRealtime())
                     mutablePreRenderState.value = BookPreRenderUiState(
                         bookId = book.summary.id,
@@ -887,6 +995,7 @@ class TtsPlaybackController(
     }
 
     fun cancelPreRender() {
+        EdgeTtsBridge.abortOrpheus(orpheusHandle)
         preRenderJob?.cancel()
         preRenderJob = null
         mutablePreRenderState.update { it.copy(isRunning = false, etaText = null) }
@@ -903,9 +1012,13 @@ class TtsPlaybackController(
         sent: NarratableSentence,
         persistentDir: File? = null,
         preferFastWav: Boolean = true,
+        onIntraProgress: (Float) -> Unit = {},
         isCancelled: () -> Boolean,
     ): Pair<File, SynthesisMetrics> {
-        synthesisOverride?.let { return it(packageId, voiceId, language, speed, useGpu, sent.text, sent.pauseMs) }
+        synthesisOverride?.let {
+            onIntraProgress(1f)
+            return it(packageId, voiceId, language, speed, useGpu, sent.text, sent.pauseMs)
+        }
         return synthesizeParagraphToCachedFile(
             packageId = packageId,
             voiceId = voiceId,
@@ -916,6 +1029,7 @@ class TtsPlaybackController(
             fullText = sent.text,
             persistentDir = persistentDir,
             preferFastWav = preferFastWav,
+            onIntraProgress = onIntraProgress,
             isCancelled = isCancelled,
         )
     }
@@ -930,6 +1044,7 @@ class TtsPlaybackController(
         fullText: String,
         persistentDir: File? = null,
         preferFastWav: Boolean = true,
+        onIntraProgress: (Float) -> Unit = {},
         isCancelled: () -> Boolean,
     ): Pair<File, SynthesisMetrics> {
         val pkg = requireNotNull(modelManager.listPackages().firstOrNull { it.id == packageId }) {
@@ -938,22 +1053,51 @@ class TtsPlaybackController(
         require(modelManager.isInstalled(packageId)) { "Baixe o modelo ${pkg.title} primeiro." }
         val key = opusCache.cacheKey(pkg.engine.name, packageId, voiceId, speed, fullText, units.lastOrNull()?.pauseMs ?: 340)
         opusCache.getCachedIfPresent(key, persistentDir)?.let { cached ->
+            onIntraProgress(1f)
             val estMs = ((cached.length() - 44L).coerceAtLeast(0L) * 1000L) / 48_000L
             return cached to SynthesisMetrics(0L, 0L, estMs, 0f, ((cached.length() - 44L) / 2L).toInt())
         }
 
-        val schedule = thermalScheduler.schedule(preferGpu = useGpu)
+        val schedule = thermalScheduler.schedule(
+            preferGpu = useGpu,
+            isLargeLlm = pkg.engine == TtsEngineType.ORPHEUS,
+        )
         val loadMs = ensureEngineLoadedLocked(pkg, voiceId, language, schedule)
+        if (pkg.engine == TtsEngineType.ORPHEUS && orpheusHandle != 0L) {
+            EdgeTtsBridge.setOrpheusThreads(orpheusHandle, schedule.threads)
+        }
         val tSynth0 = System.nanoTime()
         val speedFactor = speed.coerceIn(0.75f, 1.5f)
         val stitchedParts = ArrayList<Pair<FloatArray, Int>>(units.size)
-        for (unit in units) {
+        val totalUnits = units.size.coerceAtLeast(1)
+        for ((unitIdx, unit) in units.withIndex()) {
             if (isCancelled()) throw CancellationException("Paragraph synthesis cancelled")
-            val pcm = synthesizeRawWithBisectFallback(pkg, voiceId, language, speed, unit.text)
+            val unitDone = java.util.concurrent.atomic.AtomicBoolean(false)
+            val poller = if (pkg.engine == TtsEngineType.ORPHEUS && orpheusHandle != 0L) {
+                Thread {
+                    while (!unitDone.get() && !isCancelled()) {
+                        val sub = EdgeTtsBridge.getOrpheusProgress(orpheusHandle)
+                        val combined = ((unitIdx + sub.coerceIn(0f, 0.99f)) / totalUnits.toFloat()).coerceIn(0f, 0.99f)
+                        onIntraProgress(combined)
+                        try {
+                            Thread.sleep(100L)
+                        } catch (_: InterruptedException) {
+                            break
+                        }
+                    }
+                }.apply { isDaemon = true; start() }
+            } else null
+            val pcm = try {
+                synthesizeRawWithBisectFallback(pkg, voiceId, language, speed, unit.text)
+            } finally {
+                unitDone.set(true)
+                poller?.interrupt()
+            }
             if (pcm.isNotEmpty()) {
                 val scaledPauseMs = (unit.pauseMs / speedFactor).toInt().coerceAtLeast(20)
                 stitchedParts.add(pcm to scaledPauseMs)
             }
+            onIntraProgress(((unitIdx + 1).toFloat() / totalUnits.toFloat()).coerceIn(0f, 1f))
         }
         val stitchedPcm = PcmAudioEncoder.stitchSegments(stitchedParts, 24_000)
         val synthNs = System.nanoTime() - tSynth0

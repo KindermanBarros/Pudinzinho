@@ -177,4 +177,28 @@ class TtsPipelineTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test fun thermalPolicyCapsLargeLlmThreadsToBigCores() {
+        val coolLlm = ThermalPolicy.compute(thermalLevel = 0, availableCores = 8, isLargeLlm = true)
+        assertEquals(4, coolLlm.threads)
+        val hotLlm = ThermalPolicy.compute(thermalLevel = 3, availableCores = 8, isLargeLlm = true)
+        assertEquals(2, hotLlm.threads)
+    }
+
+    @Test fun blendedProgressInterpolatesMonotonicallyWithinParagraph() {
+        val p0 = com.kinderman.pudinzinho.core.computeBlendedProgress(0L, 100L, 0.0f, 400L)
+        val pMid = com.kinderman.pudinzinho.core.computeBlendedProgress(0L, 100L, 0.5f, 400L)
+        val pEnd = com.kinderman.pudinzinho.core.computeBlendedProgress(0L, 100L, 1.0f, 400L)
+        assertEquals(0.0f, p0, 0.001f)
+        assertEquals(0.125f, pMid, 0.001f)
+        assertEquals(0.25f, pEnd, 0.001f)
+    }
+
+    @Test fun etaTrackerResetTracksFromInitialWorkOnResume() {
+        val tracker = com.kinderman.pudinzinho.core.EtaTracker()
+        tracker.reset(initialCompletedWork = 500L, nowElapsedMs = 1_000L)
+        val snap = tracker.update(completedWork = 750L, totalWork = 1_000L, nowElapsedMs = 2_000L)
+        assertEquals(0.75f, snap.fraction, 0.001f)
+        assertEquals(1L, snap.remainingSeconds)
+    }
 }

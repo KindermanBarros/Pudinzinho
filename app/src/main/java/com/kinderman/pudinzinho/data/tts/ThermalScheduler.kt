@@ -13,7 +13,12 @@ data class ThermalSchedule(
 )
 
 object ThermalPolicy {
-    fun compute(thermalLevel: Int, availableCores: Int, preferGpu: Boolean = false): ThermalSchedule {
+    fun compute(
+        thermalLevel: Int,
+        availableCores: Int,
+        preferGpu: Boolean = false,
+        isLargeLlm: Boolean = false,
+    ): ThermalSchedule {
         val maxThreads = availableCores.coerceAtLeast(2)
         return when {
             thermalLevel >= 4 -> ThermalSchedule(
@@ -35,7 +40,7 @@ object ThermalPolicy {
                 preferGpu = preferGpu,
             )
             else -> ThermalSchedule(
-                threads = (maxThreads - 2).coerceIn(2, 6),
+                threads = if (isLargeLlm) (maxThreads / 2).coerceIn(2, 4) else (maxThreads - 2).coerceIn(2, 6),
                 lookaheadDepth = 3,
                 cooldownMs = 0L,
                 preferGpu = preferGpu,
@@ -69,11 +74,12 @@ class ThermalScheduler(context: Context) {
             runCatching { powerManager?.getThermalHeadroom(forecastSeconds) ?: Float.NaN }.getOrDefault(Float.NaN)
         } else Float.NaN
 
-    fun schedule(preferGpu: Boolean = false): ThermalSchedule =
+    fun schedule(preferGpu: Boolean = false, isLargeLlm: Boolean = false): ThermalSchedule =
         ThermalPolicy.compute(
             thermalLevel = currentThermalLevel(),
             availableCores = Runtime.getRuntime().availableProcessors(),
             preferGpu = preferGpu,
+            isLargeLlm = isLargeLlm,
         )
 
     fun reportActualWorkDuration(durationNs: Long) {

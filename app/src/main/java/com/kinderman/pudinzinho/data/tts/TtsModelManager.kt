@@ -182,8 +182,25 @@ class TtsModelManager(
     @Volatile
     private var activeDownloadCancelRequested = false
 
+    data class DownloadUiState(
+        val packageId: String? = null,
+        val title: String = "",
+        val progress: Float = 0f,
+        val downloadedBytes: Long = 0L,
+        val totalBytes: Long = 0L,
+        val etaText: String? = null,
+    )
+
+    private val _downloadState = kotlinx.coroutines.flow.MutableStateFlow(DownloadUiState())
+    val downloadState: kotlinx.coroutines.flow.StateFlow<DownloadUiState> = _downloadState
+
+    fun updateDownloadState(state: DownloadUiState) {
+        _downloadState.value = state
+    }
+
     fun requestCancelActiveDownload() {
         activeDownloadCancelRequested = true
+        _downloadState.value = DownloadUiState()
     }
 
     fun packageDir(packageId: String): File = File(modelsDir, packageId)
@@ -214,6 +231,9 @@ class TtsModelManager(
         val neededBytes = (pkg.totalSizeBytes - existingBytes).coerceAtLeast(0L) + 64L * 1024L * 1024L
         if (modelsDir.usableSpace in 1L until neededBytes) {
             throw IllegalStateException("Espaço insuficiente no aparelho para baixar ${pkg.title}.")
+        }
+        if (existingBytes > 0L) {
+            onProgress(existingBytes, pkg.totalSizeBytes)
         }
 
         var accumulated = 0L
