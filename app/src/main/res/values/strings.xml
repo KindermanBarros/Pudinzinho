@@ -24,7 +24,7 @@
     <string name="tts_download_progress_mb">%1$d MB / %2$d MB (%3$d%%)</string>
     <string name="tab_books">Leituras</string>
     <string name="books_heading">Nossas Leituras</string>
-    <string name="books_subtitle">Capítulos e audiolivros narrados no aparelho, frase por frase.</string>
+    <string name="books_subtitle">Capítulos e audiolivros narrados no aparelho, com fluxo contínuo por parágrafo.</string>
     <string name="books_import">Importar livro (.epub, .md, .txt)</string>
     <string name="books_voice_models">Modelos de voz</string>
     <string name="books_empty_title">Sua estante está esperando o primeiro livro</string>
@@ -47,8 +47,8 @@
     <string name="reader_margin_compact">Compacta</string>
     <string name="reader_margin_comfortable">Média</string>
     <string name="reader_margin_wide">Ampla</string>
-    <string name="reader_prev_sentence">Frase anterior</string>
-    <string name="reader_next_sentence">Próxima frase</string>
+    <string name="reader_prev_sentence">Parágrafo anterior</string>
+    <string name="reader_next_sentence">Próximo parágrafo</string>
     <string name="reader_play_audiobook">Narrar livro</string>
     <string name="reader_pause_audiobook">Pausar narração</string>
     <string name="reader_synthesizing">Gerando voz neural…</string>

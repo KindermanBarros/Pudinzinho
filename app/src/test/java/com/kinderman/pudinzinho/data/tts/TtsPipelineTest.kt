@@ -42,7 +42,7 @@ class TtsPipelineTest {
         assertEquals(0f, padded.last(), 0f)
     }
 
-    @Test fun sentencePlannerAssignsIntraAndParagraphEndPauses() {
+    @Test fun sentencePlannerKeepsParagraphContinuousWithoutCommaSplits() {
         val chapter = BookChapter(
             index = 0,
             title = "Capítulo 1",
@@ -50,30 +50,54 @@ class TtsPipelineTest {
                 BookParagraph(
                     index = 0,
                     sentences = listOf(
-                        BookSentence(0, "Primeira frase."),
-                        BookSentence(1, "Segunda frase."),
+                        BookSentence(0, "Naquela noite, sob a chuva fina, caminhamos pela praça."),
+                        BookSentence(1, "Conversamos sobre tudo, sem pressa, até amanhecer."),
                     ),
                 ),
                 BookParagraph(
                     index = 1,
                     sentences = listOf(
-                        BookSentence(2, "Terceira frase."),
+                        BookSentence(2, "Terceiro parágrafo, curto."),
                     ),
                 ),
             ),
         )
-        val planned = AudiobookSentencePlanner.flattenChapter(chapter)
-        assertEquals(3, planned.size)
-        assertEquals(180, planned[0].pauseMs)
-        assertEquals(450, planned[1].pauseMs)
-        assertEquals(450, planned[2].pauseMs)
+        val planned = AudiobookSentencePlanner.flattenChapter(chapter, engine = TtsEngineType.KOKORO)
+        assertEquals(2, planned.size)
+        assertEquals(0, planned[0].paragraphIndex)
+        assertEquals("Naquela noite, sob a chuva fina, caminhamos pela praça. Conversamos sobre tudo, sem pressa, até amanhecer.", planned[0].text)
+        assertEquals(340, planned[0].pauseMs)
+        assertEquals(1, planned[1].paragraphIndex)
+        assertEquals("Terceiro parágrafo, curto.", planned[1].text)
+        assertEquals(340, planned[1].pauseMs)
     }
 
-    @Test fun splitsLongRunOnSentenceIntoBoundedBreathClauses() {
+    @Test fun longParagraphSplitsOnlyAtSentenceBoundariesWhenUnderLimit() {
+        val s1 = "Primeira frase longa com vírgulas, pausas naturais, detalhes da viagem e observações sobre a estrada que seguia até o horizonte distante."
+        val s2 = "Segunda frase também longa, cheia de descrições, nomes de lugares antigos e lembranças de quem passou por ali antes."
+        val s3 = "Terceira frase que completa o parágrafo e ultrapassa o limite de 360 caracteres para Kokoro com bastante folga na narração."
+        val chapter = BookChapter(
+            index = 0,
+            title = "Capítulo 2",
+            paragraphs = listOf(
+                BookParagraph(0, listOf(BookSentence(10, s1), BookSentence(11, s2), BookSentence(12, s3))),
+            ),
+        )
+        val planned = AudiobookSentencePlanner.flattenChapter(chapter, engine = TtsEngineType.KOKORO)
+        assertEquals(2, planned.size)
+        assertEquals("$s1 $s2", planned[0].text)
+        assertEquals(90, planned[0].pauseMs)
+        assertEquals(s3, planned[1].text)
+        assertEquals(340, planned[1].pauseMs)
+        assertTrue(planned.all { it.globalIndex == 10 && it.paragraphIndex == 0 })
+    }
+
+    @Test fun splitsOversizeSingleSentenceOnlyWhenExceedingEngineLimit() {
         val longProse = "He rode out across the salt flats and the sun burned red behind the mountains and " +
             "the horses kicked up dust along the dry arroyo; they stopped beside an old adobe wall, " +
             "and the kid watched the horizon where the storm was gathering and the wind carried ash " +
-            "from the burned timber across the plain and no man spoke until nightfall."
+            "from the burned timber across the plain and no man spoke until nightfall, " +
+            "while the cold stars rose above the desert ridge and the coyotes called from the canyon."
         val chapter = BookChapter(
             index = 0,
             title = "Part One",
@@ -81,12 +105,11 @@ class TtsPipelineTest {
                 BookParagraph(0, listOf(BookSentence(42, longProse))),
             ),
         )
-        val planned = AudiobookSentencePlanner.flattenChapter(chapter)
-        assertTrue(planned.size >= 3)
-        assertTrue(planned.all { it.text.length <= 180 })
+        val planned = AudiobookSentencePlanner.flattenChapter(chapter, engine = TtsEngineType.KOKORO)
+        assertTrue(planned.size >= 2)
+        assertTrue(planned.all { it.text.length <= 360 })
         assertTrue(planned.all { it.globalIndex == 42 })
-        assertEquals(450, planned.last().pauseMs)
-        assertTrue(planned.dropLast(1).all { it.pauseMs in 40..120 })
+        assertEquals(340, planned.last().pauseMs)
     }
 
     @Test fun skipsPunctuationOnlyDividers() {
@@ -102,17 +125,12 @@ class TtsPipelineTest {
         assertEquals("Real line.", planned.single().text)
     }
 
-    @Test fun firstSentenceUsesFastStartClauseLimit() {
-        val longFirst = "He is pale and thin, he wears a thin and ragged linen shirt and he stokes the scullery fire in the dark."
-        val chapter = BookChapter(
-            index = 0,
-            title = "Part One",
-            paragraphs = listOf(BookParagraph(0, listOf(BookSentence(0, longFirst)))),
-        )
-        val planned = AudiobookSentencePlanner.flattenChapter(chapter, startGlobalSentenceIndex = 0)
-        assertTrue(planned.size >= 2)
-        assertTrue(planned.first().text.length <= 80)
-        assertEquals(0, planned.first().globalIndex)
+    @Test fun trimEdgesRemovesLeadingAndTrailingDeadAir() {
+        val silence = FloatArray(2400) { 0f }
+        val voiced = FloatArray(1000) { 0.3f }
+        val input = silence + voiced + silence
+        val trimmed = PcmAudioEncoder.trimEdges(input, sampleRate = 24_000, threshold = 0.0035f, keepMarginMs = 20)
+        assertEquals(1000 + 480 + 480, trimmed.size)
     }
 
     @Test fun fastStartWavSkipsMediaCodecAndWritesValidWav() {

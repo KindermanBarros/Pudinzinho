@@ -35,6 +35,35 @@ object OrpheusVoiceReferenceLoader {
 }
 
 object PcmAudioEncoder {
+    fun trimEdges(
+        samples: FloatArray,
+        sampleRate: Int = 24_000,
+        threshold: Float = 0.0035f,
+        keepMarginMs: Int = 20,
+    ): FloatArray {
+        if (samples.isEmpty()) return samples
+        var first = -1
+        for (i in samples.indices) {
+            if (kotlin.math.abs(samples[i]) > threshold) {
+                first = i
+                break
+            }
+        }
+        if (first < 0) return samples
+        var last = first
+        for (i in samples.indices.reversed()) {
+            if (kotlin.math.abs(samples[i]) > threshold) {
+                last = i
+                break
+            }
+        }
+        val marginSamples = (sampleRate * keepMarginMs) / 1_000
+        val start = (first - marginSamples).coerceAtLeast(0)
+        val endExclusive = (last + 1 + marginSamples).coerceAtMost(samples.size)
+        if (start == 0 && endExclusive == samples.size) return samples
+        return samples.copyOfRange(start, endExclusive)
+    }
+
     fun appendSilence(samples: FloatArray, silenceMs: Int, sampleRate: Int = 24_000): FloatArray {
         if (silenceMs <= 0 || samples.isEmpty()) return samples
         val padSamples = (sampleRate * silenceMs) / 1_000
@@ -90,7 +119,7 @@ class OpusAudioCache(private val cacheDir: File) {
         text: String,
         pauseMs: Int = 0,
     ): String {
-        val raw = "$engine|$modelId|$voiceId|${"%.2f".format(Locale.ROOT, speed)}|$pauseMs|$text"
+        val raw = "v2|$engine|$modelId|$voiceId|${"%.2f".format(Locale.ROOT, speed)}|$pauseMs|$text"
         return MessageDigest.getInstance("SHA-256").digest(raw.toByteArray())
             .joinToString("") { "%02x".format(Locale.ROOT, it) }
     }
