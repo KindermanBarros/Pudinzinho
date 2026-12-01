@@ -9,6 +9,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TtsPipelineTest {
+    @Test fun paragraphProgressCompletesOnlyAfterItsLastUnitIncludingAcrossChapters() {
+        val segments = listOf(
+            NarratableSentence(0, 0, 0, 0, "First unit.", 140),
+            NarratableSentence(0, 0, 0, 1, "Second unit.", 340),
+            NarratableSentence(0, 1, 1, 0, "Next paragraph.", 340),
+            NarratableSentence(1, 0, 2, 0, "Next chapter first unit.", 140),
+            NarratableSentence(1, 0, 2, 1, "Next chapter last unit.", 340),
+        )
+        assertEquals(setOf(1, 2, 4), AudiobookSentencePlanner.paragraphEndIndices(segments))
+        assertTrue(AudiobookSentencePlanner.paragraphEndIndices(emptyList()).isEmpty())
+    }
+
     @Test fun thermalSchedulerReducesThreadsAndLookaheadUnderHeat() {
         val cool = ThermalPolicy.compute(thermalLevel = 0, availableCores = 8)
         assertEquals(6, cool.threads)
@@ -200,5 +212,39 @@ class TtsPipelineTest {
         val snap = tracker.update(completedWork = 750L, totalWork = 1_000L, nowElapsedMs = 2_000L)
         assertEquals(0.75f, snap.fraction, 0.001f)
         assertEquals(1L, snap.remainingSeconds)
+    }
+
+    @Test fun orpheusPlannerStreamsPerUnitWhilePreservingParagraphHighlight() {
+        val chapter = BookChapter(
+            index = 0,
+            title = "Cap 1",
+            paragraphs = listOf(
+                BookParagraph(
+                    index = 0,
+                    sentences = listOf(
+                        BookSentence(0, "Primeira frase longa para testar a divisão de unidades em stream contínuo do Orpheus."),
+                        BookSentence(1, "Segunda frase igualmente longa para garantir duas unidades separadas no mesmo parágrafo."),
+                    ),
+                ),
+            ),
+        )
+        val planned = AudiobookSentencePlanner.flattenChapter(chapter, engine = TtsEngineType.ORPHEUS)
+        assertTrue(planned.size >= 2)
+        assertTrue(planned.all { it.paragraphIndex == 0 && it.globalIndex == 0 })
+        assertEquals(0, planned[0].chunkIndex)
+        assertEquals(1, planned[1].chunkIndex)
+    }
+
+    @Test fun bufferedParagraphCounterCountsDistinctAheadParagraphs() {
+        val mediaIds = listOf(
+            "book|b1|0|0|0|0",
+            "book|b1|0|0|0|1",
+            "book|b1|0|2|1|0",
+            "book|b1|0|2|1|1",
+            "book|b1|0|4|2|0",
+            "book|b1|0|6|3|0",
+        )
+        assertEquals(3, TtsPlaybackController.countBufferedParagraphsAhead(mediaIds, currentIndex = 0))
+        assertEquals(2, TtsPlaybackController.countBufferedParagraphsAhead(mediaIds, currentIndex = 2))
     }
 }
