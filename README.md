@@ -18,6 +18,8 @@ O primeiro Pudinzinho foi criado por Kinderman; o segundo, pela Lyndsay. Este é
 
 O Orpheus Q2_K opcional ocupa cerca de 1,46 GB com SNAC (18% menos que Q3_K_M); continua sendo 3B e pode perder qualidade. Velocidade e qualidade no aparelho ainda precisam de avalia??o. A narra??o por par?grafo solicita permiss?o de notifica??es, mostra progresso cancel?vel durante a gera??o e controles de m?dia durante a reprodu??o.
 
+O Orpheus pode iniciar a reprodu??o por unidade de s?ntese, mantendo o destaque e os contadores por par?grafo. A fila limita a gera??o antecipada a tr?s par?grafos; ajustes de amostragem e finaliza??o do ?udio ainda exigem avalia??o auditiva no aparelho.
+
 ## Contas
 
 | Pessoa | Spotify ID |
