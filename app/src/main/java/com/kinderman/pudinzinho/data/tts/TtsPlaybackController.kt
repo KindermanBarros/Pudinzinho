@@ -57,6 +57,14 @@ data class NarratableSentence(
 )
 
 object AudiobookSentencePlanner {
+    /** Final synthesis-unit indices for complete paragraphs in ordered chapter segments. */
+    fun paragraphEndIndices(segments: List<NarratableSentence>): Set<Int> =
+        segments.indices.filter { index ->
+            val next = segments.getOrNull(index + 1)
+            next == null || next.chapterIndex != segments[index].chapterIndex ||
+                next.paragraphIndex != segments[index].paragraphIndex
+        }.toSet()
+
     private const val KOKORO_MAX_UNIT_CHARS = 200
     private const val KOKORO_MIN_MERGE_CHARS = 65
     private const val ORPHEUS_MAX_UNIT_CHARS = 130
@@ -84,18 +92,34 @@ object AudiobookSentencePlanner {
             val paragraphGlobalIndex = nonBlank.first().globalIndex
             val units = buildParagraphUnits(nonBlank.map { it.text }, maxUnitChars, minMergeChars)
             if (units.isEmpty()) continue
-            val fullText = nonBlank.joinToString(" ") { it.text.trim() }
-            out.add(
-                NarratableSentence(
-                    chapterIndex = chapter.index,
-                    paragraphIndex = paragraph.index,
-                    globalIndex = paragraphGlobalIndex,
-                    chunkIndex = 0,
-                    text = fullText,
-                    pauseMs = PARAGRAPH_END_PAUSE_MS,
-                    units = units,
+            if (engine == TtsEngineType.ORPHEUS) {
+                units.forEachIndexed { uIdx, unit ->
+                    out.add(
+                        NarratableSentence(
+                            chapterIndex = chapter.index,
+                            paragraphIndex = paragraph.index,
+                            globalIndex = paragraphGlobalIndex,
+                            chunkIndex = uIdx,
+                            text = unit.text,
+                            pauseMs = unit.pauseMs,
+                            units = listOf(unit),
+                        ),
+                    )
+                }
+            } else {
+                val fullText = nonBlank.joinToString(" ") { it.text.trim() }
+                out.add(
+                    NarratableSentence(
+                        chapterIndex = chapter.index,
+                        paragraphIndex = paragraph.index,
+                        globalIndex = paragraphGlobalIndex,
+                        chunkIndex = 0,
+                        text = fullText,
+                        pauseMs = PARAGRAPH_END_PAUSE_MS,
+                        units = units,
+                    ),
                 )
-            )
+            }
         }
         return out
     }
@@ -491,7 +515,8 @@ class TtsPlaybackController(
         val language = book.summary.language.ifBlank { "pt-br" }
 
         synthJob = scope.launch {
-            val totalChapterParas = (sentences.size - startIdx).coerceAtLeast(1)
+            val paragraphEnds = AudiobookSentencePlanner.paragraphEndIndices(sentences)
+            val totalChapterParas = paragraphEnds.size.coerceAtLeast(1)
             val totalChapterChars = (startIdx until sentences.size).sumOf { sentences[it].text.length.coerceAtLeast(1) }.toLong()
             val chapterEta = EtaTracker().apply { reset(0L, SystemClock.elapsedRealtime()) }
             var doneChapterParas = 0
@@ -531,16 +556,30 @@ class TtsPlaybackController(
                 for (i in startIdx until sentences.size) {
                     var schedule = thermalScheduler.schedule(preferGpu = useGpu)
                     if (i > startIdx) {
-                        while (!userWantsPlay) {
-                            val unplayedAhead = withContext(Dispatchers.Main) {
+                        while (true) {
+                            val bufferedParas = withContext(Dispatchers.Main) {
                                 val player = getOrCreatePlayer()
                                 val curIdx = player.currentMediaItemIndex.coerceAtLeast(0)
-                                (player.mediaItemCount - 1 - curIdx).coerceAtLeast(0)
+                                val ids = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
+                                countBufferedParagraphsAhead(ids, curIdx)
                             }
-                            if (unplayedAhead < 2) break
+                            val targetPara = sentences[i].paragraphIndex
+                            val playingPara = state.value.activeParagraphIndex
+                            if (targetPara == playingPara || bufferedParas < LOOKAHEAD_PARAGRAPH_BUFFER) {
+                                break
+                            }
+                            if (state.value.isGenerating) {
+                                mutableState.update { it.copy(isGenerating = false) }
+                            }
                             delay(200L)
                         }
-                        schedule = thermalScheduler.schedule(preferGpu = useGpu)
+                        if (!state.value.isGenerating) {
+                            mutableState.update { it.copy(isGenerating = true) }
+                        }
+                        schedule = thermalScheduler.schedule(
+                            preferGpu = useGpu,
+                            isLargeLlm = pkgEngine == TtsEngineType.ORPHEUS,
+                        )
                         if (schedule.cooldownMs > 0L) delay(schedule.cooldownMs)
                     }
 
@@ -575,7 +614,7 @@ class TtsPlaybackController(
                             )
                         }
                     }
-                    doneChapterParas++
+                    if (i in paragraphEnds) doneChapterParas++
                     doneChapterChars += sentChars
                     val afterEta = chapterEta.update(doneChapterChars, totalChapterChars, SystemClock.elapsedRealtime())
                     mutableState.update {
@@ -847,12 +886,14 @@ class TtsPlaybackController(
         val allParas = book.chapters.flatMap { AudiobookSentencePlanner.flattenChapter(it, null, pkg.engine) }
         if (allParas.isEmpty()) return BookPreRenderSummary(book.summary.id, 0, 0)
         val dir = bookAudioDir(book.summary.id, packageId, voiceId)
-        var cached = 0
-        for (para in allParas) {
-            val key = opusCache.cacheKey(pkg.engine.name, packageId, voiceId, speed, para.text, para.units.lastOrNull()?.pauseMs ?: 340)
-            if (opusCache.getCachedIfPresent(key, dir) != null) cached++
+        val paragraphs = allParas.groupBy { it.chapterIndex to it.paragraphIndex }.values
+        val cached = paragraphs.count { segments ->
+            segments.all { para ->
+                val key = opusCache.cacheKey(pkg.engine.name, packageId, voiceId, speed, para.text, para.units.lastOrNull()?.pauseMs ?: 340)
+                opusCache.getCachedIfPresent(key, dir) != null
+            }
         }
-        return BookPreRenderSummary(book.summary.id, cached, allParas.size)
+        return BookPreRenderSummary(book.summary.id, cached, paragraphs.size)
     }
 
     fun preRenderBook(
@@ -874,7 +915,8 @@ class TtsPlaybackController(
         val persistentDir = bookAudioDir(book.summary.id, packageId, voiceId)
         persistentDir.mkdirs()
 
-        val totalParas = allParas.size
+        val paragraphEnds = AudiobookSentencePlanner.paragraphEndIndices(allParas)
+        val totalParas = paragraphEnds.size
         val totalChars = allParas.sumOf { it.text.length.coerceAtLeast(1) }.toLong()
 
         preRenderJob = scope.launch {
@@ -895,7 +937,7 @@ class TtsPlaybackController(
             ProgressNotificationHelper.notifyBookPreRender(context, book.summary.title, 0, totalParas, 0f, null, force = true)
 
             try {
-                for (para in allParas) {
+                for ((index, para) in allParas.withIndex()) {
                     val key = opusCache.cacheKey(pkg.engine.name, packageId, voiceId, speed, para.text, para.units.lastOrNull()?.pauseMs ?: 340)
                     val alreadyCached = opusCache.getCachedIfPresent(key, persistentDir) != null
                     val pChars = para.text.length.coerceAtLeast(1).toLong()
@@ -946,7 +988,7 @@ class TtsPlaybackController(
                             }
                         }
                     }
-                    completedParas++
+                    if (index in paragraphEnds) completedParas++
                     completedChars += pChars
                     val eta = etaTracker.update(completedChars, totalChars, SystemClock.elapsedRealtime())
                     mutablePreRenderState.value = BookPreRenderUiState(
@@ -1311,6 +1353,23 @@ class TtsPlaybackController(
             orpheusHandle = 0L
         }
         thermalScheduler.close()
+    }
+
+    companion object {
+        private const val LOOKAHEAD_PARAGRAPH_BUFFER = 3
+
+        fun countBufferedParagraphsAhead(mediaIds: List<String>, currentIndex: Int): Int {
+            if (mediaIds.isEmpty() || currentIndex !in mediaIds.indices) return 0
+            val curPara = mediaIds[currentIndex].split('|').getOrNull(4)?.toIntOrNull()
+            val ahead = HashSet<Int>()
+            for (idx in (currentIndex + 1) until mediaIds.size) {
+                val para = mediaIds[idx].split('|').getOrNull(4)?.toIntOrNull() ?: continue
+                if (para != curPara) {
+                    ahead.add(para)
+                }
+            }
+            return ahead.size
+        }
     }
 
     /** Keeps one service binding for reader playback; connection errors reach the reader UI. */
