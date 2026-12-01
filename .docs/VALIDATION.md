@@ -6,6 +6,8 @@ Run from the repository root. Use gradlew.bat on Windows and gradlew elsewhere.
 - Lint: `./gradlew.bat :app:lintDebug`
 - Build: `./gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease`
 - Device: `./gradlew.bat :app:connectedDebugAndroidTest`
+- In PowerShell, set `$env:ANDROID_SERIAL = "emulator-5554"` before device tests; existing authentication fixtures clear app state. Verify `adb devices` and boot completion first.
+- Native Orpheus sampler (Windows NDK, x86_64 emulator): `python scripts/test_orpheus_sampler.py --ndk <Android-SDK>/ndk/27.2.12479018 --serial emulator-5554`. Compiles the production sampler and tests token boundaries, text masking, sliced logits and stop tokens.
 
 Core tests cover lyrics and playback refresh policy. App HttpTest covers HTTP behavior. Instrumented suites cover Spotify login, callbacks, music API, callback launch, music catalog, navigation and screenshots. Sources are under core/src/test, app/src/test and app/src/androidTest.
 
