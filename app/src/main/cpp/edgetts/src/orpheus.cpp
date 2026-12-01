@@ -982,43 +982,56 @@ static float* run_talker_kv_bucket(orpheus_context* c, const float* embeds, int 
     return r;
 }
 
-// Greedy argmax over the vocab.
-static int argmax_logits(const float* logits, int n) {
-    int best = 0;
-    float bv = logits[0];
-    for (int i = 1; i < n; i++) {
-        if (logits[i] > bv) {
-            bv = logits[i];
-            best = i;
-        }
-    }
-    return best;
-}
-
-// Zero-alloc top-k + temperature sampler. xorshift64* RNG via *rng_state.
-static int sample_logits(const float* logits, int n, float temperature, int top_k, uint64_t* rng_state) {
+// Zero-alloc top-k + temperature sampler restricted to valid audio/stop tokens.
+static int sample_orpheus_logits(
+    const float* logits,
+    int n,
+    int slice_start,
+    int audio_end_tok,
+    int custom_offset,
+    int custom_count,
+    float temperature,
+    int top_k,
+    uint64_t* rng_state) {
+    auto is_valid_tok = [&](int tok) -> bool {
+        return tok == audio_end_tok ||
+               tok == custom_offset + 2 ||
+               (tok >= custom_offset + 10 && tok < custom_offset + 10 + custom_count);
+    };
     if (temperature <= 0.0f) {
-        return argmax_logits(logits, n);
+        int best = -1;
+        float bv = -INFINITY;
+        for (int i = 0; i < n; i++) {
+            const int tok = slice_start + i;
+            if (!is_valid_tok(tok)) continue;
+            if (logits[i] > bv) {
+                bv = logits[i];
+                best = i;
+            }
+        }
+        return best >= 0 ? (slice_start + best) : audio_end_tok;
     }
     constexpr int kMaxTopK = 64;
     const int k = std::clamp(top_k <= 0 ? kMaxTopK : top_k, 1, std::min(n, kMaxTopK));
     struct Cand {
         float val;
-        int id;
+        int tok;
     };
     Cand top[kMaxTopK];
     int count = 0;
     int min_pos = 0;
     for (int i = 0; i < n; i++) {
+        const int tok = slice_start + i;
+        if (!is_valid_tok(tok)) continue;
         const float v = logits[i];
         if (count < k) {
-            top[count] = {v, i};
+            top[count] = {v, tok};
             if (v < top[min_pos].val) {
                 min_pos = count;
             }
             count++;
         } else if (v > top[min_pos].val) {
-            top[min_pos] = {v, i};
+            top[min_pos] = {v, tok};
             min_pos = 0;
             for (int j = 1; j < k; j++) {
                 if (top[j].val < top[min_pos].val) {
@@ -1026,6 +1039,9 @@ static int sample_logits(const float* logits, int n, float temperature, int top_
                 }
             }
         }
+    }
+    if (count == 0) {
+        return audio_end_tok;
     }
     float max_l = top[0].val;
     for (int i = 1; i < count; i++) {
@@ -1045,7 +1061,7 @@ static int sample_logits(const float* logits, int n, float temperature, int top_
         for (int i = 1; i < count; i++) {
             if (top[i].val > top[best].val) best = i;
         }
-        return top[best].id;
+        return top[best].tok;
     }
     for (int i = 0; i < count; i++) {
         probs[i] = (float)(probs[i] / sum);
@@ -1060,10 +1076,10 @@ static int sample_logits(const float* logits, int n, float temperature, int top_
     for (int i = 0; i < count; i++) {
         cum += probs[i];
         if (r < cum) {
-            return top[i].id;
+            return top[i].tok;
         }
     }
-    return top[count - 1].id;
+    return top[count - 1].tok;
 }
 
 // Build the Orpheus talker prompt:
@@ -1213,7 +1229,16 @@ static int32_t* orpheus_synthesize_codes_from_prompt(struct orpheus_context* ctx
             logits = nullptr;
             break;
         }
-        int tok = ctx->vocab_slice_start + sample_logits(logits, n_logits, ctx->params.temperature, top_k, &ctx->rng_state);
+        int tok = sample_orpheus_logits(
+            logits,
+            n_logits,
+            ctx->vocab_slice_start,
+            (int)hp.audio_end,
+            (int)hp.custom_token_offset,
+            (int)hp.custom_token_count,
+            ctx->params.temperature,
+            top_k,
+            &ctx->rng_state);
         free(logits);
         logits = nullptr;
         if (first_tok < 0) {
@@ -1225,26 +1250,27 @@ static int32_t* orpheus_synthesize_codes_from_prompt(struct orpheus_context* ctx
         if (debug && step < 16) {
             fprintf(stderr, "orpheus[ar]: step=%d tok=%d (custom=%d cb_relative=%d)\n", step, tok,
                     (int)(tok >= (int)hp.custom_token_offset &&
-                          tok < (int)hp.custom_token_offset + (int)hp.custom_token_count),
+                          tok < (int)hp.custom_token_offset + 10 + (int)hp.custom_token_count),
                     tok - (int)hp.custom_token_offset);
         }
 
         if (tok == (int)hp.audio_end || tok == (int)(hp.custom_token_offset + 2)) {
             break;
         }
-        if (tok >= (int)hp.custom_token_offset + 10 && tok < (int)hp.custom_token_offset + (int)hp.custom_token_count) {
+        if (tok >= (int)hp.custom_token_offset + 10 && tok < (int)hp.custom_token_offset + 10 + (int)hp.custom_token_count) {
             custom_ids.push_back(tok);
-            if (custom_ids.size() >= 35 && (custom_ids.size() % 7) == 0) {
+            if (custom_ids.size() >= 56 && (custom_ids.size() % 7) == 0) {
                 const size_t n = custom_ids.size();
                 const int32_t c0 = custom_ids[n - 7];
                 bool stuck = true;
-                for (int r = 1; r < 5; r++) {
+                for (int r = 1; r < 8; r++) {
                     if (custom_ids[n - 7 - r * 7] != c0) {
                         stuck = false;
                         break;
                     }
                 }
                 if (stuck) {
+                    custom_ids.resize(n - 49);
                     break;
                 }
             }
@@ -1305,7 +1331,7 @@ extern "C" int32_t* orpheus_synthesize_codes(struct orpheus_context* ctx, const 
     }
     std::vector<int32_t> prompt_ids = build_prompt_ids(ctx, text);
     const int text_len = (int)std::strlen(text);
-    const int dynamic_cap = std::clamp(text_len * 8 + 112, 140, 1120);
+    const int dynamic_cap = std::clamp(text_len * 12 + 168, 210, 2240);
     return orpheus_synthesize_codes_from_prompt(ctx, prompt_ids, dynamic_cap, text_len, out_n);
 }
 
@@ -1386,6 +1412,15 @@ static float* orpheus_decode_codes_to_pcm(struct orpheus_context* ctx, int32_t* 
     if (!pcm || n_pcm <= 0) {
         return nullptr;
     }
+    // Trim SNAC trailing conv1d boundary transient (512 samples) and apply a 25 ms cosine fade-out.
+    if (n_pcm > 2400) {
+        n_pcm -= 512;
+        const int fade = std::min(600, n_pcm / 4);
+        for (int i = 0; i < fade; i++) {
+            const float w = 0.5f * (1.0f + std::cos(3.14159265f * (float)i / (float)fade));
+            pcm[n_pcm - fade + i] *= w;
+        }
+    }
     if (out_n_samples) {
         *out_n_samples = n_pcm;
     }
@@ -1433,7 +1468,7 @@ extern "C" float* orpheus_synthesize_zero_shot(
     std::vector<int32_t> prompt_ids = build_zero_shot_prompt_ids(
         ctx, ref_transcript, ref_custom_token_nums, n_ref_tokens, target_text);
     const int text_len = (int)std::strlen(target_text);
-    const int dynamic_cap = std::clamp(text_len * 8 + 112, 140, 1120);
+    const int dynamic_cap = std::clamp(text_len * 12 + 168, 210, 2240);
     int n_codes = 0;
     int32_t* codes = orpheus_synthesize_codes_from_prompt(ctx, prompt_ids, dynamic_cap, text_len, &n_codes);
     return orpheus_decode_codes_to_pcm(ctx, codes, n_codes, out_n_samples);
