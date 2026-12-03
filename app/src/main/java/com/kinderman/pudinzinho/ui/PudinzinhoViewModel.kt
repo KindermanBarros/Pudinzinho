@@ -82,7 +82,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     private var controlJob: Job? = null
     private var playbackControlFailure: String? = null
     private val commandRouter = PlaybackCommandRouter(
-        sdkConnected = { container.player.isConnected },
+        sdkConnected = { container.player.isReady },
         connectSdk = { container.player.ensureConnected() },
     )
     private var lastWebRefreshMs = -15_000L

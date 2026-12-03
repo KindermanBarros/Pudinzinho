@@ -23,4 +23,4 @@ TimedLyricsText supplies stable verse ranges for full-popup lyrics; FloatingLyri
 
 Closing the overlay detaches its window without stopping the service or clearing its enabled state; the notification content intent restores the window through a service action. Notification Stop/settings explicitly deactivate it.
 
-PlaybackCommandRouter uses real App Remote connectivity, waits silently when needed and falls back on API missing-device failures for supported controls and queue insertion. Automatic recovery never opens SDK authorization; explicit reconnect does. Late SDK connections clear matching stale playback-control warnings.
+PlaybackCommandRouter uses real App Remote connectivity and an initial SDK state snapshot, waits silently when needed and falls back on API missing-device failures for supported controls and queue insertion. Automatic recovery never opens SDK authorization; explicit reconnect does. Late SDK connections clear matching stale playback-control warnings.
