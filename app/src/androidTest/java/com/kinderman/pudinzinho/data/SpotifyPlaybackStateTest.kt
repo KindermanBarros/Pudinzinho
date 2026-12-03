@@ -28,6 +28,17 @@ class SpotifyPlaybackStateTest {
         assertEquals(40_000L, player.state.value.anchor.positionAt(SystemClock.elapsedRealtime()))
     }
 
+    @Test fun metadataArtworkCanRefreshWithoutUndoingTheCurrentPlaybackPosition() {
+        val player = SpotifyPlayer(context)
+        player.applyWebPlayback(WebPlayback(track, false, 12_000, null, SystemClock.elapsedRealtime()), player.revision)
+        val revision = player.revision
+        player.previewWebSeek(40_000, playing = false)
+        player.applyWebPlayback(WebPlayback(track.copy(imageUrl = "https://example.com/cover.png"), false,
+            12_000, null, SystemClock.elapsedRealtime()), revision)
+        assertEquals("https://example.com/cover.png", player.state.value.track?.imageUrl)
+        assertEquals(40_000L, player.state.value.anchor.positionAt(SystemClock.elapsedRealtime()))
+    }
+
     @Test fun logoutInvalidatesPendingApiResponses() {
         val player = SpotifyPlayer(context)
         val revision = player.revision

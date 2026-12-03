@@ -1,6 +1,7 @@
 package com.kinderman.pudinzinho.ui
 
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.kinderman.pudinzinho.MainActivity
@@ -17,6 +18,22 @@ import org.junit.Rule
 import org.junit.Test
 
 class NavigationSmokeTest {
+    @Test fun navigationUsesIconsWithoutVisibleLabels() {
+        compose.onNodeWithContentDescription("Início").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Descobrir").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Nós duas").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Lembranças").assertIsDisplayed()
+        compose.onNodeWithText("Início").assertDoesNotExist()
+        compose.onNodeWithText("Descobrir").assertDoesNotExist()
+        compose.onNodeWithText("Nós duas").assertDoesNotExist()
+        compose.onNodeWithText("Lembranças").assertDoesNotExist()
+        androidx.test.platform.io.PlatformTestStorageRegistry.getInstance()
+            .openOutputFile("screenshots/navigation-icons.png").use { output ->
+                compose.onRoot().captureToImage().asAndroidBitmap()
+                    .compress(android.graphics.Bitmap.CompressFormat.PNG, 100, output)
+            }
+    }
+
     private val compose = createAndroidComposeRule<MainActivity>()
     private val resetTheme = object : ExternalResource() {
         override fun before() {
@@ -28,7 +45,7 @@ class NavigationSmokeTest {
 
     @Test fun realAppRestoresTheMemoryScreenAndCardAfterActivityRecreation() {
         compose.onNodeWithText("Hey, pudinzinho ♡").assertIsDisplayed()
-        compose.onNodeWithText("Lembranças").performClick()
+        compose.onNodeWithContentDescription("Lembranças").performClick()
         compose.onNodeWithText("Outra lembrança").assertIsDisplayed().performClick()
         val card = compose.onNode(hasContentDescription("Lembrança ", substring = true))
             .fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single()
@@ -45,7 +62,7 @@ class NavigationSmokeTest {
         val store = SecureStore(context)
         store.write("pending", JSONObject().put("state", "browser-return-test")
             .put("verifier", "test-verifier").put("created", System.currentTimeMillis()).toString())
-        compose.onNodeWithText("Lembranças").performClick()
+        compose.onNodeWithContentDescription("Lembranças").performClick()
         context.startActivity(Intent(Intent.ACTION_VIEW,
             Uri.parse("pudinzinho://callback?state=browser-return-test&error=access_denied"))
             .addCategory(Intent.CATEGORY_BROWSABLE).setPackage(context.packageName)

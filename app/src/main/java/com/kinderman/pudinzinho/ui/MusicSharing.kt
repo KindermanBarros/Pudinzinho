@@ -1,6 +1,11 @@
 package com.kinderman.pudinzinho.ui
 
 import android.content.Context
+import android.content.ContextWrapper
+import androidx.activity.ComponentActivity
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -16,11 +21,20 @@ object MusicSharing {
     }
 
     fun shareTrack(context: Context, track: MusicTrack) {
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, "${track.title} — ${track.artist}\n${link(track)}")
+        val owner = generateSequence(context) { (it as? ContextWrapper)?.baseContext }
+            .filterIsInstance<ComponentActivity>().firstOrNull()
+        if (owner == null) {
+            Toast.makeText(context, "Não foi possível compartilhar.", Toast.LENGTH_SHORT).show()
+            return
         }
-        runCatching { context.startActivity(Intent.createChooser(intent, "Compartilhar música")) }
-            .onFailure { Toast.makeText(context, "Não foi possível compartilhar.", Toast.LENGTH_SHORT).show() }
+        owner.lifecycleScope.launch {
+            try {
+                LyricCardSharing.share(context, track, null, "")
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Toast.makeText(context, "Não foi possível compartilhar.", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 }

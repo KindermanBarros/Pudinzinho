@@ -1,6 +1,7 @@
 package com.kinderman.pudinzinho.ui
 
 import androidx.compose.material3.Surface
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.kinderman.pudinzinho.core.Couple
@@ -13,6 +14,40 @@ import org.junit.Test
 
 class MusicCatalogUiTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun collapsedPlayerKeepsMediaControlsAndOneUnlabeledShareAction() {
+        val track = MusicTrack("spotify:track:abc", "Nossa música", "Nós duas", "Álbum", 1000)
+        var previous = 0
+        var toggles = 0
+        var next = 0
+        compose.setContent {
+            PudinzinhoTheme {
+                Surface {
+                    PlayerScreen(AppUiState(partner = Couple.kinderman),
+                        com.kinderman.pudinzinho.data.PlaybackState(connected = true, track = track,
+                            paused = false, canSkipNext = true, canSkipPrevious = true), 0,
+                        { toggles++ }, { previous++ }, { next++ }, {}, {}, {}, {})
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("Compartilhar música e imagem").assertIsDisplayed()
+        compose.onNodeWithText("Imagem da letra").assertDoesNotExist()
+        compose.onNodeWithText("Música").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Música anterior").performClick()
+        compose.onNodeWithContentDescription("Pausar").performClick()
+        compose.onNodeWithContentDescription("Próxima música").performClick()
+        compose.runOnIdle {
+            assertEquals(1, previous)
+            assertEquals(1, toggles)
+            assertEquals(1, next)
+        }
+        compose.onNodeWithText("Abrir no Spotify").assertDoesNotExist()
+        androidx.test.platform.io.PlatformTestStorageRegistry.getInstance()
+            .openOutputFile("screenshots/player-collapsed-controls.png").use { output ->
+                compose.onRoot().captureToImage().asAndroidBitmap()
+                    .compress(android.graphics.Bitmap.CompressFormat.PNG, 100, output)
+            }
+    }
 
     @Test fun catalogSupportsCollectionsRepeatedTracksPlaybackAndPagination() {
         val track = MusicTrack("spotify:track:abc", "Nossa música", "Artista", "Álbum", 180000)
@@ -93,7 +128,7 @@ class MusicCatalogUiTest {
         }
         compose.onNodeWithText("Nossa música favorita").assertIsDisplayed()
         compose.onNodeWithText("Abrir no Spotify").assertDoesNotExist()
-        compose.onNodeWithText("Mostrar controles").performClick()
+        compose.onNodeWithContentDescription("Mostrar controles").performClick()
         compose.onNodeWithText("Abrir no Spotify").assertIsDisplayed()
 
         compose.onNodeWithTag("lyrics-list").performScrollToIndex(1)
@@ -105,7 +140,7 @@ class MusicCatalogUiTest {
         compose.onNodeWithText("Nossa música favorita").assertIsDisplayed()
         compose.onNodeWithText("Abrir no Spotify").assertDoesNotExist()
 
-        compose.onNodeWithText("Mostrar controles").performClick()
+        compose.onNodeWithContentDescription("Mostrar controles").performClick()
         compose.onNodeWithText("Abrir no Spotify").assertIsDisplayed()
     }
 }

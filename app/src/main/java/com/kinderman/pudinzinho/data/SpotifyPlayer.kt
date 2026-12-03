@@ -3,6 +3,9 @@ package com.kinderman.pudinzinho.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.os.SystemClock
+import android.util.LruCache
+import com.kinderman.pudinzinho.core.ArtworkRequestPolicy
+import com.kinderman.pudinzinho.core.ArtworkSource
 import com.kinderman.pudinzinho.BuildConfig
 import com.kinderman.pudinzinho.R
 import com.kinderman.pudinzinho.core.PlaybackAnchor
@@ -33,6 +36,10 @@ class SpotifyPlayer(private val context: Context) {
     private val mutableState = MutableStateFlow(PlaybackState())
     val state = mutableState.asStateFlow()
     private val owners = mutableSetOf<Any>()
+    private val artworkRequests = ArtworkRequestPolicy()
+    private val coverCache = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
+    }
     private var remote: SpotifyAppRemote? = null
 
     /** Keep App Remote alive while either the Activity or the floating service needs it. */
@@ -142,36 +149,61 @@ class SpotifyPlayer(private val context: Context) {
             appRemote.playerApi.seekTo(pending.positionMs).setErrorCallback(::report)
         }
         stateRevision++
-        val track = player.track?.let {
-            MusicTrack(it.uri, it.name, it.artists.joinToString(", ") { artist -> artist.name }, it.album.name, it.duration)
-        }
         val previous = mutableState.value
+        val track = player.track?.let {
+            MusicTrack(it.uri, it.name, it.artists.joinToString(", ") { artist -> artist.name }, it.album.name, it.duration,
+                ArtworkSource.url(it.imageUri?.raw)
+                    ?: previous.track?.takeIf { old -> old.uri == it.uri }?.imageUrl)
+        }
         val changed = previous.track?.uri != track?.uri
         mutableState.value = PlaybackState(
             connected = true, track = track, paused = player.isPaused,
-            cover = if (changed) null else previous.cover,
+            cover = (if (changed) coverCache.get(track?.uri.orEmpty()) else previous.cover)
+                ?.takeUnless { it.isRecycled },
             canSeek = player.playbackRestrictions.canSeek,
             canSkipNext = player.playbackRestrictions.canSkipNext,
             canSkipPrevious = player.playbackRestrictions.canSkipPrev,
             anchor = PlaybackAnchor(player.playbackPosition, SystemClock.elapsedRealtime(),
                 if (player.isPaused) 0f else player.playbackSpeed, track?.durationMs ?: 0),
         )
-        if (changed && track != null) player.track?.imageUri?.let { imageUri ->
-            appRemote.imagesApi.getImage(imageUri).setResultCallback { bitmap ->
-                if (attempt == generation && mutableState.value.track?.uri == track.uri) {
-                    mutableState.value = mutableState.value.copy(cover = bitmap)
+        if (track != null && mutableState.value.cover == null) player.track?.imageUri?.let { imageUri ->
+            if (artworkRequests.begin(track.uri, SystemClock.elapsedRealtime())) {
+                appRemote.imagesApi.getImage(imageUri).setResultCallback { bitmap ->
+                    if (attempt == generation) {
+                        artworkRequests.finish(track.uri, true, SystemClock.elapsedRealtime())
+                        coverCache.put(track.uri, bitmap)
+                        if (mutableState.value.track?.uri == track.uri) {
+                            mutableState.value = mutableState.value.copy(cover = bitmap)
+                        }
+                    }
+                }.setErrorCallback {
+                    if (attempt == generation) {
+                        artworkRequests.finish(track.uri, false, SystemClock.elapsedRealtime())
+                    }
                 }
-            }.setErrorCallback { /* Missing artwork does not stop the player. */ }
+            }
         }
     }
 
     /** The SDK remains authoritative; Web API supplies display data while it is disconnected. */
     fun applyWebPlayback(snapshot: WebPlayback?, expectedRevision: Long) {
+        val currentTrack = mutableState.value.track
+        val webTrack = snapshot?.track
+        if (currentTrack != null && currentTrack.uri == webTrack?.uri && currentTrack.imageUrl.isNullOrBlank()) {
+            ArtworkSource.url(webTrack.imageUrl)?.let { url ->
+                mutableState.value = mutableState.value.copy(track = currentTrack.copy(imageUrl = url))
+            }
+        }
         if (stateRevision != expectedRevision || remote?.isConnected == true) return
         stateRevision++
         val current = mutableState.value
-        val track = snapshot?.track
-        mutableState.value = current.copy(connected = false, track = track, cover = null,
+        val track = snapshot?.track?.let { incoming ->
+            if (incoming.imageUrl.isNullOrBlank() && incoming.uri == current.track?.uri)
+                incoming.copy(imageUrl = current.track.imageUrl) else incoming
+        }
+        mutableState.value = current.copy(connected = false, track = track,
+            cover = (if (current.track?.uri == track?.uri) current.cover else track?.uri?.let(coverCache::get))
+                ?.takeUnless { it.isRecycled },
             paused = snapshot?.playing != true, canSeek = false, canSkipNext = false, canSkipPrevious = false,
             anchor = PlaybackAnchor(snapshot?.progressMs ?: 0L,
                 snapshot?.observedAtMs ?: SystemClock.elapsedRealtime(),
@@ -179,6 +211,7 @@ class SpotifyPlayer(private val context: Context) {
     }
 
     fun disconnect() {
+        artworkRequests.clear()
         pendingSeek = null
         playRequest++
         stateRevision++
@@ -197,7 +230,7 @@ class SpotifyPlayer(private val context: Context) {
     private fun report(error: Throwable) {
         mutableState.value = mutableState.value.copy(error = context.getString(R.string.spotify_control_failed))
     }
-    fun clear() { disconnect(); nextConnectAtMs = 0L; mutableState.value = PlaybackState() }
+    fun clear() { disconnect(); coverCache.evictAll(); nextConnectAtMs = 0L; mutableState.value = PlaybackState() }
     fun play(uri: String) {
         pendingSeek = null
         playRequest++

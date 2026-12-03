@@ -39,6 +39,12 @@ class SpotifyMusicApiTest {
     }
     @After fun cleanup() { store.clear() }
 
+    @Test fun missingArtworkCanBeResolvedFromTrackMetadata() = runBlocking {
+        responses += 200 to track
+        assertEquals("https://example.com/cover.jpg", api.track("spotify:track:${"a".repeat(22)}")?.imageUrl)
+        assertEquals("/v1/tracks/${"a".repeat(22)}", requests.last().url.encodedPath)
+    }
+
     @Test fun queueAddAndOrderedPlaybackUseCorrectPayload() = runBlocking {
         val first = "spotify:track:" + "a".repeat(22)
         val second = "spotify:track:" + "b".repeat(22)

@@ -39,6 +39,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import androidx.compose.ui.res.stringResource
+import com.kinderman.pudinzinho.R
 import com.kinderman.pudinzinho.core.LyricsTimeline
 import com.kinderman.pudinzinho.data.PlaybackState
 import java.util.Locale
@@ -126,8 +128,8 @@ fun PlayerScreen(state: AppUiState, playback: PlaybackState, positionMs: Long,
                 else playback.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (collapsed) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(track.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                        TextButton(onClick = { collapsed = false }) { Text("Mostrar controles") }
+                        CompactTrackHeader(track.title, playback.paused, canControl, canSkipPrevious,
+                            canSkipNext, toggle, previous, next, { collapsed = false })
                     }
                 }
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
@@ -148,15 +150,8 @@ fun PlayerScreen(state: AppUiState, playback: PlaybackState, positionMs: Long,
                     exit = shrinkVertically() + fadeOut(),
                 ) {
                     Column(Modifier.fillMaxWidth()) {
-                        Text(
-                            text = track.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth().clickable { collapsed = false }.padding(vertical = 8.dp),
-                        )
-                        TextButton(onClick = { collapsed = false }) { Text("Mostrar controles") }
+                        CompactTrackHeader(track.title, playback.paused, canControl, canSkipPrevious,
+                            canSkipNext, toggle, previous, next, { collapsed = false })
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                     }
                 }
@@ -179,6 +174,30 @@ fun PlayerScreen(state: AppUiState, playback: PlaybackState, positionMs: Long,
             }
         }
     }
+    }
+}
+
+@Composable
+private fun CompactTrackHeader(
+    title: String, paused: Boolean, canControl: Boolean, canPrevious: Boolean, canNext: Boolean,
+    toggle: () -> Unit, previous: () -> Unit, next: () -> Unit, expand: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        IconButton(onClick = previous, enabled = canPrevious) {
+            Icon(Icons.Rounded.SkipPrevious, stringResource(R.string.media_previous))
+        }
+        IconButton(onClick = toggle, enabled = canControl) {
+            Icon(if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                stringResource(if (paused) R.string.media_play else R.string.media_pause))
+        }
+        IconButton(onClick = next, enabled = canNext) {
+            Icon(Icons.Rounded.SkipNext, stringResource(R.string.media_next))
+        }
+        IconButton(onClick = expand) {
+            Icon(Icons.Rounded.ExpandMore, stringResource(R.string.media_expand))
+        }
     }
 }
 
