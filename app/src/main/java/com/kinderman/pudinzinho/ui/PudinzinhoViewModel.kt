@@ -98,8 +98,8 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
 
     init {
         viewModelScope.launch {
-            playback.distinctUntilChangedBy { it.connected }.collect { current ->
-                if (current.connected) clearPlaybackControlFailure()
+            playback.collect {
+                if (container.player.isReady) clearPlaybackControlFailure()
             }
         }
         viewModelScope.launch {
