@@ -2,7 +2,7 @@
 
 - Date time: 2026-12-03 13:37 America/La_Paz
 - Task objective: Deliver sharing, common saved tracks, compact player, queue tools and opt-in floating lyrics in PR #7 only.
-- Open questions: None; cross-device shared likes require an additional synchronization design. Spotify Development Mode restricts third-party playlists; no native queue reorder API.
+- Open questions: None; cross-device shared likes support explicit snapshot transfer; automatic synchronization is not included. Spotify Development Mode restricts third-party playlists; no native queue reorder API.
 - Shared dependencies and references: D1. Existing Spotify Web API, Compose, Coil, Android Sharesheet and notification APIs; no new dependency. Sources: https://developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide and https://developer.spotify.com/documentation/web-api/reference/add-to-queue
 - Sub-tasks:
     - 1 Sharing and compact player - InAgentValidation
