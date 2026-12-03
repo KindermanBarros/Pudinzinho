@@ -9,9 +9,11 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
@@ -46,11 +48,15 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
     val login = { model.authorizationUri()?.let { openLink(it.toString()) }; Unit }
     fun navigate(screen: Screen) { if (screen != current) backStack.add(screen) }
     PudinzinhoTheme(state.darkMode) {
-        Surface(Modifier.fillMaxSize()) {
+        val visuals = rememberAlbumVisuals(playback, state.darkMode)
+        val displayPlayback = playback.copy(cover = visuals.artwork ?: playback.cover)
+        Surface(Modifier.fillMaxSize(), color = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onSurface) {
+            AlbumAmbientBackground(visuals.palette)
             BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 val wide = maxWidth >= 840.dp
                 Row(Modifier.fillMaxSize()) {
-                    if (wide) NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
+                    if (wide) NavigationRail(containerColor = Color.Transparent) {
                         Spacer(Modifier.height(20.dp))
                         Icon(Icons.Rounded.Favorite, null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.height(28.dp))
@@ -60,9 +66,9 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                             }, icon = { Icon(tab.icon, tab.label) }, alwaysShowLabel = false)
                         }
                     }
-                    Scaffold(modifier = Modifier.weight(1f), containerColor = MaterialTheme.colorScheme.background,
+                    Scaffold(modifier = Modifier.weight(1f), containerColor = Color.Transparent,
                         topBar = {
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (current != Screen.Player) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 if (current == Screen.Player || current == Screen.Settings || current == Screen.Playlist) {
                                     IconButton(onClick = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) }) {
                                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Voltar")
@@ -76,9 +82,11 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                         bottomBar = {
                             Column {
                                 if (playback.track != null && current != Screen.Player) {
-                                    MiniPlayer(playback, model::togglePlayback, playback.connected || state.canControlWebPlayback) { navigate(Screen.Player) }
+                                    MiniPlayer(displayPlayback, model::togglePlayback, playback.connected || state.canControlWebPlayback,
+                                        tint = Color(visuals.palette.glow)) { navigate(Screen.Player) }
                                 }
-                                if (!wide) NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                                if (!wide) NavigationBar(modifier = Modifier.height(56.dp).testTag("main-navigation"), containerColor = Color.Transparent,
+                                    tonalElevation = 0.dp, windowInsets = WindowInsets(0, 0, 0, 0)) {
                                     tabs.forEach { tab ->
                                         NavigationBarItem(selected = current == tab.screen, onClick = {
                                             backStack.clear(); backStack.add(tab.screen)
@@ -113,9 +121,10 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                             }
                                             Screen.Player -> {
                                                 val position by model.position.collectAsStateWithLifecycle()
-                                                PlayerScreen(state, playback, position, model::togglePlayback,
+                                                PlayerScreen(state, displayPlayback, position, model::togglePlayback,
                                                     model::previous, model::next, model::seek, model::adjustOffset,
-                                                    { model.loadLyrics(true) }, model::reconnect, model::seekToLyric)
+                                                    { model.loadLyrics(true) }, model::reconnect, model::seekToLyric,
+                                                    openSettings = { navigate(Screen.Settings) })
                                             }
                                             Screen.Settings -> SettingsScreen(state, model.configured, login, model::logout, model::setDarkMode, openLink, model::clearSharedLikes, model::exportSharedLikes, model::importSharedLikes)
                                         }

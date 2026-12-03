@@ -1,5 +1,6 @@
 package com.kinderman.pudinzinho.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -114,12 +115,16 @@ fun SettingsScreen(state: AppUiState, configured: Boolean, login: () -> Unit, lo
 }
 
 @Composable
-fun MiniPlayer(state: PlaybackState, toggle: () -> Unit, canControl: Boolean = state.connected, open: () -> Unit) {
-    Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.primaryContainer) {
-        Row(Modifier.clickable(onClick = open).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (state.cover != null) Image(state.cover.asImageBitmap(), "Capa da música", Modifier.size(36.dp))
-            else if (state.track?.imageUrl != null) AsyncImage(state.track.imageUrl, "Capa da música", Modifier.size(36.dp))
-            else Icon(Icons.Rounded.MusicNote, null)
+fun MiniPlayer(state: PlaybackState, toggle: () -> Unit, canControl: Boolean = state.connected,
+    tint: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.primaryContainer,
+    open: () -> Unit) {
+    val sheen = MaterialTheme.colorScheme.onSurface
+    Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(24.dp), color = tint.copy(alpha = .4f),
+        border = BorderStroke(1.dp, sheen.copy(alpha = .12f)), tonalElevation = 0.dp) {
+        Row(Modifier.background(Brush.linearGradient(listOf(sheen.copy(alpha = .07f),
+            sheen.copy(alpha = .015f)))).clickable(onClick = open).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            AlbumArtwork(state, size = 36.dp)
             Column(Modifier.weight(1f).padding(12.dp)) {
                 Text(state.track?.title.orEmpty(), maxLines = 1, style = MaterialTheme.typography.titleSmall)
                 Text(state.track?.artist.orEmpty(), maxLines = 1, style = MaterialTheme.typography.bodySmall)

@@ -1,0 +1,113 @@
+package com.kinderman.pudinzinho.ui
+
+import android.graphics.Bitmap
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.painterResource
+import coil.compose.AsyncImage
+import com.kinderman.pudinzinho.R
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import com.kinderman.pudinzinho.PudinzinhoApplication
+import com.kinderman.pudinzinho.core.AlbumPalette
+import com.kinderman.pudinzinho.data.PlaybackState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+internal data class AlbumVisuals(val artwork: Bitmap?, val palette: AlbumPalette)
+
+@Composable
+internal fun rememberAlbumVisuals(playback: PlaybackState, dark: Boolean): AlbumVisuals {
+    val context = LocalContext.current.applicationContext
+    val track = playback.track
+    val fallback = remember(dark) { AlbumPalette.fromPixels(intArrayOf(), dark) }
+    var palette by remember { mutableStateOf(fallback) }
+    var artwork by remember(track?.uri) { mutableStateOf(playback.cover) }
+    LaunchedEffect(track?.uri, track?.imageUrl, playback.cover, dark) {
+        if (track == null) {
+            artwork = null
+            palette = fallback
+        } else {
+            try {
+                val bitmap = (context as PudinzinhoApplication).container.artwork.load(track, playback.cover)
+                artwork = bitmap
+                palette = bitmap?.let { bitmapAlbumPalette(it, dark) } ?: fallback
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                palette = fallback
+            }
+        }
+    }
+    return AlbumVisuals(artwork, palette)
+}
+
+internal suspend fun bitmapAlbumPalette(bitmap: Bitmap, dark: Boolean): AlbumPalette =
+    withContext(Dispatchers.Default) {
+        val software = if (bitmap.config == Bitmap.Config.HARDWARE)
+            requireNotNull(bitmap.copy(Bitmap.Config.ARGB_8888, false)) else bitmap
+        val sample = Bitmap.createScaledBitmap(software, 32, 32, true)
+        try {
+            val pixels = IntArray(32 * 32)
+            sample.getPixels(pixels, 0, 32, 0, 0, 32, 32)
+            AlbumPalette.fromPixels(pixels, dark)
+        } finally {
+            if (sample !== software) sample.recycle()
+            if (software !== bitmap) software.recycle()
+        }
+    }
+
+/** Palette-only ambient light; no continuously running animation or full-resolution blur. */
+@Composable
+internal fun AlbumAmbientBackground(palette: AlbumPalette, modifier: Modifier = Modifier) {
+    val top by animateColorAsState(Color(palette.top), tween(1000), label = "album-top")
+    val bottom by animateColorAsState(Color(palette.bottom), tween(1000), label = "album-bottom")
+    val glow by animateColorAsState(Color(palette.glow), tween(1000), label = "album-glow")
+    Canvas(modifier.fillMaxSize().testTag("album-background")) {
+        drawRect(Brush.verticalGradient(listOf(top, bottom)))
+        drawRect(Brush.radialGradient(listOf(glow.copy(alpha = .7f), Color.Transparent),
+            center = Offset(size.width * .85f, size.height * .15f), radius = size.maxDimension * .8f))
+        drawRect(Brush.radialGradient(listOf(glow.copy(alpha = .4f), Color.Transparent),
+            center = Offset(size.width * .1f, size.height * .85f), radius = size.maxDimension * .65f))
+    }
+}
+
+@Composable
+internal fun AlbumArtwork(
+    playback: PlaybackState,
+    modifier: Modifier = Modifier,
+    size: Dp = 42.dp,
+) {
+    val description = stringResource(R.string.album_art,
+        playback.track?.album.orEmpty())
+    val artModifier = modifier.size(size).clip(RoundedCornerShape(10.dp))
+    val cover = playback.cover?.takeUnless { it.isRecycled }
+    if (cover != null) Image(cover.asImageBitmap(), description, artModifier,
+        contentScale = ContentScale.Crop)
+    else AsyncImage(playback.track?.imageUrl, description, artModifier,
+        placeholder = painterResource(R.drawable.floating_pudding),
+        error = painterResource(R.drawable.floating_pudding),
+        contentScale = ContentScale.Crop)
+}

@@ -119,7 +119,8 @@ object LyricCardSharing {
 }
 
 @Composable
-fun PlayerShareActions(state: AppUiState, playback: PlaybackState, positionMs: Long) {
+fun PlayerShareActions(state: AppUiState, playback: PlaybackState, positionMs: Long,
+    modifier: Modifier = Modifier) {
     val track = playback.track ?: return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -127,7 +128,7 @@ fun PlayerShareActions(state: AppUiState, playback: PlaybackState, positionMs: L
     var error by remember { mutableStateOf<String?>(null) }
     val lines = if (state.lyricsTrackUri == track.uri) state.lyrics?.lines.orEmpty() else emptyList()
     val active = LyricsTimeline.activeLine(lines, positionMs, state.lyricOffsetMs)
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         val description = stringResource(if (sharing) R.string.share_preparing else R.string.share_song_image)
         IconButton(enabled = !sharing, onClick = {
             // Snapshot before asynchronous rendering; playback continues independently.
@@ -150,5 +151,10 @@ fun PlayerShareActions(state: AppUiState, playback: PlaybackState, positionMs: L
             else Icon(Icons.Rounded.Share, description)
         }
     }
-    error?.let { MessageBanner(it, "Fechar") { error = null } }
+    error?.let { message ->
+        AlertDialog(onDismissRequest = { error = null }, text = { Text(message) },
+            confirmButton = { TextButton(onClick = { error = null }) {
+                Text(stringResource(R.string.dismiss))
+            } })
+    }
 }
