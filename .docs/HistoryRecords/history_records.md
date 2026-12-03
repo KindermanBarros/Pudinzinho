@@ -52,3 +52,8 @@ Preserved the existing commits and separated the app/Spotify/memories release at
 **Date time:** 2026-12-03 13:37 America/La_Paz
 
 Added Spotify link and lyric-card image sharing, collapsed player entry, shared saved-track intersection with consented file transfer, native queue add/read and separately editable playback sequence, playlist restriction guidance, and floating lyrics with notification controls. Added API payload, pagination, snapshot and Compose interaction tests. No new dependencies, signing changes or reader files. CI Android pending; real-device Spotify, WhatsApp and overlay checks are not yet verified.
+
+## Floating lyrics polish and Spotify playback consistency
+**Date:** 2026-12-03 · **Time:** 16:23 · America/La_Paz
+
+Polished the app overlay with the existing palette/Pixelify title font, larger lyrics, compact accessible controls, expansion, draggable pudding bubble, pinch/edge resizing and persistent bounded geometry. The service shares SpotifyPlayer state and retains an SDK lease outside the Activity; guarded API fallback, reconnection cooldown and seek revisions prevent stale playback responses. Added core geometry and instrumented gesture/playback regression tests, updated README/context/task records and screenshot verification. CI run 83 on dd20347 passed unit tests, lint, debug/release builds, fixed-signature verification and all 42 Android 15 instrumented tests; seven screenshots exported, with four overlay states visually inspected. All 16 core tests also passed locally in an isolated JVM harness. Local Android CLI/device bootstrap was unavailable; real Spotify authorization/playback/reconnection and overlays over other apps still need physical-device review. PR #7 only; no ebook implementation, merge or release.
