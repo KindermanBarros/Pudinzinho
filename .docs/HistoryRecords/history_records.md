@@ -102,3 +102,8 @@ Recovered agy?s interrupted task. Fixed private Media3 service discovery, retain
 **Date:** 2026-12-01 ? **Time:** 10:11 ? America/La_Paz
 
 Reviewed remaining native sampler, longer token cap, repetition-tail/PCM fade and per-unit Orpheus playback changes at the user?s request. Fixed an excluded ten-token SNAC boundary with a failing-then-passing native NDK/emulator regression; corrected streaming paragraph totals, completion and offline-cache grouping with a failing-then-passing JVM regression. Lookahead remains bounded by distinct paragraphs and highlighting stays paragraph-based. Updated README, task state and VALIDATION, including explicit emulator selection: an earlier run selected the attached Samsung after the emulator disconnected and was stopped; authentication fixtures may have cleared its app auth state. Final core/app unit tests (18 TTS pipeline tests), lintDebug, debug/test/release builds, 36 emulator tests, native sampler tests and screenshot verification (7 exports) pass; adb notification screenshots visually inspected. Real-model speech quality, target-phone speed/thermal behavior and live Spotify flows were not validated. InDevReview. Skills applied: android-cli and testing-setup; prior model/hosting work remains tracked separately.
+
+## Separate app release from ebook development
+**Date time:** 2026-12-03 12:07 America/La_Paz
+
+Preserved the existing commits and separated the app/Spotify/memories release at the last pre-reader implementation checkpoint. Moved the active reader plan and task tracking to the dedicated draft PR. Historical entries remain append-only. CI and device validation of the separated branches are pending.
