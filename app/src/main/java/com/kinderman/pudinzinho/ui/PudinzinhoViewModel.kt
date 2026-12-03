@@ -237,13 +237,15 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     }
     fun reconnect() { if (state.value.partner != null) container.player.connect(showAuthView = true) }
 
-    fun togglePlayback() = runPlaybackControl(
-        sdk = { container.player.toggle() },
-        web = { deviceId ->
-            if (playback.value.paused) container.spotify.resume(deviceId)
-            else container.spotify.pause(deviceId)
-        },
-    )
+    fun togglePlayback() {
+        val pause = !playback.value.paused
+        runPlaybackControl(
+            sdk = { container.player.setPaused(pause) },
+            web = { deviceId ->
+                if (pause) container.spotify.pause(deviceId) else container.spotify.resume(deviceId)
+            },
+        )
+    }
 
     fun next() = runPlaybackControl(
         sdk = { container.player.next() }, web = { container.spotify.next(it) },
