@@ -52,7 +52,7 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
         val displayPlayback = playback.copy(cover = visuals.artwork ?: playback.cover)
         Surface(Modifier.fillMaxSize(), color = Color.Transparent,
             contentColor = MaterialTheme.colorScheme.onSurface) {
-            AlbumAmbientBackground(visuals.palette)
+            key(state.darkMode) { AlbumAmbientBackground(visuals.palette) }
             BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 val wide = maxWidth >= 840.dp
                 Row(Modifier.fillMaxSize()) {

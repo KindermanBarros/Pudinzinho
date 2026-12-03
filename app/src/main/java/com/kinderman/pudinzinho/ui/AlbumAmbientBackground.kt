@@ -43,7 +43,7 @@ internal fun rememberAlbumVisuals(playback: PlaybackState, dark: Boolean): Album
     val context = LocalContext.current.applicationContext
     val track = playback.track
     val fallback = remember(dark) { AlbumPalette.fromPixels(intArrayOf(), dark) }
-    var palette by remember { mutableStateOf(fallback) }
+    var palette by remember(dark) { mutableStateOf(fallback) }
     var artwork by remember(track?.uri) { mutableStateOf(playback.cover) }
     LaunchedEffect(track?.uri, track?.imageUrl, playback.cover, dark) {
         if (track == null) {
