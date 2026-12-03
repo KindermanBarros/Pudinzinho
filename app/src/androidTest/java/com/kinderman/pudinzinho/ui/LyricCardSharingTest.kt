@@ -19,7 +19,7 @@ class LyricCardSharingTest {
         var downloads = 0
         val repository = AlbumArtworkRepository({ "https://example.com/cover.png" }, { downloads++; cover })
         val uri = LyricCardSharing.export(context, track, null, "Nosso verso", repository)
-        val card = context.contentResolver.openInputStream(uri).use { BitmapFactory.decodeStream(it) }
+        val card = requireNotNull(context.contentResolver.openInputStream(uri).use { BitmapFactory.decodeStream(it) })
         assertEquals(1, downloads)
         assertEquals(Color.RED, card.getPixel(120, 120))
         val intent = LyricCardSharing.imageIntent(track, uri)
