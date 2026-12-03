@@ -23,3 +23,9 @@
         - Technology and module changes: documentation and existing CI checks.
         - Definition of done:
             - [ ] CI results recorded; physical Spotify follow-up documented.
+    - 4 Full-popup synchronized lyrics - InAgentValidation
+        - Highlight the active timed verse in full lyrics and scroll it into view on verse changes, seeks and window resize, using the shared playback anchor/offset. Untimed lyrics remain readable.
+        - Dependencies: See D1; existing LyricsTimeline and native text spans/ScrollView.
+        - Technology and module changes: core timed-text ranges; app overlay service/view and regression tests.
+        - Definition of done:
+            - [ ] Timed-text ranges, highlight/scroll behavior and screenshot validated.

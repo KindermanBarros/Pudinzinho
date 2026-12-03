@@ -6,6 +6,11 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import android.widget.ScrollView
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import com.kinderman.pudinzinho.core.TimedLyricsText
+import com.kinderman.pudinzinho.core.LyricLine
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -144,6 +149,38 @@ class FloatingLyricsViewTest {
             assertTrue(scales > 0)
             assertTrue(!full)
         }
+    }
+
+    @Test fun fullLyricsHighlightAndFollowTheActiveVerseIncludingSeekBackwards() {
+        show()
+        val text = TimedLyricsText.from((0..35).map { LyricLine(it * 1000L, "Verso $it da nossa música") })
+        lateinit var verse: TextView
+        lateinit var scroll: ScrollView
+        val active = requireNotNull(text.ranges[20])
+        compose.runOnIdle {
+            full = true
+            update()
+            view.render("Nossa música", "Nós duas", text.text, true, active)
+            verse = descendants(view).filterIsInstance<TextView>().first { it.text.toString() == text.text }
+            scroll = verse.parent as ScrollView
+            val spans = verse.text as Spanned
+            val highlight = spans.getSpans(0, spans.length, ForegroundColorSpan::class.java).single()
+            assertEquals(active.first, spans.getSpanStart(highlight))
+            assertEquals(active.last + 1, spans.getSpanEnd(highlight))
+        }
+        compose.waitUntil(5_000) {
+            val layout = verse.layout
+            layout != null && scroll.scrollY > 0 &&
+                layout.getLineTop(layout.getLineForOffset(active.first)) - scroll.scrollY < scroll.height / 2
+        }
+        capture("floating-full-follow")
+        compose.runOnIdle {
+            view.render("Nossa música", "Nós duas", text.text, false, text.ranges[0])
+            val spans = verse.text as Spanned
+            val highlight = spans.getSpans(0, spans.length, ForegroundColorSpan::class.java).single()
+            assertEquals(0, spans.getSpanStart(highlight))
+        }
+        compose.waitUntil(5_000) { scroll.scrollY == 0 }
     }
 
     @Test fun lightPaletteScreenshot() {
