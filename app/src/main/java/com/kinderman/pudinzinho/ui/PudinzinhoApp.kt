@@ -100,11 +100,14 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                     entry<Screen> { screen ->
                                         when (screen) {
                                             Screen.Home -> HomeScreen(state, login, { navigate(Screen.Memories) }, { navigate(Screen.Search) }, { navigate(Screen.Player) })
-                                            Screen.Search -> SearchScreen(state, model::search, model::play, login, model::browse, model::moreTracks, model::retryTracks)
+                                            Screen.Search -> SearchScreen(state, model::search, { uri -> model.play(uri); navigate(Screen.Player) }, login,
+                                                model::browse, model::moreTracks, model::retryTracks, model::showSharedLikes,
+                                                model::addToQueue, model::addToSequence, model::moveSequence, model::removeSequence,
+                                                model::copyNativeQueue, model::playSequence)
                                             Screen.Together -> TogetherScreen(state, { model.loadPlaylists(true) }, model::play, openLink, login) {
                                                 model.openPlaylist(it); navigate(Screen.Playlist)
                                             }
-                                            Screen.Playlist -> PlaylistTracksScreen(state, model::play, model::moreTracks, model::retryTracks)
+                                            Screen.Playlist -> PlaylistTracksScreen(state, { uri -> model.play(uri); navigate(Screen.Player) }, model::moreTracks, model::retryTracks, model::addToQueue, model::addToSequence)
                                             Screen.Memories -> MemoriesScreen { entry ->
                                                 model.playFromPosition(entry)
                                             }
@@ -114,7 +117,7 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                                     model::previous, model::next, model::seek, model::adjustOffset,
                                                     { model.loadLyrics(true) }, model::reconnect, model::seekToLyric)
                                             }
-                                            Screen.Settings -> SettingsScreen(state, model.configured, login, model::logout, model::setDarkMode, openLink)
+                                            Screen.Settings -> SettingsScreen(state, model.configured, login, model::logout, model::setDarkMode, openLink, model::clearSharedLikes)
                                         }
                                     }
                                 })
@@ -126,7 +129,7 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
     }
     LaunchedEffect(current, state.partner) {
         if (current == Screen.Together) model.loadPlaylists()
-        if (current == Screen.Search && state.collection == com.kinderman.pudinzinho.data.MusicCollection.Playlist)
-            model.browse(com.kinderman.pudinzinho.data.MusicCollection.Search)
+        if (current == Screen.Search && state.partner != null && (state.collection == com.kinderman.pudinzinho.data.MusicCollection.Playlist || (state.collection == com.kinderman.pudinzinho.data.MusicCollection.Saved && state.searchResults.isEmpty() && !state.searching && !state.sharedLikes)))
+            model.browse(com.kinderman.pudinzinho.data.MusicCollection.Saved)
     }
 }

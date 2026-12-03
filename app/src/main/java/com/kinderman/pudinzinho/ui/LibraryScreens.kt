@@ -7,6 +7,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.itemsIndexed
 import com.kinderman.pudinzinho.data.MusicCollection
 import com.kinderman.pudinzinho.data.MusicPlaylist
+import com.kinderman.pudinzinho.data.MusicTrack
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -30,7 +31,10 @@ import coil.compose.AsyncImage
 
 @Composable
 fun SearchScreen(state: AppUiState, search: (String) -> Unit, play: (String) -> Unit, login: () -> Unit,
-    browse: (MusicCollection) -> Unit, more: () -> Unit, retry: () -> Unit) {
+    browse: (MusicCollection) -> Unit, more: () -> Unit, retry: () -> Unit,
+    shared: (Boolean) -> Unit = {}, addQueue: (MusicTrack) -> Unit = {}, addSequence: (MusicTrack) -> Unit = {},
+    moveSequence: (Int, Int) -> Unit = { _, _ -> }, removeSequence: (Int) -> Unit = {},
+    copyQueue: () -> Unit = {}, playSequence: () -> Unit = {}) {
     var query by rememberSaveable { mutableStateOf("") }
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("A nossa trilha", style = MaterialTheme.typography.headlineLarge)
@@ -40,6 +44,17 @@ fun SearchScreen(state: AppUiState, search: (String) -> Unit, play: (String) -> 
             MusicCollection.entries.filter { it != MusicCollection.Playlist }.forEach { source ->
                 FilterChip(selected = state.collection == source, onClick = { browse(source) }, label = { Text(source.label) })
             }
+        }
+        if (state.collection == MusicCollection.Saved) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = !state.sharedLikes, onClick = { shared(false) }, label = { Text("Minhas") })
+                FilterChip(selected = state.sharedLikes, onClick = { shared(true) }, label = { Text("Nossas") })
+            }
+            if (state.sharedLikes) Text("Curtidas em comum das duas contas autorizadas neste aparelho.", style = MaterialTheme.typography.bodySmall)
+        }
+        if (state.collection == MusicCollection.Queue) {
+            QueueDraftPanel(state, moveSequence, removeSequence, copyQueue, playSequence)
+            Text("Fila atual do Spotify", style = MaterialTheme.typography.titleMedium)
         }
         if (state.collection == MusicCollection.Search) {
             OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(),
@@ -53,21 +68,27 @@ fun SearchScreen(state: AppUiState, search: (String) -> Unit, play: (String) -> 
                 TextButton(onClick = retry, enabled = !state.searching) { Text("Atualizar") }
             }
         }
-        TrackResults(state, play, more, retry, Modifier.weight(1f))
+        TrackResults(state, play, more, retry, Modifier.weight(1f), addQueue, addSequence)
     }
 }
 
 @Composable
-fun PlaylistTracksScreen(state: AppUiState, play: (String) -> Unit, more: () -> Unit, retry: () -> Unit) {
+fun PlaylistTracksScreen(state: AppUiState, play: (String) -> Unit, more: () -> Unit, retry: () -> Unit,
+    addQueue: (MusicTrack) -> Unit = {}, addSequence: (MusicTrack) -> Unit = {}) {
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(state.selectedPlaylist?.name ?: "Playlist", style = MaterialTheme.typography.headlineMedium)
-        TextButton(onClick = retry, enabled = !state.searching) { Text("Atualizar músicas") }
-        TrackResults(state, play, more, retry, Modifier.weight(1f))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = retry, enabled = !state.searching) { Text("Atualizar músicas") }
+            val context = LocalContext.current
+            state.selectedPlaylist?.let { playlist -> TextButton(onClick = { MusicSharing.openSpotify(context, playlist.uri) }) { Text("Abrir no Spotify") } }
+        }
+        TrackResults(state, play, more, retry, Modifier.weight(1f), addQueue, addSequence)
     }
 }
 
 @Composable
-private fun TrackResults(state: AppUiState, play: (String) -> Unit, more: () -> Unit, retry: () -> Unit, modifier: Modifier) {
+private fun TrackResults(state: AppUiState, play: (String) -> Unit, more: () -> Unit, retry: () -> Unit, modifier: Modifier, addQueue: (MusicTrack) -> Unit, addSequence: (MusicTrack) -> Unit) {
+    val context = LocalContext.current
     Column(modifier) {
         if (state.searching) LinearProgressIndicator(Modifier.fillMaxWidth())
         state.catalogError?.let { MessageBanner(it, "Tentar novamente", retry) }
@@ -85,7 +106,15 @@ private fun TrackResults(state: AppUiState, play: (String) -> Unit, more: () -> 
                             Text(track.title, style = MaterialTheme.typography.titleMedium)
                             Text(track.artist, style = MaterialTheme.typography.bodySmall)
                         }
-                        Icon(Icons.Rounded.PlayArrow, "Ouvir ${track.title}", tint = MaterialTheme.colorScheme.primary)
+                        Box {
+                            var expanded by remember { mutableStateOf(false) }
+                            IconButton(onClick = { expanded = true }) { Icon(Icons.Rounded.MoreVert, "Opções de ${track.title}") }
+                            DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+                                DropdownMenuItem(text = { Text("Adicionar à fila do Spotify") }, onClick = { expanded = false; addQueue(track) })
+                                DropdownMenuItem(text = { Text("Adicionar à sequência editável") }, onClick = { expanded = false; addSequence(track) })
+                                DropdownMenuItem(text = { Text("Compartilhar música") }, onClick = { expanded = false; MusicSharing.shareTrack(context, track) })
+                            }
+                        }
                     }
                 }
             }
