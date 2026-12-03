@@ -28,7 +28,7 @@ class NavigationSmokeTest {
 
     @Test fun realAppRestoresTheMemoryScreenAndCardAfterActivityRecreation() {
         compose.onNodeWithText("Hey, pudinzinho ♡").assertIsDisplayed()
-        compose.onNodeWithText("Lembranças").performClick()
+        compose.onNode(hasContentDescription("Lembranças") or hasText("Lembranças")).performClick()
         compose.onNodeWithText("Outra lembrança").assertIsDisplayed().performClick()
         val card = compose.onNode(hasContentDescription("Lembrança ", substring = true))
             .fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single()
@@ -45,7 +45,7 @@ class NavigationSmokeTest {
         val store = SecureStore(context)
         store.write("pending", JSONObject().put("state", "browser-return-test")
             .put("verifier", "test-verifier").put("created", System.currentTimeMillis()).toString())
-        compose.onNodeWithText("Lembranças").performClick()
+        compose.onNode(hasContentDescription("Lembranças") or hasText("Lembranças")).performClick()
         context.startActivity(Intent(Intent.ACTION_VIEW,
             Uri.parse("pudinzinho://callback?state=browser-return-test&error=access_denied"))
             .addCategory(Intent.CATEGORY_BROWSABLE).setPackage(context.packageName)

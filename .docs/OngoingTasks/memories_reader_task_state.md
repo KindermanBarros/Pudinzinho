@@ -1,0 +1,73 @@
+# Memories and natural audiobook reader - InDevReview
+
+- Date time: 2026-11-30 15:09 America/La_Paz
+- Task objective: Deliver shared GGML/GGUF (`libedgetts.so`) on-device AI TTS infrastructure (Kokoro-82M + Orpheus-3B + SNAC 24 kHz + baked-in zero-shot Kinderman voice cloning) with Cloudflare R2 / Hugging Face model management, ADPF thermal scheduling, Opus caching, Media3 zero-gap lookahead playback, `AudiobookMediaService`, `TtsBenchmarkScreen`, and the **Leituras** (`LibraryBooksScreen` + `ReaderScreen`) ebook/audiobook reader.
+- Current milestone status: **InDevReview**. Forced `-O3 -DNDEBUG` and `armv8.2-a+dotprod+fp16` on all GGML targets in `CMakeLists.txt`, added fast-start `.wav` (`preferFastWav = true`) on the first spoken clause, `80`-char fast-start clause limit, 2-phrase sliding lookahead (`maxAhead = 2`, `1` when thermal `>= 3`), `engineMutex` + `warmUp` pre-loading on `ReaderScreen`, and chapter-aware bookmark sync. `:core:test`, `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`, `:app:assembleDebugAndroidTest`, `:app:assembleRelease`, `:app:connectedDebugAndroidTest` on `Galaxy_S24_Ultra_API_37`, and `scripts/verify-screenshots.py` all passed.
+- Open questions: None; baked-in zero-shot voice clone reads pre-encoded SNAC prompt assets (`assets/tts/orpheus_voice_pt.json` and `assets/tts/orpheus_voice_en.json`, or WAV fallback) produced by an offline preparation script so the user can drop in their clean PT-BR/EN WAV recordings without any runtime UI recording feature.
+- Resume 2026-11-30 16:00 America/La_Paz: agy stopped at quota exhaustion while investigating missing paragraph notifications and smaller Orpheus weights. Proceeding with an optional Q2_K package under the recovered request to add a smaller Orpheus; existing defaults remain. Published 1B checkpoints require conversion and separate speech validation.
+- Closeout plan: Record developer acceptance of memories as Done; delete only generated transcription/enrichment/audit scratch files and the unusable lock-screen capture; preserve signing material and original references. Commit memory implementation, tests and documentation with sign-off; leave reader source uncommitted. No new dependencies or module changes.
+- Developer approval: User tested memories successfully and approved completion. Memory catalog and playback sub-tasks are Done; reader remains in progress.
+- Playback navigation correction - InProgress: Remove automatic navigation to Screen.Player from the memory tap callback; retain positioned playback and the open card. Verify compilation and capture the memories screen with adb when a device is available. No dependency or module changes.
+- Timing audit - InDevReview: All 60 source timestamps, excerpt continuations and durations reviewed by three lightweight agents. Corrected 18 starts including Passenger to 152890 ms. Added regression tests and linked timing_audit.md. Unit tests, lint and debug/test/release builds pass. Live playback of every track is not verified; original image wording is preserved. No new dependencies.
+- Navigation validation: Callback now stays on Memories; compilation, unit tests and lint pass. Connected physical device was locked at screenshot capture, so that capture does not verify the app UI. Connected instrumented tests were not rerun on the phone because their fixtures clear the live auth store. Full reader task remains InProgress.
+- Current focus: User requested prioritizing all 60 image transcriptions and memory cards. Three lightweight agents inspect IDs 1–20, 21–40 and 41–60; parent resolves recordings/LRC and implements the native card/playback. Reader work remains pending.
+- Progress: All 60 images transcribed with bundled catalog, artwork, native cards and positioned playback implemented. BookSegmenter and bounded EpubParser have six passing JVM tests. SAF, reader UI and speech runtime remain pending. Java is available through Android Studio jbr; emulator Galaxy_S24_Ultra_API_37 is available.
+- Validation checkpoint: core/app unit tests, lintDebug, debug/test/release builds and connectedDebugAndroidTest passed on 2026-11-29. Existing instrumented suites pass; this does not verify unimplemented reader or memory features. Task remains InProgress, not InDevReview.
+- Shared dependencies and references: D1. Existing Compose, Navigation 3, OkHttp, JUnit and Spotify App Remote; reuse without architectural migration; sources: `gradle/libs.versions.toml`, `PLAN.md`. D2. Shared GGML/GGUF (`libedgetts.so`) native engine (minimal `romara-labs/CrispASR` fork, NDK `27.2.12479018`, CMake `3.22.1`) for Kokoro-82M (`Q8_0`/`F16`) and Orpheus-3B (`Q3_K_M`/`IQ4_XS` + `snac-24khz.gguf`) with baked-in zero-shot Kinderman voice clone prompt assets (`assets/tts/orpheus_voice_{pt,en}.json`) and Cloudflare R2 / Hugging Face SHA-256 resumable downloads. D3. Media3 ExoPlayer + `MediaSessionService` (`1.11.1`) with `OpusAudioCache`, `ThermalScheduler` (ADPF), and 2-phrase sliding lookahead.
+- Sub-tasks:
+    - 8 Review remaining Orpheus playback changes - InDevReview
+        - User requested checking and committing all remaining edits: native audio-token sampling mask, longer generation cap, repetition-tail handling and PCM fade; Orpheus playback by synthesis unit with paragraph highlights and bounded paragraph lookahead. Review identified an upper-bound omission of ten valid SNAC tokens; add an emulator-native regression using the existing NDK and correct the range. Correct completed/total paragraph and offline-cache counts to group all streaming units by chapter/paragraph; the regression must reject counting each unit as a paragraph. Run required checks before committing/pushing. Builds and synthetic tests do not establish speech quality.
+        - Dependencies: Existing GGML/SNAC, Media3, thermal policy and JUnit; no added dependencies.
+        - Technology and module changes: Changed native Orpheus inference and app playback planning; no runtime migration.
+        - Definition of done:
+            - [x] Remaining edits reviewed; native sampler and paragraph-progress regressions failed before correction and pass after. All required checks pass; speech-quality/physical-device performance remain unverified.
+    - 6 Paragraph notification regression - InDevReview
+        - Reproduce Media3 service discovery failure with an instrumented test; repair private service discovery and retain/release its controller connection. Show cancellable generation progress for reader playback, request notification permission at reader actions, and verify generation-to-playback notification handoff. Update README and this state; append history after validation.
+        - Dependencies: Existing Media3, Android notifications, coroutines and JUnit/AndroidX test; see D1/D3. No new dependencies.
+        - Technology and module changes: Changed app reader notification lifecycle; no new modules or technology.
+        - Definition of done:
+            - [x] Service regression failed before and passed after; unit tests, lint, debug/test/release builds and 36 emulator tests pass. adb generation/playback screenshots inspected.
+    - 7 Smaller Orpheus investigation - InDevReview
+        - Verify the user-linked AWQ artifact against the native GGUF loader; research smaller GGUF and fewer-parameter alternatives using publisher metadata. Add a verified package only after resolving the model preference; document format, size, quality and unmeasured performance limitations.
+        - Dependencies: Existing GGML and HF model catalog (D2); exact sizes and SHA-256 must come from publisher metadata.
+        - Technology and module changes: Add optional Orpheus-3B Q2_K + existing SNAC package; confirmed GGML Q2_K support. HF revision e2b00302c46af8205f521f60016600aa25a068e6 reports 1,437,127,200 model bytes and SHA-256 1f11731ace630829c5918d9f18a7db0d88eb10514d5dce4d1b169c53ca091aa0. No runtime migration.
+        - Definition of done:
+            - [x] Q2_K catalog metadata verified and regression tested; compatibility and unmeasured quality/speed documented.
+    - 1 Catalog preparation - Done
+        - Transcribe the 60 original images, resolve exact recordings, match LRC timestamps, bundle artwork and catalog, and test completeness and provenance. Update README and module context.
+        - Dependencies: See D1; Spotify and LRCLIB metadata access must be verified.
+        - Technology and module changes: Changed core models and app asset loading.
+        - Definition of done:
+            - [x] All 60 entries match original images and verified recordings.
+    - 2 Positioned playback and native memory cards - Done
+        - Test request payload and pending-seek lifecycle, implement Web API position and confirmed-track App Remote seek, wire ViewModel and glass card with API fallback. Capture light/dark and enlarged-font screenshots.
+        - Dependencies: See D1; requires sub-task 1.
+        - Technology and module changes: Changed app playback and memories UI.
+        - Definition of done:
+            - [x] Developer tested the memories feature and approved it.
+    - 3 Private book import and segmentation - Done
+        - Test and implement bounded EPUB parsing (metadata, cover, TOC/spine chapters) in spine order, MD/TXT chapters and sentence segmentation; import SAF documents atomically into `filesDir/books/<bookId>/` and persist bookmarks and Kindle-inspired reader typography preferences. Update module context.
+        - Dependencies: See D1; Android document APIs and JVM XML/ZIP APIs.
+        - Technology and module changes: Added core book models/parser and app `BookRepository`.
+        - Definition of done:
+            - [x] Supported imports, malformed archives and bookmark restoration tested.
+    - 4 Verified Kokoro & Orpheus model manager, baked-in voice clone, and audio service - InDevReview
+        - Implemented unified `libedgetts.so` GGML/GGUF runtime (`EdgeTtsBridge`), `TtsModelManager` (R2 primary + HF fallback, HTTP `Range` resume, SHA-256), `ThermalScheduler`, `OpusAudioCache`, `TtsPlaybackController` (2-phrase sliding lookahead, `AudioFocus`), and `AudiobookMediaService`.
+        - Dependencies: See D1, D2 and D3.
+        - Technology and module changes: Added `cpp/edgetts`, `data/tts/*`, `Media3` 1.11.1, and `core/OrpheusCodec.kt`; weights excluded from Git/APK.
+        - Definition of done:
+            - [x] PT-BR/EN speech pipeline works offline for both Kokoro and Orpheus (baked-in clone + preset voices) with background controls.
+    - 5 Leituras library, Kindle-inspired reader UI, and complete validation - InDevReview
+        - Added `Leituras` (`LibraryBooksScreen` + `ReaderScreen`), `Aa` control panel, collapsing header, tap-sentence-to-narrate, follow toggle, wide-screen sidebar, and `TtsBenchmarkScreen` in Settings. All unit, lint, build, instrumented UI tests, and screenshot checks pass.
+        - Dependencies: Sub-tasks 3 and 4; see D1.
+        - Technology and module changes: Changed app navigation, Settings and reader UI.
+        - Definition of done:
+            - [x] Required checks and device screenshots pass; handoff is InDevReview.
+
+- Model research: [chatboo AWQ](https://huggingface.co/chatboo/orpheus-3b-0.1-awq-4bit) is a 3B pretrained Safetensors/AutoAWQ artifact, incompatible with this GGUF loader. [Gapeleon PT 1B](https://huggingface.co/Gapeleon/Orpheus-1B-pt) and [edwindn EN 1B](https://huggingface.co/edwindn/orpheus-1b-0.1-finetuned-v3) publish ~2.59 GB Safetensors, not ready-to-load GGUF. Their configs have 16 layers and hidden size 2048; conversion, tokenizer compatibility and speech validation remain necessary. No comparable on-device benchmark established.
+
+- User deferred 1B conversion/hosting to [the Cloudflare follow-up](orpheus_1b_cloudflare_task_state.md). Current handoff covers Q2_K and notification fixes only; user requested commits and push to existing PR #6.
+
+- Resume validation 2026-11-30 16:14 America/La_Paz: all VALIDATION commands pass on Galaxy_S24_Ultra_API_37; screenshot script verifies 7 exports. Additional adb captures of generation and playback notifications are in ignored `.local/notification-validation/`. Q2_K weights were not downloaded or speech-benchmarked on a physical phone; real Spotify authorization/playback/reconnection were not retested.
+
+- All-edits review 2026-12-01 10:11 America/La_Paz: core/app tests, lint, debug/test/release builds, 36 explicitly selected emulator tests, native sampler executable and 7 screenshot exports pass. An earlier automatic device selection targeted the attached Samsung after the emulator disconnected; that run was stopped and authentication state may have been cleared. VALIDATION now requires explicit emulator selection.

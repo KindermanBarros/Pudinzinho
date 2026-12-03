@@ -27,3 +27,9 @@ LRCLIB: https://lrclib.net/docs — consulta por assinatura da gravação.
 lyrics.ovh: https://github.com/NTag/lyrics.ovh — alternativa de texto simples.
 
 A interface mostra o provedor que retornou a letra. Conteúdo de letras não faz parte do repositório; apenas as imagens do presente original estão incluídas.
+
+## Síntese Neural On-Device (EdgeTTS GGML/GGUF)
+
+- **CrispASR** (`romara-labs/CrispASR`, licença MIT): base C++ para inferência Kokoro-82M, Orpheus-3B e decodificador SNAC 24 kHz compilada em `libedgetts.so`.
+- **ggml** (`ggml-org/ggml`, licença MIT): runtime de tensores e quantização compartilhado.
+- **Kokoro-82M** (Apache-2.0), **Orpheus-3B** (Llama 3.2 Community License) e **SNAC 24 kHz** (MIT): pesos GGUF baixados sob demanda pelo usuário em `filesDir/tts/` com verificação SHA-256 (excluídos do Git e do APK).

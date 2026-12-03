@@ -51,6 +51,28 @@ data class AppUiState(
     val lyricsError: String? = null,
     val lyricOffsetMs: Long = 0,
     val darkMode: Boolean = true,
+    val ttsInstalledIds: Set<String> = emptySet(),
+    val ttsDownloadingId: String? = null,
+    val ttsDownloadProgress: Float = 0f,
+    val ttsDownloadedBytes: Long = 0L,
+    val ttsTotalBytes: Long = 0L,
+    val ttsDownloadEta: String? = null,
+    val ttsR2BaseUrl: String = "",
+    val ttsUseGpu: Boolean = false,
+    val ttsBenchmarking: Boolean = false,
+    val ttsLastBenchmark: com.kinderman.pudinzinho.data.tts.TtsBenchmarkResult? = null,
+    val ttsError: String? = null,
+    val books: List<com.kinderman.pudinzinho.data.BookSummary> = emptyList(),
+    val bookBookmarks: Map<String, com.kinderman.pudinzinho.data.BookBookmark> = emptyMap(),
+    val bookPreRenderSummaries: Map<String, com.kinderman.pudinzinho.data.tts.BookPreRenderSummary> = emptyMap(),
+    val booksLoading: Boolean = false,
+    val booksError: String? = null,
+    val activeBook: com.kinderman.pudinzinho.data.StoredBook? = null,
+    val readerChapterIndex: Int = 0,
+    val readerStyle: ReaderStyleState = ReaderStyleState(),
+    val readerPackageId: String = "kokoro-q8",
+    val readerVoiceId: String = "pf_dora",
+    val readerSpeed: Float = 1.0f,
 )
 
 class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
@@ -447,6 +469,433 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         container.auth.logout()
         loadedPlaylists = false
         mutableState.value = AppUiState(restoring = false, darkMode = state.value.darkMode)
+    }
+
+    val ttsPackages get() = container.ttsModels.listPackages()
+    val ttsPlayback = container.ttsController.state
+    val ttsPreRender = container.ttsController.preRenderState
+
+    fun loadBooks() {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            mutableState.update { it.copy(booksLoading = true, booksError = null) }
+            val list = container.books.listBooks()
+            val marks = list.mapNotNull { b -> container.books.getBookmark(b.id)?.let { b.id to it } }.toMap()
+            val st = state.value
+            val pkgId = if (st.readerPackageId in st.ttsInstalledIds) st.readerPackageId
+            else st.ttsInstalledIds.firstOrNull()
+            val summaries = if (pkgId != null) {
+                list.mapNotNull { b ->
+                    container.books.loadBook(b.id)?.let { loaded ->
+                        b.id to container.ttsController.inspectBookPreRender(loaded, pkgId, st.readerVoiceId, st.readerSpeed)
+                    }
+                }.toMap()
+            } else emptyMap()
+            mutableState.update {
+                it.copy(
+                    books = list,
+                    bookBookmarks = marks,
+                    bookPreRenderSummaries = summaries,
+                    booksLoading = false,
+                )
+            }
+        }
+    }
+
+    fun startBookPreRender(bookId: String? = null) {
+        val st = state.value
+        val pkgId = if (st.readerPackageId in st.ttsInstalledIds) st.readerPackageId
+        else st.ttsInstalledIds.firstOrNull() ?: return
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val targetBook = when {
+                bookId != null && st.activeBook?.summary?.id == bookId -> st.activeBook
+                bookId != null -> container.books.loadBook(bookId)
+                else -> st.activeBook
+            } ?: return@launch
+            container.ttsController.preRenderBook(
+                scope = viewModelScope,
+                book = targetBook,
+                packageId = pkgId,
+                voiceId = st.readerVoiceId,
+                speed = st.readerSpeed,
+                useGpu = st.ttsUseGpu,
+            ) { summary ->
+                mutableState.update {
+                    it.copy(bookPreRenderSummaries = it.bookPreRenderSummaries + (summary.bookId to summary))
+                }
+            }
+        }
+    }
+
+    fun cancelBookPreRender() {
+        container.ttsController.cancelPreRender()
+    }
+
+    fun importBookUri(uri: Uri, onImported: () -> Unit = {}) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            mutableState.update { it.copy(booksLoading = true, booksError = null) }
+            runCatching {
+                val summary = container.books.importUri(container.applicationContext, uri)
+                val loaded = container.books.loadBook(summary.id)
+                val list = container.books.listBooks()
+                val marks = list.mapNotNull { b -> container.books.getBookmark(b.id)?.let { b.id to it } }.toMap()
+                Triple(loaded, list, marks)
+            }.onSuccess { (loaded, list, marks) ->
+                mutableState.update {
+                    val autoVoice = if (loaded != null && it.readerPackageId.startsWith("kokoro")) {
+                        if (loaded.summary.language.startsWith("en")) "af_heart" else "pf_dora"
+                    } else it.readerVoiceId
+                    it.copy(
+                        books = list,
+                        bookBookmarks = marks,
+                        activeBook = loaded,
+                        readerChapterIndex = 0,
+                        readerVoiceId = autoVoice,
+                        booksLoading = false,
+                        booksError = null,
+                    )
+                }
+                if (loaded != null) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { onImported() }
+                }
+            }.onFailure { e ->
+                mutableState.update {
+                    it.copy(booksLoading = false, booksError = e.message ?: "Não foi possível importar o livro.")
+                }
+            }
+        }
+    }
+
+    fun openBook(bookId: String, onOpened: () -> Unit) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val loaded = container.books.loadBook(bookId) ?: return@launch
+            val mark = container.books.getBookmark(bookId)
+            val chapterIdx = (mark?.chapterIndex ?: 0).coerceIn(0, (loaded.chapters.size - 1).coerceAtLeast(0))
+            mutableState.update {
+                val autoVoice = if (it.readerPackageId.startsWith("kokoro")) {
+                    if (loaded.summary.language.startsWith("en")) "af_heart" else "pf_dora"
+                } else it.readerVoiceId
+                it.copy(
+                    activeBook = loaded,
+                    readerChapterIndex = chapterIdx,
+                    readerVoiceId = autoVoice,
+                    booksError = null,
+                )
+            }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { onOpened() }
+        }
+    }
+
+    fun deleteBook(bookId: String) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            container.books.deleteBook(bookId)
+            if (state.value.activeBook?.summary?.id == bookId) {
+                mutableState.update { it.copy(activeBook = null) }
+            }
+            loadBooks()
+        }
+    }
+
+    fun selectBookChapter(chapterIndex: Int) {
+        if (container.ttsController.isBusyGenerating() || state.value.ttsBenchmarking) return
+        val book = state.value.activeBook ?: return
+        val clamped = chapterIndex.coerceIn(0, (book.chapters.size - 1).coerceAtLeast(0))
+        val mark = com.kinderman.pudinzinho.data.BookBookmark(book.summary.id, chapterIndex = clamped)
+        mutableState.update {
+            it.copy(
+                readerChapterIndex = clamped,
+                bookBookmarks = it.bookBookmarks + (book.summary.id to mark),
+            )
+        }
+        container.books.saveBookmark(mark)
+    }
+
+    fun updateReaderStyle(style: ReaderStyleState) {
+        mutableState.update { it.copy(readerStyle = style) }
+    }
+
+    fun setReaderTtsPackage(packageId: String) {
+        if (container.ttsController.isBusyGenerating() || state.value.ttsBenchmarking) return
+        val defaultVoice = if (packageId.startsWith("orpheus")) "kinderman" else "pf_dora"
+        mutableState.update { it.copy(readerPackageId = packageId, readerVoiceId = defaultVoice) }
+    }
+
+    fun setReaderTtsVoice(voiceId: String) {
+        if (container.ttsController.isBusyGenerating() || state.value.ttsBenchmarking) return
+        mutableState.update { it.copy(readerVoiceId = voiceId) }
+    }
+
+    fun cycleReaderSpeed() {
+        if (container.ttsController.isBusyGenerating() || state.value.ttsBenchmarking) return
+        val speeds = listOf(0.75f, 1.0f, 1.25f, 1.5f)
+        val cur = state.value.readerSpeed
+        val idx = speeds.indexOfFirst { kotlin.math.abs(it - cur) < 0.05f }
+        val next = speeds[(idx + 1) % speeds.size]
+        mutableState.update { it.copy(readerSpeed = next) }
+    }
+
+    fun narrateFromSentence(sentenceGlobalIndex: Int? = null) {
+        if (container.ttsController.isBusyGenerating() || state.value.ttsBenchmarking) return
+        val st = state.value
+        val book = st.activeBook ?: return
+        val pkgId = if (st.readerPackageId in st.ttsInstalledIds) st.readerPackageId
+        else st.ttsInstalledIds.firstOrNull() ?: return
+        container.ttsController.narrateBook(
+            scope = viewModelScope,
+            book = book,
+            chapterIndex = st.readerChapterIndex,
+            startGlobalSentenceIndex = sentenceGlobalIndex,
+            packageId = pkgId,
+            voiceId = st.readerVoiceId,
+            speed = st.readerSpeed,
+            useGpu = st.ttsUseGpu,
+        ) { bookId, chIdx, sentIdx ->
+            val mark = com.kinderman.pudinzinho.data.BookBookmark(
+                bookId = bookId,
+                chapterIndex = chIdx,
+                sentenceIndex = sentIdx,
+            )
+            container.books.saveBookmark(mark)
+            mutableState.update {
+                it.copy(
+                    readerChapterIndex = chIdx,
+                    bookBookmarks = it.bookBookmarks + (bookId to mark),
+                )
+            }
+        }
+    }
+
+    fun warmUpReaderTts() {
+        val st = state.value
+        val book = st.activeBook ?: return
+        val pkgId = if (st.readerPackageId in st.ttsInstalledIds) st.readerPackageId
+        else st.ttsInstalledIds.firstOrNull() ?: return
+        container.ttsController.warmUp(
+            scope = viewModelScope,
+            packageId = pkgId,
+            voiceId = st.readerVoiceId,
+            language = book.summary.language.ifBlank { "pt-br" },
+            useGpu = st.ttsUseGpu,
+        )
+    }
+
+    fun toggleBookNarration() {
+        val tts = ttsPlayback.value
+        val st = state.value
+        val book = st.activeBook ?: return
+        if (tts.activeBookId == book.summary.id && (tts.isPlaying || tts.isSynthesizing)) {
+            container.ttsController.togglePlayPause()
+        } else {
+            val mark = st.bookBookmarks[book.summary.id]
+            val startSentence = mark?.takeIf { it.chapterIndex == st.readerChapterIndex }?.sentenceIndex
+            narrateFromSentence(startSentence)
+        }
+    }
+
+    fun nextBookSentence() {
+        if (container.ttsController.isBusyGenerating()) return
+        container.ttsController.nextSentence()
+    }
+
+    fun previousBookSentence() {
+        if (container.ttsController.isBusyGenerating()) return
+        container.ttsController.previousSentence()
+    }
+
+    fun cancelBookGeneration() = container.ttsController.cancelGeneration()
+
+    fun refreshTtsPackages() {
+        val installed = container.ttsModels.listPackages()
+            .filter { container.ttsModels.isInstalled(it.id) }
+            .map { it.id }
+            .toSet()
+        mutableState.update {
+            it.copy(
+                ttsInstalledIds = installed,
+                ttsR2BaseUrl = container.ttsModels.r2BaseUrl,
+            )
+        }
+    }
+
+    fun setTtsR2BaseUrl(url: String) {
+        val clean = url.trim()
+        container.preferences.edit().putString("tts_r2_base_url", clean).apply()
+        container.ttsModels.r2BaseUrl = clean
+        mutableState.update { it.copy(ttsR2BaseUrl = clean) }
+    }
+
+    fun setTtsUseGpu(enabled: Boolean) {
+        if (container.ttsController.isBusyGenerating() || state.value.ttsBenchmarking) return
+        mutableState.update { it.copy(ttsUseGpu = enabled) }
+    }
+
+    private var ttsDownloadJob: Job? = null
+
+    fun downloadTtsPackage(packageId: String) {
+        if (state.value.ttsDownloadingId != null) return
+        val pkg = ttsPackages.firstOrNull { it.id == packageId }
+        val pkgTotal = pkg?.totalSizeBytes ?: 0L
+        val pkgTitle = pkg?.title ?: packageId
+        val appCtx = container.applicationContext
+        ttsDownloadJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val etaTracker = com.kinderman.pudinzinho.core.EtaTracker().apply {
+                reset(0L, SystemClock.elapsedRealtime())
+            }
+            container.ttsModels.updateDownloadState(
+                com.kinderman.pudinzinho.data.tts.TtsModelManager.DownloadUiState(
+                    packageId = packageId,
+                    title = pkgTitle,
+                    progress = 0f,
+                    downloadedBytes = 0L,
+                    totalBytes = pkgTotal,
+                    etaText = null,
+                ),
+            )
+            com.kinderman.pudinzinho.data.tts.TtsBackgroundTaskService.startDownload(appCtx, pkgTitle)
+            mutableState.update {
+                it.copy(
+                    ttsDownloadingId = packageId,
+                    ttsDownloadProgress = 0f,
+                    ttsDownloadedBytes = 0L,
+                    ttsTotalBytes = pkgTotal,
+                    ttsDownloadEta = null,
+                    ttsError = null,
+                )
+            }
+            var lastEmitMs = 0L
+            try {
+                val result = container.ttsModels.installBlocking(
+                    packageId = packageId,
+                    isCancelled = { coroutineContext[Job]?.isActive != true },
+                ) { done, total ->
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastEmitMs >= 120L || done >= total) {
+                        lastEmitMs = now
+                        val eta = etaTracker.update(done, total, now)
+                        container.ttsModels.updateDownloadState(
+                            com.kinderman.pudinzinho.data.tts.TtsModelManager.DownloadUiState(
+                                packageId = packageId,
+                                title = pkgTitle,
+                                progress = eta.fraction,
+                                downloadedBytes = done,
+                                totalBytes = total,
+                                etaText = eta.formattedEta,
+                            ),
+                        )
+                        mutableState.update {
+                            it.copy(
+                                ttsDownloadProgress = eta.fraction,
+                                ttsDownloadedBytes = done,
+                                ttsTotalBytes = total,
+                                ttsDownloadEta = eta.formattedEta,
+                            )
+                        }
+                        com.kinderman.pudinzinho.data.tts.ProgressNotificationHelper.notifyModelDownload(
+                            context = appCtx,
+                            title = pkgTitle,
+                            downloadedBytes = done,
+                            totalBytes = total,
+                            etaText = eta.formattedEta,
+                        )
+                    }
+                }
+                val err = result.exceptionOrNull()?.message
+                container.ttsModels.updateDownloadState(com.kinderman.pudinzinho.data.tts.TtsModelManager.DownloadUiState())
+                mutableState.update {
+                    it.copy(
+                        ttsDownloadingId = null,
+                        ttsDownloadProgress = 0f,
+                        ttsDownloadedBytes = 0L,
+                        ttsTotalBytes = 0L,
+                        ttsDownloadEta = null,
+                        ttsError = err,
+                    )
+                }
+                com.kinderman.pudinzinho.data.tts.ProgressNotificationHelper.notifyModelDownloadFinished(
+                    context = appCtx,
+                    title = pkgTitle,
+                    success = result.isSuccess,
+                    error = err,
+                )
+                com.kinderman.pudinzinho.data.tts.TtsBackgroundTaskService.stop(appCtx)
+                refreshTtsPackages()
+            } catch (c: CancellationException) {
+                container.ttsModels.updateDownloadState(com.kinderman.pudinzinho.data.tts.TtsModelManager.DownloadUiState())
+                mutableState.update {
+                    it.copy(
+                        ttsDownloadingId = null,
+                        ttsDownloadProgress = 0f,
+                        ttsDownloadedBytes = 0L,
+                        ttsTotalBytes = 0L,
+                        ttsDownloadEta = null,
+                    )
+                }
+                com.kinderman.pudinzinho.data.tts.ProgressNotificationHelper.cancelNotification(
+                    appCtx,
+                    com.kinderman.pudinzinho.data.tts.ProgressNotificationHelper.NOTIFICATION_ID_MODEL_DOWNLOAD,
+                )
+                com.kinderman.pudinzinho.data.tts.TtsBackgroundTaskService.stop(appCtx)
+                throw c
+            }
+        }
+    }
+
+    fun cancelTtsDownload() {
+        container.ttsModels.requestCancelActiveDownload()
+        ttsDownloadJob?.cancel()
+        ttsDownloadJob = null
+        mutableState.update {
+            it.copy(
+                ttsDownloadingId = null,
+                ttsDownloadProgress = 0f,
+                ttsDownloadedBytes = 0L,
+                ttsTotalBytes = 0L,
+                ttsDownloadEta = null,
+            )
+        }
+        com.kinderman.pudinzinho.data.tts.ProgressNotificationHelper.cancelNotification(
+            container.applicationContext,
+            com.kinderman.pudinzinho.data.tts.ProgressNotificationHelper.NOTIFICATION_ID_MODEL_DOWNLOAD,
+        )
+        com.kinderman.pudinzinho.data.tts.TtsBackgroundTaskService.stop(container.applicationContext)
+    }
+
+    fun deleteTtsPackage(packageId: String) {
+        if (container.ttsController.isBusyGenerating() || state.value.ttsBenchmarking) return
+        container.ttsModels.deletePackage(packageId)
+        refreshTtsPackages()
+    }
+
+    fun speakTtsSample(packageId: String, voiceId: String, language: String) {
+        if (container.ttsController.isBusyGenerating() || state.value.ttsBenchmarking) return
+        val sample = if (language.startsWith("pt")) {
+            "Não há distância que apague o que sentimos em cada lembrança nossa."
+        } else {
+            "There is no distance that can fade what we feel in every memory."
+        }
+        container.ttsController.speakSample(
+            scope = viewModelScope,
+            text = sample,
+            packageId = packageId,
+            voiceId = voiceId,
+            language = language,
+            speed = 1.0f,
+            useGpu = state.value.ttsUseGpu,
+        )
+    }
+
+    fun runTtsBenchmark(packageId: String, voiceId: String, language: String) {
+        if (state.value.ttsBenchmarking || container.ttsController.isBusyGenerating()) return
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            mutableState.update { it.copy(ttsBenchmarking = true, ttsError = null) }
+            val res = container.ttsBenchmark.runBenchmark(packageId, voiceId, language, state.value.ttsUseGpu)
+            mutableState.update {
+                it.copy(
+                    ttsBenchmarking = false,
+                    ttsLastBenchmark = res.getOrNull() ?: it.ttsLastBenchmark,
+                    ttsError = res.exceptionOrNull()?.message,
+                )
+            }
+        }
     }
 
     private suspend fun runAction(block: suspend () -> Unit) {
