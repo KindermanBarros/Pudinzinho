@@ -51,6 +51,7 @@ data class AppUiState(
     val playlists: List<MusicPlaylist> = emptyList(),
     val loadingPlaylists: Boolean = false,
     val lyrics: LyricsDocument? = null,
+    val lyricsTrackUri: String? = null,
     val lyricsLoading: Boolean = false,
     val lyricsError: String? = null,
     val lyricOffsetMs: Long = 0,
@@ -91,7 +92,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
             container.auth.state.collect { authState ->
                 if (!authState.hasToken) {
                     if (mutableState.value.partner != null) {
-                        searchJob?.cancel(); lyricsJob?.cancel(); playlistsJob?.cancel(); webPlaybackJob?.cancel()
+                        searchJob?.cancel(); lyricsJob?.cancel(); playlistsJob?.cancel(); webPlaybackJob?.cancel(); queueJob?.cancel()
                         container.player.clear()
                         loadedPlaylists = false
                         mutableState.update { current ->
@@ -135,7 +136,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
             playback.distinctUntilChangedBy { it.track?.uri }.collectLatest { state ->
                 lyricsJob?.cancel()
                 val offset = state.track?.let { container.preferences.getLong("offset:${it.uri}", 0) } ?: 0
-                mutableState.update { it.copy(lyrics = null, lyricsError = null, lyricOffsetMs = offset, lyricsLoading = false) }
+                mutableState.update { it.copy(lyrics = null, lyricsTrackUri = null, lyricsError = null, lyricOffsetMs = offset, lyricsLoading = false) }
                 if (state.track != null) loadLyrics()
             }
         }
@@ -162,7 +163,14 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     private suspend fun identify() {
+        val previous = state.value.partner
         val partner = container.spotify.currentPartner()
+        if (previous != null && previous != partner) {
+            searchJob?.cancel(); lyricsJob?.cancel(); playlistsJob?.cancel(); webPlaybackJob?.cancel(); queueJob?.cancel(); controlJob?.cancel()
+            container.player.clear()
+            loadedPlaylists = false
+            mutableState.update { AppUiState(partner = partner, restoring = it.restoring, busy = it.busy, darkMode = it.darkMode) }
+        }
         mutableState.update { it.copy(partner = partner, error = null,
             needsMusicAuthorization = container.auth.needsMusicAuthorization()) }
         if (foreground) {
@@ -407,7 +415,8 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun addToSequence(track: MusicTrack) {
-        mutableState.update { it.copy(queueDraft = (it.queueDraft + track).take(100)) }
+        if (state.value.queueDraft.size >= 100) { reportError("A sequência aceita até 100 músicas."); return }
+        mutableState.update { it.copy(queueDraft = it.queueDraft + track) }
     }
 
     fun moveSequence(index: Int, delta: Int) {
@@ -498,10 +507,10 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         val track = playback.value.track ?: return
         lyricsJob?.cancel()
         lyricsJob = viewModelScope.launch {
-            mutableState.update { it.copy(lyricsLoading = true, lyricsError = null) }
+            mutableState.update { it.copy(lyricsLoading = true, lyricsError = null, lyricsTrackUri = null) }
             try {
                 val lyrics = container.lyrics.find(track, refresh)
-                mutableState.update { it.copy(lyrics = lyrics, lyricsLoading = false) }
+                if (playback.value.track?.uri == track.uri) mutableState.update { it.copy(lyrics = lyrics, lyricsTrackUri = track.uri, lyricsLoading = false) }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 mutableState.update { it.copy(lyricsLoading = false, lyricsError = e.message ?: "Não foi possível buscar a letra.") }
