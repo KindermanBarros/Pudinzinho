@@ -39,4 +39,6 @@
     <string name="media_play">Reproduzir</string>
     <string name="media_pause">Pausar</string>
     <string name="media_expand">Mostrar controles</string>
+    <string name="floating_hide">Fechar janela</string>
+    <string name="floating_hidden">Janela fechada · toque para reabrir</string>
 </resources>
