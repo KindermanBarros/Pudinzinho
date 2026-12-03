@@ -61,4 +61,3 @@ Plan every task that modifies files before you edit anything. Questions and read
 
 | Task | File | Started |
 |---|---|---|
-| Memories and audiobook reader | [State](OngoingTasks/memories_reader_task_state.md) | 2026-11-29 21:42 America/La_Paz |
