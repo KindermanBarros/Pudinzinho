@@ -43,17 +43,19 @@ class SpotifyPlayer(private val context: Context) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
     private var remote: SpotifyAppRemote? = null
+    private var playerStateReady = false
     val isConnected: Boolean get() = remote?.isConnected == true
+    val isReady: Boolean get() = isConnected && playerStateReady
 
-    /** Recover silently; user-triggered authentication remains in connect(showAuthView = true). */
+    /** Wait for connection and initial restrictions silently; explicit connect may show authentication. */
     suspend fun ensureConnected(timeoutMs: Long = 8_000): Boolean {
-        if (isConnected) return true
+        if (isReady) return true
         connect(showAuthView = false)
-        if (!mutableState.value.connecting) return isConnected
+        if (!mutableState.value.connecting && !isConnected) return false
         withTimeoutOrNull(timeoutMs) {
-            state.first { isConnected || !it.connecting }
+            state.first { isReady || (!it.connecting && !isConnected) }
         }
-        return isConnected
+        return isReady
     }
 
 
@@ -172,6 +174,7 @@ class SpotifyPlayer(private val context: Context) {
                     ?: previous.track?.takeIf { old -> old.uri == it.uri }?.imageUrl)
         }
         val changed = previous.track?.uri != track?.uri
+        playerStateReady = true
         mutableState.value = PlaybackState(
             connected = true, track = track, paused = player.isPaused,
             cover = (if (changed) coverCache.get(track?.uri.orEmpty()) else previous.cover)
@@ -227,6 +230,7 @@ class SpotifyPlayer(private val context: Context) {
     }
 
     fun disconnect() {
+        playerStateReady = false
         artworkRequests.clear()
         pendingSeek = null
         playRequest++
