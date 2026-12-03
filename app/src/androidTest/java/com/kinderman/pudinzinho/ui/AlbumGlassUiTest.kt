@@ -62,6 +62,13 @@ class AlbumGlassUiTest {
         val after = image.getPixel(2, navigation.top.toInt() + 4)
         assertTrue(abs(Color.red(before) - Color.red(after)) + abs(Color.green(before) - Color.green(after)) +
             abs(Color.blue(before) - Color.blue(after)) < 24)
+        if (navigation.bottom.toInt() + 4 < image.height) {
+            val aboveSystem = image.getPixel(2, navigation.bottom.toInt() - 4)
+            val belowSystem = image.getPixel(2, navigation.bottom.toInt() + 4)
+            assertTrue(abs(Color.red(aboveSystem) - Color.red(belowSystem)) +
+                abs(Color.green(aboveSystem) - Color.green(belowSystem)) +
+                abs(Color.blue(aboveSystem) - Color.blue(belowSystem)) < 24)
+        }
         capture("player-album-warm")
         val cool = warm.copy(uri = "spotify:track:${"b".repeat(22)}", album = "Álbum frio",
             imageUrl = artwork("cool-cover", Color.rgb(35, 55, 215)))
