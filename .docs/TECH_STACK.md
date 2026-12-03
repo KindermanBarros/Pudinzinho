@@ -24,3 +24,5 @@ README mentions SDK 36; current build uses 37. This setup changes no build confi
 Windows commands: `./gradlew.bat :app:assembleDebug`, `./gradlew.bat :app:assembleRelease`, `./gradlew.bat :app:installDebug`. Other systems use `./gradlew`. APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
 Checks: [VALIDATION](VALIDATION.md). Signing and setup details: [README](../README.md).
+
+Music sharing uses Android Sharesheet/FileProvider and Canvas; floating lyrics use WindowManager TYPE_APPLICATION_OVERLAY and a special-use foreground service with notification controls. No new third-party dependencies.

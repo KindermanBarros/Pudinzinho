@@ -1,0 +1,25 @@
+# App music experience and floating lyrics - InAgentValidation
+
+- Date time: 2026-12-03 13:37 America/La_Paz
+- Task objective: Deliver sharing, common saved tracks, compact player, queue tools and opt-in floating lyrics in PR #7 only.
+- Open questions: None; cross-device shared likes require an additional synchronization design. Spotify Development Mode restricts third-party playlists; no native queue reorder API.
+- Shared dependencies and references: D1. Existing Spotify Web API, Compose, Coil, Android Sharesheet and notification APIs; no new dependency. Sources: https://developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide and https://developer.spotify.com/documentation/web-api/reference/add-to-queue
+- Sub-tasks:
+    - 1 Sharing and compact player - InAgentValidation
+        - Capture active timed lines at tap, render private cache PNG, share with temporary URI grant and collapse compact header.
+        - Dependencies: See D1.
+        - Technology and module changes: app UI, FileProvider.
+        - Definition of done:
+            - [ ] Build and device sharesheet validation; inspect exported card.
+    - 2 Shared likes and queue - InAgentValidation
+        - Fetch complete saved tracks under each account; intersect opt-in local snapshots. Browse native queue and edit a separate sequence.
+        - Dependencies: See D1.
+        - Technology and module changes: app repository, ViewModel, UI and local preferences.
+        - Definition of done:
+            - [ ] Test both accounts, pagination, ordering and unsupported playlist guidance.
+    - 3 Floating lyrics - InAgentValidation
+        - User grants overlay and notifications; service polls playback and supports minimize, restore and stop.
+        - Dependencies: See D1.
+        - Technology and module changes: Android special-use foreground service and overlay permissions.
+        - Definition of done:
+            - [ ] CI passes; verify foreground service and notification actions on real phone.
