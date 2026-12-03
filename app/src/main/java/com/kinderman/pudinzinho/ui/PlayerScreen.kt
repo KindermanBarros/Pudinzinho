@@ -121,7 +121,7 @@ fun PlayerScreen(state: AppUiState, playback: PlaybackState, positionMs: Long,
         if (maxWidth >= 840.dp) {
             Column(Modifier.fillMaxSize()) {
                 state.playbackDevice?.let { Text("Tocando em $it", style = MaterialTheme.typography.labelMedium) }
-                state.playbackApiError?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                if (!playback.connected) state.playbackApiError?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 if (!playback.connected && !state.canControlWebPlayback) MessageBanner(playback.error ?: "Reprodução desconectada", "Conectar", reconnect)
                 else playback.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (collapsed) {
@@ -167,7 +167,7 @@ fun PlayerScreen(state: AppUiState, playback: PlaybackState, positionMs: Long,
                 ) {
                     Column(Modifier.fillMaxWidth()) {
                         state.playbackDevice?.let { Text("Tocando em $it", style = MaterialTheme.typography.labelMedium) }
-                        state.playbackApiError?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        if (!playback.connected) state.playbackApiError?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                         if (!playback.connected && !state.canControlWebPlayback) MessageBanner(playback.error ?: "Reprodução desconectada", "Conectar", reconnect)
                         else playback.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         TrackControls(playback, positionMs, toggle, previous, next, seek, canControl, canSeek, canSkipNext, canSkipPrevious)

@@ -10,4 +10,26 @@
     <string name="memory_play_excerpt">Tocar deste trecho · %1$s</string>
     <string name="memory_connect">Conecte seu Spotify para ouvir esta lembrança.</string>
     <string name="memory_authorize">Atualize o acesso ao Spotify para ouvir esta lembrança.</string>
+    <string name="floating_channel">Letra flutuante</string>
+    <string name="floating_title">Pudinzinho · Letra</string>
+    <string name="floating_notification">Letra flutuante · Pudinzinho</string>
+    <string name="floating_active">Ativa sobre outros aplicativos</string>
+    <string name="floating_minimized">Minimizada</string>
+    <string name="floating_restore">Mostrar letra</string>
+    <string name="floating_minimize">Minimizar letra</string>
+    <string name="floating_close">Desativar letra flutuante</string>
+    <string name="floating_expand">Expandir letra</string>
+    <string name="floating_contract">Reduzir letra</string>
+    <string name="floating_full">Letra completa</string>
+    <string name="floating_synced">Letra sincronizada</string>
+    <string name="floating_gesture_hint">Arraste o topo · ajuste as bordas</string>
+    <string name="floating_searching_track">Buscando a música atual…</string>
+    <string name="floating_no_track">Nenhuma música tocando.</string>
+    <string name="floating_searching_lyrics">Buscando a letra…</string>
+    <string name="floating_unavailable">Letra indisponível.</string>
+    <string name="floating_instrumental">Música instrumental</string>
+    <string name="floating_waiting_verse">Aguardando o primeiro verso…</string>
+    <string name="floating_retry">Não foi possível atualizar o Spotify. Tentando novamente.</string>
+    <string name="floating_paused">Pausado · %1$s</string>
+    <string name="spotify_control_failed">Não foi possível controlar a reprodução.</string>
 </resources>

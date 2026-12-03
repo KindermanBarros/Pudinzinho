@@ -94,3 +94,7 @@ Dependências são fixadas em `gradle/libs.versions.toml`. O SDK oficial está e
 Ilustração e cartões: projeto original de [marizitoss](https://github.com/marizitoss/pudinzinho), mantidos como parte do presente do casal. Pixelify Sans: licença OFL incluída em `docs/licenses`. SDK Spotify: licença incluída no mesmo diretório.
 
 A preparação para merge e os critérios de validação estão em [docs/integration.md](docs/integration.md).
+
+### Letra flutuante
+
+A janela usa a paleta do app e letras grandes. Arraste o cabeçalho para mover, faça pinça ou arraste as bordas para redimensionar. Expandir aumenta a janela e a fonte; minimizar mantém um pudim circular arrastável, e tocar nele restaura a letra. Tamanho e posições ficam salvos. O SDK acompanha música, pausa e posição mesmo fora do app enquanto a sobreposição está ativa; a API é o fallback quando o SDK está desconectado. Desativar a letra encerra o serviço.
