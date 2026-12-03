@@ -58,7 +58,7 @@ class MusicCatalogUiTest {
     }
 
     @Test fun playlistHasSeparateBrowseAndPlayActions() {
-        val playlist = MusicPlaylist("a".repeat(22), "spotify:playlist:${"a".repeat(22)}", "Nós dois", null, true, "Pessoa B")
+        val playlist = MusicPlaylist("a".repeat(22), "spotify:playlist:${"a".repeat(22)}", "Nós duas", null, true, "Pessoa B")
         var opened: MusicPlaylist? = null
         compose.setContent {
             PudinzinhoTheme {

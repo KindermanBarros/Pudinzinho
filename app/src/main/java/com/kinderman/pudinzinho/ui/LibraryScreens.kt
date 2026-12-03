@@ -128,7 +128,7 @@ private fun TrackResults(state: AppUiState, play: (String) -> Unit, more: () -> 
 @Composable
 fun TogetherScreen(state: AppUiState, refresh: () -> Unit, play: (String) -> Unit, openLink: (String) -> Unit, login: () -> Unit, browse: (MusicPlaylist) -> Unit) {
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("Nós dois ♡", style = MaterialTheme.typography.headlineLarge)
+        Text("Nós duas ♡", style = MaterialTheme.typography.headlineLarge)
         Text("Um lugar para as nossas playlists.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (state.partner == null) { ConnectCard(login); return@Column }
         OutlinedButton(onClick = refresh, enabled = !state.loadingPlaylists) { Text("Atualizar playlists") }
