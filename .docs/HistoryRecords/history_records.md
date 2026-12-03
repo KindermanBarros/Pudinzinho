@@ -42,3 +42,8 @@ Reviewed all 60 memory timestamps against synchronized LRCLIB source lines, full
 Developer tested memories successfully and approved completion. Marked catalog/cards/playback sub-tasks Done, removed generated transcription/enrichment/audit scratch JSON and unusable lock-screen capture, and prepared the memories-only signed-off commit. Preserved original card images, offline album art, signing files and unfinished reader sources. Previous unit, lint and debug/test/release build checks passed; no production code changed during cleanup. Reader remains InProgress.
 
 Closeout validation: memory-only staging excludes BookSegmenter/EpubParser source and tests; signing material remains ignored.
+
+## Separate app release from ebook development
+**Date time:** 2026-12-03 12:07 America/La_Paz
+
+Preserved the existing commits and separated the app/Spotify/memories release at the last pre-reader implementation checkpoint. Moved the active reader plan and task tracking to the dedicated draft PR. Historical entries remain append-only. CI and device validation of the separated branches are pending.
