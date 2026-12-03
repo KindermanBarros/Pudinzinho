@@ -68,8 +68,9 @@ object LyricCardSharing {
                 val scale = minOf(180f / it.width, 180f / it.height)
                 val w = it.width * scale; val h = it.height * scale
                 paint.isFilterBitmap = true
-                val safe = if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it
-                canvas.drawBitmap(safe, null, RectF(96f, 100f, 96f + w, 100f + h), paint)
+                val safe = if (it.config == Bitmap.Config.HARDWARE) requireNotNull(it.copy(Bitmap.Config.ARGB_8888, false)) else it
+                try { canvas.drawBitmap(safe, null, RectF(96f, 100f, 96f + w, 100f + h), paint) }
+                finally { if (safe !== it) safe.recycle() }
             } ?: run {
                 paint.color = Color.rgb(83, 43, 67)
                 canvas.drawRoundRect(RectF(96f, 100f, 276f, 280f), 24f, 24f, paint)

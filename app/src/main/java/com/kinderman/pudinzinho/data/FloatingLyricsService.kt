@@ -1,5 +1,8 @@
 package com.kinderman.pudinzinho.data
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -189,6 +192,9 @@ class FloatingLyricsService : Service() {
     private fun togglePanel() {
         minimized = !minimized
         if (minimized) hidePanel() else if (!showPanel()) { stopSelf(); return }
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            stopSelf(); return
+        }
         notifications.notify(ID, notification())
     }
 
