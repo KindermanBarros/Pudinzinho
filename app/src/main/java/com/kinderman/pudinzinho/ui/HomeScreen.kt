@@ -90,7 +90,7 @@ fun SettingsScreen(state: AppUiState, configured: Boolean, login: () -> Unit, lo
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         Text("Do nosso jeitinho", style = MaterialTheme.typography.headlineLarge)
         Text("Kinderman & Lyndsay", style = MaterialTheme.typography.titleLarge)
-        Text(state.partner?.let { "Conectado como ${it.name}" } ?: "Conecte sua conta para ouvir e explorar as playlists.")
+        Text(state.partner?.let { "Conectada como ${it.name}" } ?: "Conecte sua conta para ouvir e explorar as playlists.")
         if (!configured) Text("A conexão Spotify será habilitada quando o Client ID for configurado nesta versão.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (state.partner == null) Button(onClick = login) { Text("Conectar Spotify") }
         else {

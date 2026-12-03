@@ -25,7 +25,7 @@ enum class Screen : NavKey { Home, Search, Together, Memories, Player, Settings,
 private data class Tab(val screen: Screen, val label: String, val icon: ImageVector)
 private val tabs = listOf(Tab(Screen.Home, "Início", Icons.Rounded.FavoriteBorder),
     Tab(Screen.Search, "Descobrir", Icons.Rounded.Search),
-    Tab(Screen.Together, "Nós dois", Icons.Rounded.LibraryMusic),
+    Tab(Screen.Together, "Nós duas", Icons.Rounded.LibraryMusic),
     Tab(Screen.Memories, "Lembranças", Icons.Rounded.AutoAwesome))
 
 @Composable
