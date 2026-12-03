@@ -91,6 +91,33 @@ class SpotifyRepository(private val auth: SpotifyAuth, private val http: OkHttpC
         }
     }
 
+    suspend fun addToQueue(uri: String, deviceId: String? = null) {
+        require(uri.matches(Regex("spotify:track:[A-Za-z0-9]{22}")))
+        control("POST", "me/player/queue", buildMap {
+            put("uri", uri)
+            deviceId?.let { put("device_id", it) }
+        }, EMPTY_BODY)
+    }
+
+    /** Start a new ordered playback context; Spotify has no native queue reorder endpoint. */
+    suspend fun playSequence(uris: List<String>, deviceId: String? = null) {
+        require(uris.isNotEmpty() && uris.size <= 100 && uris.all { it.matches(Regex("spotify:track:[A-Za-z0-9]{22}")) })
+        val body = JSONObject().put("uris", JSONArray(uris)).toString().toRequestBody(JSON_MEDIA)
+        control("PUT", "me/player/play", deviceId?.let { mapOf("device_id" to it) }.orEmpty(), body)
+    }
+
+    suspend fun allSavedTracks(): List<MusicTrack> {
+        val result = mutableListOf<MusicTrack>()
+        var cursor: String? = null
+        val seen = mutableSetOf<String>()
+        do {
+            val page = tracks(MusicCollection.Saved, cursor)
+            result += page.tracks
+            cursor = page.nextCursor
+        } while (cursor != null && seen.add(cursor))
+        return result.distinctBy { it.uri }
+    }
+
     suspend fun pause(deviceId: String? = null) = control("PUT", "me/player/pause",
         deviceId?.let { mapOf("device_id" to it) }.orEmpty(), EMPTY_BODY)
 
