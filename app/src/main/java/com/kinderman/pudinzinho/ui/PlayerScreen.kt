@@ -80,18 +80,11 @@ fun PlayerScreen(state: AppUiState, playback: PlaybackState, positionMs: Long,
         }
     }
 
-    var collapsed by rememberSaveable(track.uri) { mutableStateOf(false) }
+    var collapsed by rememberSaveable(track.uri) { mutableStateOf(true) }
     var downwardDragPx by remember(track.uri) { mutableFloatStateOf(0f) }
     var scrollingUp by remember(track.uri) { mutableStateOf(false) }
     val collapseThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
 
-    LaunchedEffect(hasScrollableLyrics) {
-        if (!hasScrollableLyrics) {
-            collapsed = false
-            downwardDragPx = 0f
-            scrollingUp = false
-        }
-    }
     LaunchedEffect(isAtTop, scrollingUp) {
         if (collapsed && scrollingUp && isAtTop) {
             collapsed = false
@@ -121,7 +114,9 @@ fun PlayerScreen(state: AppUiState, playback: PlaybackState, positionMs: Long,
         }
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
+    Column(Modifier.fillMaxSize()) {
+    PlayerShareActions(state, playback, positionMs)
+    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp)) {
         if (maxWidth >= 840.dp) {
             Column(Modifier.fillMaxSize()) {
                 state.playbackDevice?.let { Text("Tocando em $it", style = MaterialTheme.typography.labelMedium) }
@@ -151,8 +146,9 @@ fun PlayerScreen(state: AppUiState, playback: PlaybackState, positionMs: Long,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            modifier = Modifier.fillMaxWidth().clickable { collapsed = false }.padding(vertical = 8.dp),
                         )
+                        TextButton(onClick = { collapsed = false }) { Text("Mostrar controles") }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                     }
                 }
@@ -168,11 +164,13 @@ fun PlayerScreen(state: AppUiState, playback: PlaybackState, positionMs: Long,
                         else playback.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         TrackControls(playback, positionMs, toggle, previous, next, seek, canControl, canSeek, canSkipNext, canSkipPrevious)
                         OffsetControls(state.lyricOffsetMs, adjustOffset)
+                        TextButton(onClick = { collapsed = true }) { Text("Recolher controles") }
                     }
                 }
                 LyricsPanel(state, positionMs, track.uri, track.durationMs, canSeek, onLyricClick, retryLyrics, listState, plainScrollState, Modifier.weight(1f))
             }
         }
+    }
     }
 }
 
