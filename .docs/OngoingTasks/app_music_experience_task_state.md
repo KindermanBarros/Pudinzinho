@@ -18,7 +18,7 @@
         - Definition of done:
             - [ ] Test both accounts, pagination, ordering and unsupported playlist guidance.
     - 3 Floating lyrics - InAgentValidation
-        - User grants overlay and notifications; service polls playback and supports minimize, restore and stop.
+        - User grants overlay and notifications; service shares SDK events with the app, uses API fallback and supports a draggable pudding bubble, pinch/edge resizing, expansion, restore and stop. Validation and follow-up: floating_lyrics_polish_task_state.md.
         - Dependencies: See D1.
         - Technology and module changes: Android special-use foreground service and overlay permissions.
         - Definition of done:
