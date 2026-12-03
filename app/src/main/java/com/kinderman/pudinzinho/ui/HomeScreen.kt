@@ -101,6 +101,7 @@ fun SettingsScreen(state: AppUiState, configured: Boolean, login: () -> Unit, lo
             Column(Modifier.weight(1f)) { Text("Rosa à meia-noite"); Text("Ativar tema escuro", style = MaterialTheme.typography.bodySmall) }
             Switch(checked = state.darkMode, onCheckedChange = darkMode)
         }
+        FloatingLyricsSettings(state.partner != null)
         TextButton(onClick = clearSharedLikes) { Text("Apagar curtidas compartilhadas deste aparelho") }
         Couple.members.forEach { member ->
             ActionCard(member.name, "Abrir perfil Spotify", Icons.Rounded.Person) { openLink("https://open.spotify.com/user/${member.spotifyId}") }
