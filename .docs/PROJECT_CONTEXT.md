@@ -22,3 +22,5 @@ AlbumArtworkRepository resolves missing artwork through track metadata and Coil 
 TimedLyricsText supplies stable verse ranges for full-popup lyrics; FloatingLyricsView highlights the active range and follows it on line changes, seeks and window resizing. Untimed lyrics remain scrollable without a fabricated highlight.
 
 Closing the overlay detaches its window without stopping the service or clearing its enabled state; the notification content intent restores the window through a service action. Notification Stop/settings explicitly deactivate it.
+
+PlaybackCommandRouter uses real App Remote connectivity, waits silently when needed and falls back on API missing-device failures for supported controls and queue insertion. Automatic recovery never opens SDK authorization; explicit reconnect does. Late SDK connections clear matching stale playback-control warnings.
