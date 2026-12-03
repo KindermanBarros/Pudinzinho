@@ -63,7 +63,11 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                         tabs.forEach { tab ->
                             NavigationRailItem(selected = current == tab.screen, onClick = {
                                 backStack.clear(); backStack.add(tab.screen)
-                            }, icon = { Icon(tab.icon, tab.label) }, alwaysShowLabel = false)
+                            }, icon = { Icon(tab.icon, tab.label) }, alwaysShowLabel = false,
+                                colors = NavigationRailItemDefaults.colors(
+                                    indicatorColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f),
+                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .78f)))
                         }
                     }
                     Scaffold(modifier = Modifier.weight(1f), containerColor = Color.Transparent,
@@ -90,7 +94,11 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                     tabs.forEach { tab ->
                                         NavigationBarItem(selected = current == tab.screen, onClick = {
                                             backStack.clear(); backStack.add(tab.screen)
-                                        }, icon = { Icon(tab.icon, tab.label) }, alwaysShowLabel = false)
+                                        }, icon = { Icon(tab.icon, tab.label) }, alwaysShowLabel = false,
+                                            colors = NavigationBarItemDefaults.colors(
+                                                indicatorColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f),
+                                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                                unselectedIconColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .78f)))
                                     }
                                 }
                             }
