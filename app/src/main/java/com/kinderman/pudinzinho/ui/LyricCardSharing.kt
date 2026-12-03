@@ -3,23 +3,26 @@ package com.kinderman.pudinzinho.ui
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import com.kinderman.pudinzinho.data.AlbumArtworkRepository
 import android.graphics.*
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import androidx.core.content.FileProvider
-import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.kinderman.pudinzinho.PudinzinhoApplication
+import com.kinderman.pudinzinho.R
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import coil.imageLoader
-import coil.request.ImageRequest
-import coil.request.SuccessResult
 import com.kinderman.pudinzinho.core.LyricsTimeline
 import com.kinderman.pudinzinho.data.MusicTrack
 import com.kinderman.pudinzinho.data.PlaybackState
@@ -31,12 +34,15 @@ import java.io.File
 import java.util.UUID
 
 object LyricCardSharing {
-    suspend fun share(context: Context, track: MusicTrack, cover: Bitmap?, excerpt: String) {
-        val artwork = cover ?: track.imageUrl?.let { url ->
-            val result = context.imageLoader.execute(ImageRequest.Builder(context).data(url).size(256)
-                .allowHardware(false).build())
-            (result as? SuccessResult)?.drawable?.toBitmap()
-        }
+    suspend fun export(
+        context: Context,
+        track: MusicTrack,
+        cover: Bitmap?,
+        excerpt: String,
+        artworkRepository: AlbumArtworkRepository =
+            (context.applicationContext as PudinzinhoApplication).container.artwork,
+    ): Uri {
+        val artwork = artworkRepository.load(track, cover)
         val uri = withContext(Dispatchers.IO) {
             val width = 1080
             val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -93,14 +99,21 @@ object LyricCardSharing {
             } finally { bitmap.recycle() }
             FileProvider.getUriForFile(context, "${context.packageName}.shares", file)
         }
-        val intent = Intent(Intent.ACTION_SEND).apply {
+        return uri
+    }
+
+    internal fun imageIntent(track: MusicTrack, uri: Uri) = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_TEXT, MusicSharing.link(track))
             clipData = ClipData.newRawUri("Letra", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        context.startActivity(Intent.createChooser(intent, "Compartilhar imagem da letra"))
+    }
+
+    suspend fun share(context: Context, track: MusicTrack, cover: Bitmap?, excerpt: String) {
+        val uri = export(context, track, cover, excerpt)
+        context.startActivity(Intent.createChooser(imageIntent(track, uri),
+            context.getString(R.string.share_song_image)))
     }
 }
 
@@ -114,13 +127,13 @@ fun PlayerShareActions(state: AppUiState, playback: PlaybackState, positionMs: L
     val lines = if (state.lyricsTrackUri == track.uri) state.lyrics?.lines.orEmpty() else emptyList()
     val active = LyricsTimeline.activeLine(lines, positionMs, state.lyricOffsetMs)
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        TextButton(onClick = { MusicSharing.shareTrack(context, track) }) {
-            Icon(Icons.Rounded.Share, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Música")
-        }
-        TextButton(enabled = !sharing && active in lines.indices && lines.getOrNull(active)?.text?.isNotBlank() == true, onClick = {
+        val description = stringResource(if (sharing) R.string.share_preparing else R.string.share_song_image)
+        IconButton(enabled = !sharing, onClick = {
             // Snapshot before asynchronous rendering; playback continues independently.
-            val excerpt = lines.subList(active, minOf(active + 3, lines.size)).takeWhile { it.text.isNotBlank() }
-                .joinToString("\n") { it.text }.take(500)
+            val excerpt = if (active in lines.indices) {
+                lines.subList(active, minOf(active + 3, lines.size)).takeWhile { it.text.isNotBlank() }
+                    .joinToString("\n") { it.text }.take(500)
+            } else ""
             val cover = playback.cover
             sharing = true
             scope.launch {
@@ -129,7 +142,12 @@ fun PlayerShareActions(state: AppUiState, playback: PlaybackState, positionMs: L
                 catch (e: Exception) { error = e.message ?: "Não foi possível compartilhar a imagem." }
                 finally { sharing = false }
             }
-        }) { Text(if (sharing) "Preparando…" else "Imagem da letra") }
+        }) {
+            if (sharing) CircularProgressIndicator(Modifier.size(20.dp).semantics {
+                contentDescription = description
+            }, strokeWidth = 2.dp)
+            else Icon(Icons.Rounded.Share, description)
+        }
     }
     error?.let { MessageBanner(it, "Fechar") { error = null } }
 }

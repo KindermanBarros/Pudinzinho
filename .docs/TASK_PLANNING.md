@@ -63,3 +63,4 @@ Plan every task that modifies files before you edit anything. Questions and read
 |---|---|---|
 | App music experience and floating lyrics | [State](OngoingTasks/app_music_experience_task_state.md) | 2026-12-03 13:37 America/La_Paz |
 | Floating lyrics polish and Spotify consistency | [State](OngoingTasks/floating_lyrics_polish_task_state.md) | 2026-12-03 16:05 America/La_Paz |
+| Artwork, unified sharing and icon navigation | [State](OngoingTasks/artwork_sharing_navigation_task_state.md) | 2026-12-03 17:11 America/La_Paz |

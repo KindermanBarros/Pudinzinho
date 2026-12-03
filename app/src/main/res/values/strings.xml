@@ -32,4 +32,11 @@
     <string name="floating_retry">Não foi possível atualizar o Spotify. Tentando novamente.</string>
     <string name="floating_paused">Pausado · %1$s</string>
     <string name="spotify_control_failed">Não foi possível controlar a reprodução.</string>
+    <string name="share_song_image">Compartilhar música e imagem</string>
+    <string name="share_preparing">Preparando imagem</string>
+    <string name="media_previous">Música anterior</string>
+    <string name="media_next">Próxima música</string>
+    <string name="media_play">Reproduzir</string>
+    <string name="media_pause">Pausar</string>
+    <string name="media_expand">Mostrar controles</string>
 </resources>

@@ -43,6 +43,12 @@ class SpotifyRepository(private val auth: SpotifyAuth, private val http: OkHttpC
         currentlyPlaying()
     }
 
+    suspend fun track(uri: String): MusicTrack? {
+        val id = uri.removePrefix("spotify:track:")
+        if (!uri.startsWith("spotify:track:") || !id.matches(Regex("[A-Za-z0-9]{22}"))) return null
+        return getOptional("tracks/$id")?.let(::parseTrack)
+    }
+
     suspend fun currentlyPlaying(): WebPlayback? = parsePlayback(getOptional("me/player/currently-playing"))
 
     private fun parsePlayback(item: JSONObject?): WebPlayback? = item?.let {
