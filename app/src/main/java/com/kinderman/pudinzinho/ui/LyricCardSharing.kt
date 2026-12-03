@@ -110,7 +110,7 @@ fun PlayerShareActions(state: AppUiState, playback: PlaybackState, positionMs: L
     val scope = rememberCoroutineScope()
     var sharing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val lines = state.lyrics?.lines.orEmpty()
+    val lines = if (state.lyricsTrackUri == track.uri) state.lyrics?.lines.orEmpty() else emptyList()
     val active = LyricsTimeline.activeLine(lines, positionMs, state.lyricOffsetMs)
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         TextButton(onClick = { MusicSharing.shareTrack(context, track) }) {

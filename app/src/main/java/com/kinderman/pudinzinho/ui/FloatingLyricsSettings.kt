@@ -14,6 +14,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.kinderman.pudinzinho.data.FloatingLyricsService
@@ -38,7 +40,7 @@ fun FloatingLyricsSettings(connected: Boolean) {
             Text("Letra flutuante", style = MaterialTheme.typography.titleMedium)
             Text("Mostra a letra sobre outros aplicativos. Use a notificação para minimizar, restaurar ou desligar. Requer acesso ao Spotify.", style = MaterialTheme.typography.bodySmall)
         }
-        Switch(checked = active, enabled = connected || active, onCheckedChange = { enabled ->
+        Switch(checked = active, modifier = Modifier.semantics { contentDescription = "Ativar letra flutuante" }, enabled = connected || active, onCheckedChange = { enabled ->
             if (!enabled) {
                 context.stopService(Intent(context, FloatingLyricsService::class.java))
             } else if (!Settings.canDrawOverlays(context)) {
