@@ -6,6 +6,10 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.text.TextUtils
+import android.text.Spannable
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
@@ -16,6 +20,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.kinderman.pudinzinho.R
+import androidx.core.view.doOnLayout
 import kotlin.math.abs
 
 /** Presentation and gestures only; the service owns window geometry and playback. */
@@ -67,6 +72,8 @@ internal class FloatingLyricsView(
         setOnClickListener { onMinimize() }
     }
     private var minimized = false
+    private var showingFullLyrics = false
+    private var activeRange: IntRange? = null
     private var edges = 0
     private var moving = false
     private var scaling = false
@@ -140,6 +147,7 @@ internal class FloatingLyricsView(
 
     fun setMode(minimized: Boolean, expanded: Boolean, full: Boolean) {
         this.minimized = minimized
+        showingFullLyrics = full
         column.visibility = if (minimized) GONE else VISIBLE
         bubble.visibility = if (minimized) VISIBLE else GONE
         setPadding(if (minimized) 0 else dp(10), if (minimized) 0 else dp(8),
@@ -157,15 +165,53 @@ internal class FloatingLyricsView(
         mode.tooltipText = mode.contentDescription
         mode.isSelected = full
         mode.alpha = if (full) 1f else .65f
+        followActiveVerse()
     }
 
-    fun render(title: String, subtitle: String, lyrics: CharSequence, resetScroll: Boolean) {
+    fun render(
+        title: String, subtitle: String, lyrics: CharSequence, resetScroll: Boolean,
+        highlightedRange: IntRange? = null,
+    ) {
         heading.text = title
         detail.text = subtitle
-        if (!TextUtils.equals(verse.text, lyrics)) {
-            verse.text = lyrics
+        val changed = !TextUtils.equals(verse.text, lyrics)
+        val range = highlightedRange?.takeIf { it.first >= 0 && it.last < lyrics.length && !it.isEmpty() }
+        val activeChanged = range != activeRange
+        verse.setTextColor(if (range != null) muted else if (showingFullLyrics) ink else primary)
+        if (changed) {
+            verse.setText(lyrics, TextView.BufferType.SPANNABLE)
             if (resetScroll) scroll.scrollTo(0, 0)
         }
+        if (changed || activeChanged) {
+            val text = verse.text as? Spannable
+            text?.getSpans(0, text.length, ForegroundColorSpan::class.java)?.forEach { text.removeSpan(it) }
+            text?.getSpans(0, text.length, StyleSpan::class.java)?.forEach { text.removeSpan(it) }
+            range?.let {
+                text?.setSpan(ForegroundColorSpan(primary), it.first, it.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                text?.setSpan(StyleSpan(Typeface.BOLD), it.first, it.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            activeRange = range
+            followActiveVerse()
+        }
+    }
+
+    private fun followActiveVerse() {
+        val range = activeRange ?: return
+        verse.post {
+            verse.doOnLayout {
+                if (activeRange != range || minimized || !showingFullLyrics) return@doOnLayout
+                val layout = verse.layout ?: return@doOnLayout
+                val line = layout.getLineForOffset(range.first.coerceAtMost(verse.text.length))
+                val top = verse.top + verse.totalPaddingTop + layout.getLineTop(line)
+                val maximum = (verse.height - scroll.height).coerceAtLeast(0)
+                scroll.smoothScrollTo(0, (top - scroll.height / 3).coerceIn(0, maximum))
+            }
+        }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        followActiveVerse()
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {

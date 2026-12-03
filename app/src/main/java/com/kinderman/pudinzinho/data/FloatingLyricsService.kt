@@ -23,6 +23,7 @@ import com.kinderman.pudinzinho.R
 import com.kinderman.pudinzinho.core.LyricsDocument
 import com.kinderman.pudinzinho.core.LyricsTimeline
 import com.kinderman.pudinzinho.core.OverlayBounds
+import com.kinderman.pudinzinho.core.TimedLyricsText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -57,6 +58,7 @@ class FloatingLyricsService : Service() {
     private var started = false
     private var lyricsJob: Job? = null
     private var document: LyricsDocument? = null
+    private var timedText: TimedLyricsText? = null
     private var lyricsUri: String? = null
     private var lyricsRetryAtMs = 0L
     private var lastRenderedUri: String? = null
@@ -154,6 +156,7 @@ class FloatingLyricsService : Service() {
         lyricsJob?.cancel()
         lyricsUri = track?.uri
         document = null
+        timedText = null
         lyricsRetryAtMs = 0
         status = if (track == null) R.string.floating_no_track else R.string.floating_searching_lyrics
         if (track == null) return
@@ -162,6 +165,7 @@ class FloatingLyricsService : Service() {
                 val found = container.lyrics.find(track)
                 if (lyricsUri == track.uri) {
                     document = found
+                    timedText = found?.lines?.takeIf { it.isNotEmpty() }?.let { TimedLyricsText.from(it) }
                     status = if (found == null) R.string.floating_unavailable else 0
                     lyricsRetryAtMs = SystemClock.elapsedRealtime() + 60_000
                 }
@@ -180,25 +184,28 @@ class FloatingLyricsService : Service() {
         val current = container.player.state.value
         val track = current.track
         val doc = document?.takeIf { track?.uri == lyricsUri }
+        val position = current.anchor.positionAt(SystemClock.elapsedRealtime())
+        val offset = track?.let { container.preferences.getLong("offset:${it.uri}", 0) } ?: 0
+        val active = LyricsTimeline.activeLine(doc?.lines.orEmpty(), position, offset)
+        val fullText = timedText?.takeIf { doc != null && doc.lines.isNotEmpty() }
         val content = when {
             track == null -> getString(status.takeIf { it != 0 } ?: R.string.floating_no_track)
             doc?.instrumental == true -> getString(R.string.floating_instrumental)
             doc == null -> getString(status.takeIf { it != 0 } ?: R.string.floating_searching_lyrics)
+            fullLyrics && fullText != null -> fullText.text
             fullLyrics || doc.lines.isEmpty() -> doc.plainText.ifBlank {
                 doc.lines.joinToString("\n\n") { it.text }
             }.take(100_000)
             else -> {
-                val position = current.anchor.positionAt(SystemClock.elapsedRealtime())
-                val offset = container.preferences.getLong("offset:${track.uri}", 0)
-                val index = LyricsTimeline.activeLine(doc.lines, position, offset)
-                if (index !in doc.lines.indices) getString(R.string.floating_waiting_verse)
-                else doc.lines[index].text.ifBlank { "♪" }
+                if (active !in doc.lines.indices) getString(R.string.floating_waiting_verse)
+                else doc.lines[active].text.ifBlank { "♪" }
             }
         }
         val title = track?.title ?: getString(R.string.floating_title)
         val artist = track?.artist.orEmpty()
         val subtitle = if (track != null && current.paused) getString(R.string.floating_paused, artist) else artist
-        panel?.render(title, subtitle, content, track?.uri != lastRenderedUri || !fullLyrics)
+        panel?.render(title, subtitle, content, track?.uri != lastRenderedUri || !fullLyrics,
+            if (fullLyrics && doc?.instrumental != true) fullText?.ranges?.getOrNull(active) else null)
         lastRenderedUri = track?.uri
     }
 
