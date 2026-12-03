@@ -102,3 +102,5 @@ A janela usa a paleta do app e letras grandes. Arraste o cabeçalho para mover, 
 O compartilhamento de música usa um único ícone e envia o cartão PNG junto com o link. A capa é recuperada na exportação quando não está em cache. A navegação usa ícones com descrições de acessibilidade; o cabeçalho recolhido mantém os controles anterior, play/pausa e próxima ao lado do título.
 
 No modo de letra completa da janela flutuante, o verso atual fica destacado e a rolagem acompanha a música, incluindo seeks e o ajuste de sincronização.
+
+O X fecha apenas a janela flutuante. O modo permanece ativo e a notificação permite reabrir a letra com um toque; desativar continua disponível na notificação e nas configurações.
