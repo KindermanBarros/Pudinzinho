@@ -153,6 +153,8 @@ internal class FloatingLyricsView(
             if (expanded) R.string.floating_contract else R.string.floating_expand)
         mode.contentDescription = context.getString(
             if (full) R.string.floating_synced else R.string.floating_full)
+        expand.tooltipText = expand.contentDescription
+        mode.tooltipText = mode.contentDescription
         mode.isSelected = full
         mode.alpha = if (full) 1f else .65f
     }
