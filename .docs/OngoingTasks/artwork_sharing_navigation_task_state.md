@@ -1,37 +1,42 @@
-# Artwork, unified sharing and icon navigation - InAgentValidation
+# Artwork, unified sharing and icon navigation - InDevReview
 
-- Date time: 2026-12-03 17:11 America/La_Paz
-- Task objective: Recover album artwork for repeated tracks and during export; combine image/link sharing behind one icon; hide navigation labels while preserving accessibility; show previous/play-pause/next beside the collapsed song title.
+- Date time: 2026-12-03 17:38 America/La_Paz
+- Task objective: Recover album artwork for repeated tracks and during export; combine image/link sharing behind one icon; hide navigation labels while preserving accessibility; keep media controls in the collapsed header, follow the active verse in full popup lyrics, and close/reopen the overlay without disabling it.
 - Open questions: None.
 - Shared dependencies and references: D1. Existing App Remote, Spotify Web API, Coil, lifecycle coroutines and Android Sharesheet; no new dependencies. Sources: SpotifyPlayer, SpotifyRepository, LyricCardSharing, MusicSharing, PudinzinhoApp.
 - Sub-tasks:
-    - 1 Artwork resolution - InAgentValidation
+    - 1 Artwork resolution - InDevReview
         - Test SDK image URI conversion and missing-cover retry/cache; resolve track metadata and download artwork during export when needed.
         - Dependencies: See D1.
         - Technology and module changes: core artwork sources; app player and artwork loading.
         - Definition of done:
-            - [ ] Artwork regression tests and build pass.
-    - 2 Unified sharing and navigation - InAgentValidation
+            - [x] Artwork regression tests and build pass.
+    - 2 Unified sharing and navigation - InDevReview
         - One accessible icon shares PNG and song link together; omit visible navigation labels on bar/rail; add collapsed-header media controls; adapt behavior tests and screenshots.
         - Dependencies: See D1.
         - Technology and module changes: app sharing UI, navigation and strings.
         - Definition of done:
-            - [ ] UI tests and exported screenshots pass.
-    - 3 Validation and documentation - InAgentValidation
+            - [x] UI tests and exported screenshots pass.
+    - 3 Validation and documentation - InDevReview
         - Run unit tests, lint, builds and device UI checks; update README/context and append history before developer review.
         - Dependencies: See D1.
         - Technology and module changes: documentation and existing CI checks.
         - Definition of done:
-            - [ ] CI results recorded; physical Spotify follow-up documented.
-    - 4 Full-popup synchronized lyrics - InAgentValidation
+            - [x] CI results recorded; physical Spotify follow-up documented.
+    - 4 Full-popup synchronized lyrics - InDevReview
         - Highlight the active timed verse in full lyrics and scroll it into view on verse changes, seeks and window resize, using the shared playback anchor/offset. Untimed lyrics remain readable.
         - Dependencies: See D1; existing LyricsTimeline and native text spans/ScrollView.
         - Technology and module changes: core timed-text ranges; app overlay service/view and regression tests.
         - Definition of done:
-            - [ ] Timed-text ranges, highlight/scroll behavior and screenshot validated.
-    - 5 Close window without disabling floating lyrics - InAgentValidation
+            - [x] Timed-text ranges, highlight/scroll behavior and screenshot validated.
+    - 5 Close window without disabling floating lyrics - InDevReview
         - X detaches only the overlay; keep the foreground notification and enabled state. Notification taps restore the window. Stop/settings remain explicit deactivation routes.
         - Dependencies: See D1; existing notification PendingIntent and WindowManager.
         - Technology and module changes: app overlay service/view, strings and UI regression test.
         - Definition of done:
-            - [ ] Close callback and notification routing validated; physical overlay follow-up recorded.
+            - [x] Close callback and notification routing validated; physical overlay follow-up recorded.
+
+- Validation: CI run 95 on be62490 passed core/app unit tests, lint, debug/release builds, fixed-signature checks and all 54 Android 15 instrumented tests. Ten PNG exports verified; navigation icons, collapsed media controls and full-popup highlight/follow screenshots visually inspected. Export regression verifies downloaded artwork pixels and image/link attachment together.
+- Notification routing: X now detaches only the window and leaves active state/notification intact; content tap and Show route to RESTORE; Stop/settings deactivate. Close callback checked in UI tests; the real notification-to-overlay round trip and live Spotify reconnection still require physical-device review.
+- Local limitation: Gradle bootstrap unavailable due network access; CI supplies Android validation. No ebook changes, merge or release.
+- Evidence: https://github.com/KindermanBarros/Pudinzinho/actions/runs/47207081219 ; screenshots artifact 15774932449.
