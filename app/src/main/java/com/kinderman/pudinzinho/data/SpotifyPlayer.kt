@@ -199,7 +199,7 @@ class SpotifyPlayer(private val context: Context) {
         val current = mutableState.value
         val track = snapshot?.track?.let { incoming ->
             if (incoming.imageUrl.isNullOrBlank() && incoming.uri == current.track?.uri)
-                incoming.copy(imageUrl = current.track.imageUrl) else incoming
+                incoming.copy(imageUrl = current.track?.imageUrl) else incoming
         }
         mutableState.value = current.copy(connected = false, track = track,
             cover = (if (current.track?.uri == track?.uri) current.cover else track?.uri?.let(coverCache::get))
