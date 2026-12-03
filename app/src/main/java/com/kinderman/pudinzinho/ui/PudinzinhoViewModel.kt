@@ -12,6 +12,7 @@ import com.kinderman.pudinzinho.core.Couple
 import com.kinderman.pudinzinho.data.SharedLikesStore
 import com.kinderman.pudinzinho.core.MemoryCardEntry
 import com.kinderman.pudinzinho.data.HttpFailure
+import com.kinderman.pudinzinho.data.PlaybackCommandRouter
 import com.kinderman.pudinzinho.data.MusicCollection
 import com.kinderman.pudinzinho.data.MusicPlaylist
 import com.kinderman.pudinzinho.data.MusicTrack
@@ -79,6 +80,11 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     private var playbackRefreshJob: Job? = null
     private var webPlaybackJob: Job? = null
     private var controlJob: Job? = null
+    private var playbackControlFailure: String? = null
+    private val commandRouter = PlaybackCommandRouter(
+        sdkConnected = { container.player.isConnected },
+        connectSdk = { container.player.ensureConnected() },
+    )
     private var lastWebRefreshMs = -15_000L
     private var webRetryAtMs = 0L
     private var searchJob: Job? = null
@@ -91,6 +97,11 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     private var likesTransferJob: Job? = null
 
     init {
+        viewModelScope.launch {
+            playback.distinctUntilChangedBy { it.connected }.collect { current ->
+                if (current.connected) clearPlaybackControlFailure()
+            }
+        }
         viewModelScope.launch {
             container.auth.state.collect { authState ->
                 if (!authState.hasToken) {
@@ -215,6 +226,8 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         ticker?.cancel()
         playbackRefreshJob?.cancel()
         webPlaybackJob?.cancel()
+        controlJob?.cancel()
+        queueJob?.cancel()
         container.player.release(this)
     }
     fun resume() {
@@ -224,110 +237,100 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     }
     fun reconnect() { if (state.value.partner != null) container.player.connect(showAuthView = true) }
 
-    fun togglePlayback() {
-        if (playback.value.connected) {
-            container.player.toggle()
-        } else if (state.value.partner != null && container.auth.hasScope("user-modify-playback-state")) {
-            val paused = playback.value.paused
-            val deviceId = state.value.playbackDeviceId
-            runWebControl {
-                if (paused) container.spotify.resume(deviceId) else container.spotify.pause(deviceId)
-            }
-        }
-    }
+    fun togglePlayback() = runPlaybackControl(
+        sdk = { container.player.toggle() },
+        web = { deviceId ->
+            if (playback.value.paused) container.spotify.resume(deviceId)
+            else container.spotify.pause(deviceId)
+        },
+    )
 
-    fun next() {
-        if (playback.value.connected) container.player.next()
-        else if (state.value.canControlWebPlayback && state.value.canWebSkipNext) {
-            val deviceId = state.value.playbackDeviceId
-            runWebControl { container.spotify.next(deviceId) }
-        }
-    }
+    fun next() = runPlaybackControl(
+        sdk = { container.player.next() }, web = { container.spotify.next(it) },
+    )
 
-    fun previous() {
-        if (playback.value.connected) container.player.previous()
-        else if (state.value.canControlWebPlayback && state.value.canWebSkipPrevious) {
-            val deviceId = state.value.playbackDeviceId
-            runWebControl { container.spotify.previous(deviceId) }
-        }
-    }
+    fun previous() = runPlaybackControl(
+        sdk = { container.player.previous() }, web = { container.spotify.previous(it) },
+    )
 
-    fun seek(position: Long) {
-        if (playback.value.connected) container.player.seek(position)
-        else if (state.value.canControlWebPlayback && state.value.canWebSeek) {
-            val deviceId = state.value.playbackDeviceId
+    fun seek(position: Long) = runPlaybackControl(
+        sdk = { container.player.seek(position) },
+        web = { deviceId ->
+            container.spotify.seek(position, deviceId)
             container.player.previewWebSeek(position, playing = !playback.value.paused)
-            runWebControl { container.spotify.seek(position, deviceId) }
-        }
-    }
+        },
+    )
 
-    fun seekToLyric(position: Long) {
-        if (playback.value.connected) {
-            container.player.seek(position, resumeIfPaused = true)
-        } else if (state.value.canControlWebPlayback && state.value.canWebSeek) {
+    fun seekToLyric(position: Long) = runPlaybackControl(
+        sdk = { container.player.seek(position, resumeIfPaused = true) },
+        web = { deviceId ->
             val wasPaused = playback.value.paused
-            val deviceId = state.value.playbackDeviceId
+            container.spotify.seek(position, deviceId)
+            if (wasPaused) container.spotify.resume(deviceId)
             container.player.previewWebSeek(position, playing = true)
-            runWebControl {
-                container.spotify.seek(position, deviceId)
-                if (wasPaused) container.spotify.resume(deviceId)
-            }
-        }
-    }
+        },
+    )
 
-    fun play(uri: String) {
-        if (playback.value.connected) {
-            container.player.play(uri)
-        } else if (state.value.partner != null && container.auth.hasScope("user-modify-playback-state")) {
-            val deviceId = state.value.playbackDeviceId
-            controlJob?.cancel()
-            controlJob = viewModelScope.launch {
-                try {
-                    container.spotify.play(uri, deviceId)
-                    delay(450)
-                    refreshWebPlayback(force = true)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    reconnect()
-                    mutableState.update { it.copy(error = e.message ?: "Conecte a reprodução e toque novamente na música.") }
-                }
-            }
-        } else {
-            reconnect()
-            mutableState.update {
-                it.copy(
-                    error = if (container.auth.needsMusicAuthorization())
-                        "Autorize o acesso às suas músicas para iniciar a reprodução."
-                    else "Conecte a reprodução e toque novamente na música."
-                )
-            }
-        }
-    }
+    fun play(uri: String) = runPlaybackControl(
+        sdk = { container.player.play(uri) }, web = { container.spotify.play(uri, it) },
+    )
 
     fun playFromPosition(entry: MemoryCardEntry): Boolean {
         if (state.value.partner == null) {
             reportError(container.resources.getString(R.string.memory_connect))
             return false
         }
-        controlJob?.cancel()
-        if (playback.value.connected) {
-            container.player.playFromPosition(entry.trackUri, entry.startMs)
-        } else if (container.auth.hasScope("user-modify-playback-state")) {
-            container.player.previewMemory(entry)
-            controlJob = viewModelScope.launch {
-                runAction {
-                    container.spotify.playFromPosition(entry.trackUri, entry.startMs,
-                        state.value.playbackDeviceId)
-                    delay(450)
-                    refreshWebPlayback(force = true)
-                }
-            }
-        } else {
-            reportError(container.resources.getString(R.string.memory_authorize))
-            return false
-        }
+        runPlaybackControl(
+            sdk = { container.player.playFromPosition(entry.trackUri, entry.startMs) },
+            web = { deviceId ->
+                container.spotify.playFromPosition(entry.trackUri, entry.startMs, deviceId)
+                container.player.previewMemory(entry)
+            },
+        )
         return true
+    }
+
+    private fun clearPlaybackControlFailure() {
+        val previous = playbackControlFailure ?: return
+        playbackControlFailure = null
+        mutableState.update { if (it.error == previous) it.copy(error = null) else it }
+    }
+
+    private fun runPlaybackControl(sdk: () -> Unit, web: suspend (String?) -> Unit) {
+        if (state.value.partner == null) {
+            reportError(container.resources.getString(R.string.memory_connect))
+            return
+        }
+        controlJob?.cancel()
+        val deviceId = state.value.playbackDeviceId
+        controlJob = viewModelScope.launch {
+            try {
+                val handled = commandRouter.execute(
+                    hasWebDevice = !deviceId.isNullOrBlank(),
+                    canUseWeb = container.auth.hasScope("user-modify-playback-state"),
+                    sdk = sdk,
+                    web = { web(deviceId) },
+                )
+                if (!handled) {
+                    error(container.resources.getString(if (container.auth.needsMusicAuthorization())
+                        R.string.memory_authorize else R.string.spotify_reconnect_playback))
+                }
+                clearPlaybackControlFailure()
+                delay(400)
+                if (container.player.isConnected) container.player.refresh(force = true)
+                refreshWebPlayback(force = true)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                reportPlaybackControlFailure(error)
+            }
+        }
+    }
+
+    private fun reportPlaybackControlFailure(error: Exception) {
+        val message = error.message ?: container.resources.getString(R.string.spotify_control_failed)
+        playbackControlFailure = message
+        mutableState.update { it.copy(error = message) }
     }
 
     private fun runWebControl(action: suspend () -> Unit) {
@@ -454,10 +457,22 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
             return
         }
         queueJob = viewModelScope.launch {
-            runAction {
-                container.spotify.addToQueue(track.uri, state.value.playbackDeviceId)
+            try {
+                val deviceId = state.value.playbackDeviceId
+                val handled = commandRouter.execute(
+                    hasWebDevice = !deviceId.isNullOrBlank(),
+                    canUseWeb = container.auth.hasScope("user-modify-playback-state"),
+                    sdk = { container.player.queue(track.uri) },
+                    web = { container.spotify.addToQueue(track.uri, deviceId) },
+                )
+                if (!handled) error(container.resources.getString(R.string.spotify_reconnect_playback))
+                clearPlaybackControlFailure()
                 if (state.value.collection == MusicCollection.Queue) retryTracks()
                 reportError("Música adicionada à fila do Spotify.")
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                reportPlaybackControlFailure(error)
             }
         }
     }

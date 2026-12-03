@@ -16,6 +16,8 @@ import com.spotify.android.appremote.api.Connector
 import com.spotify.android.appremote.api.SpotifyAppRemote
 import com.spotify.protocol.client.Subscription
 import com.spotify.protocol.types.PlayerState
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -41,6 +43,19 @@ class SpotifyPlayer(private val context: Context) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
     private var remote: SpotifyAppRemote? = null
+    val isConnected: Boolean get() = remote?.isConnected == true
+
+    /** Recover silently; user-triggered authentication remains in connect(showAuthView = true). */
+    suspend fun ensureConnected(timeoutMs: Long = 8_000): Boolean {
+        if (isConnected) return true
+        connect(showAuthView = false)
+        if (!mutableState.value.connecting) return isConnected
+        withTimeoutOrNull(timeoutMs) {
+            state.first { isConnected || !it.connecting }
+        }
+        return isConnected
+    }
+
 
     /** Keep App Remote alive while either the Activity or the floating service needs it. */
     fun acquire(owner: Any) {
@@ -73,6 +88,7 @@ class SpotifyPlayer(private val context: Context) {
             if (now - connectionStartedAtMs < 15_000) return
             disconnect()
         }
+        if (remote != null || mutableState.value.connected) disconnect()
         if (!showAuthView && now < nextConnectAtMs) return
         if (BuildConfig.SPOTIFY_CLIENT_ID.isBlank()) return
         if (!SpotifyAppRemote.isSpotifyInstalled(context)) {
@@ -83,7 +99,7 @@ class SpotifyPlayer(private val context: Context) {
         }
         connectionStartedAtMs = SystemClock.elapsedRealtime()
         val attempt = ++generation
-        mutableState.value = mutableState.value.copy(connecting = true, error = null)
+        mutableState.value = mutableState.value.copy(connected = false, connecting = true, error = null)
         val params = ConnectionParams.Builder(BuildConfig.SPOTIFY_CLIENT_ID)
             .setRedirectUri(BuildConfig.SPOTIFY_REDIRECT_URI).showAuthView(showAuthView).build()
         SpotifyAppRemote.connect(context, params, object : Connector.ConnectionListener {
@@ -263,6 +279,11 @@ class SpotifyPlayer(private val context: Context) {
             anchor = PlaybackAnchor(entry.startMs, SystemClock.elapsedRealtime(), 1f, entry.durationMs),
         )
     }
+    fun queue(uri: String) {
+        require(uri.matches(Regex("spotify:track:[A-Za-z0-9]{22}")))
+        remote?.playerApi?.queue(uri)?.setErrorCallback(::report)
+    }
+
     fun toggle() {
         pendingSeek = null
         remote?.playerApi?.let { api ->

@@ -41,4 +41,5 @@
     <string name="media_expand">Mostrar controles</string>
     <string name="floating_hide">Fechar janela</string>
     <string name="floating_hidden">Janela fechada · toque para reabrir</string>
+    <string name="spotify_reconnect_playback">Não foi possível conectar a reprodução. Abra o Spotify e tente novamente.</string>
 </resources>
