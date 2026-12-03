@@ -450,6 +450,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
             runAction {
                 container.spotify.addToQueue(track.uri, state.value.playbackDeviceId)
                 if (state.value.collection == MusicCollection.Queue) retryTracks()
+                reportError("Música adicionada à fila do Spotify.")
             }
         }
     }

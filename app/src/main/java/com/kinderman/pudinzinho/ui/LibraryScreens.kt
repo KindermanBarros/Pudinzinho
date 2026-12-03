@@ -41,7 +41,7 @@ fun SearchScreen(state: AppUiState, search: (String) -> Unit, play: (String) -> 
         Text("Encontre aquela que faz lembrar da gente.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (state.partner == null) { ConnectCard(login); return@Column }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MusicCollection.entries.filter { it != MusicCollection.Playlist }.forEach { source ->
+            (listOf(MusicCollection.Saved) + MusicCollection.entries.filter { it != MusicCollection.Playlist && it != MusicCollection.Saved }).forEach { source ->
                 FilterChip(selected = state.collection == source, onClick = { browse(source) }, label = { Text(source.label) })
             }
         }
@@ -50,7 +50,7 @@ fun SearchScreen(state: AppUiState, search: (String) -> Unit, play: (String) -> 
                 FilterChip(selected = !state.sharedLikes, onClick = { shared(false) }, label = { Text("Minhas") })
                 FilterChip(selected = state.sharedLikes, onClick = { shared(true) }, label = { Text("Nossas") })
             }
-            if (state.sharedLikes) Text("Curtidas em comum das duas contas autorizadas neste aparelho.", style = MaterialTheme.typography.bodySmall)
+            if (state.sharedLikes) Text("Curtidas em comum com a outra conta. Atualize o arquivo compartilhado em Configurações quando necessário.", style = MaterialTheme.typography.bodySmall)
         }
         if (state.collection == MusicCollection.Queue) {
             QueueDraftPanel(state, moveSequence, removeSequence, copyQueue, playSequence)
