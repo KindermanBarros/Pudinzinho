@@ -107,6 +107,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
                 if (!authState.hasToken) {
                     if (mutableState.value.partner != null) {
                         searchJob?.cancel(); lyricsJob?.cancel(); playlistsJob?.cancel(); webPlaybackJob?.cancel(); queueJob?.cancel(); likesTransferJob?.cancel()
+                        controlJob?.cancel()
                         container.player.clear()
                         loadedPlaylists = false
                         mutableState.update { current ->
@@ -454,6 +455,10 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun addToQueue(track: MusicTrack) {
+        if (state.value.partner == null) {
+            reportError(container.resources.getString(R.string.memory_connect))
+            return
+        }
         if (queueJob?.isActive == true) {
             reportError("Aguarde o comando anterior da fila.")
             return
