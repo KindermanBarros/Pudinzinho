@@ -70,6 +70,7 @@ object LyricCardSharing {
             paint.shader = null; paint.style = Paint.Style.STROKE; paint.strokeWidth = 2f; paint.color = 0x66ffffff
             canvas.drawRoundRect(card, 56f, 56f, paint)
             paint.style = Paint.Style.FILL
+            paint.alpha = 255
             artwork?.let {
                 val scale = minOf(180f / it.width, 180f / it.height)
                 val w = it.width * scale; val h = it.height * scale
