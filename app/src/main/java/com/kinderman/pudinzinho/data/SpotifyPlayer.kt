@@ -284,10 +284,12 @@ class SpotifyPlayer(private val context: Context) {
         remote?.playerApi?.queue(uri)?.setErrorCallback(::report)
     }
 
-    fun toggle() {
+    fun toggle() = setPaused(!mutableState.value.paused)
+
+    fun setPaused(paused: Boolean) {
         pendingSeek = null
         remote?.playerApi?.let { api ->
-            (if (mutableState.value.paused) api.resume() else api.pause()).setErrorCallback(::report)
+            (if (paused) api.pause() else api.resume()).setErrorCallback(::report)
         }
     }
     fun next() {
