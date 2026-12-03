@@ -30,12 +30,13 @@ import kotlinx.coroutines.flow.asStateFlow
 class FloatingLyricsService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val container get() = (application as PudinzinhoApplication).container
-    private val windows get() = getSystemService(WindowManager::class.java)
-    private val notifications get() = getSystemService(NotificationManager::class.java)
+    private val windows get() = requireNotNull(getSystemService(WindowManager::class.java))
+    private val notifications get() = requireNotNull(getSystemService(NotificationManager::class.java))
     private var panel: LinearLayout? = null
     private var title: TextView? = null
     private var verse: TextView? = null
     private var minimized = false
+    private var partnerId: String? = null
     private var pollJob: Job? = null
     private var tickerJob: Job? = null
     private var snapshot: WebPlayback? = null
@@ -53,6 +54,7 @@ class FloatingLyricsService : Service() {
         }
         if (pollJob == null) {
             notifications.createNotificationChannel(NotificationChannel(CHANNEL, "Letra flutuante", NotificationManager.IMPORTANCE_LOW))
+            partnerId = container.auth.state.value.partner?.spotifyId
             startForeground(ID, notification())
             mutableActive.value = true
             minimized = false
@@ -61,7 +63,7 @@ class FloatingLyricsService : Service() {
             tickerJob = scope.launch {
                 while (isActive) {
                     if (!Settings.canDrawOverlays(this@FloatingLyricsService) || !notifications.areNotificationsEnabled() ||
-                        container.auth.state.value.partner == null) {
+                        container.auth.state.value.partner?.spotifyId != partnerId) {
                         stopSelf()
                         break
                     }
@@ -85,8 +87,9 @@ class FloatingLyricsService : Service() {
                     document = null
                     lyricsUri = null
                 }
+                if (container.auth.state.value.partner?.spotifyId != partnerId) { stopSelf(); return }
                 snapshot = fresh
-                status = if (track == null) "Nenhuma música tocando." else "Buscando a letra…"
+                status = if (track == null) "Nenhuma música tocando." else if (lyricsUri == track.uri) "Letra indisponível." else "Buscando a letra…"
                 if (track != null && lyricsUri != track.uri) {
                     document = container.lyrics.find(track)
                     lyricsUri = track.uri
@@ -139,8 +142,8 @@ class FloatingLyricsService : Service() {
         }
         title = TextView(this).apply { setTextColor(Color.rgb(244, 199, 226)); textSize = 14f; maxLines = 2 }
         verse = TextView(this).apply { setTextColor(Color.WHITE); textSize = 20f; maxLines = 5; setPadding(0, dp(8), 0, dp(8)) }
-        root.addView(title)
-        root.addView(verse)
+        root.addView(requireNotNull(title))
+        root.addView(requireNotNull(verse))
         val controls = LinearLayout(this)
         controls.addView(Button(this).apply { text = "Minimizar"; setOnClickListener { togglePanel() } },
             LinearLayout.LayoutParams(0, -2, 1f))

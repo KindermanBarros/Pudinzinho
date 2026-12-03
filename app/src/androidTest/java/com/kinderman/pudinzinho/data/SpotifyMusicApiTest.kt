@@ -39,6 +39,32 @@ class SpotifyMusicApiTest {
     }
     @After fun cleanup() { store.clear() }
 
+    @Test fun queueAddAndOrderedPlaybackUseCorrectPayload() = runBlocking {
+        val first = "spotify:track:" + "a".repeat(22)
+        val second = "spotify:track:" + "b".repeat(22)
+        responses += 204 to ""
+        api.addToQueue(first, "phone")
+        assertEquals("POST", requests.last().method)
+        assertEquals("/v1/me/player/queue", requests.last().url.encodedPath)
+        assertEquals(first, requests.last().url.queryParameter("uri"))
+        assertEquals("phone", requests.last().url.queryParameter("device_id"))
+        responses += 204 to ""
+        api.playSequence(listOf(second, first, second), "phone")
+        val body = okio.Buffer().also { requests.last().body!!.writeTo(it) }.readUtf8()
+        val uris = JSONObject(body).getJSONArray("uris")
+        assertEquals(listOf(second, first, second), (0 until uris.length()).map { uris.getString(it) })
+        assertEquals("PUT", requests.last().method)
+        assertEquals("/v1/me/player/play", requests.last().url.encodedPath)
+    }
+
+    @Test fun completeSavedTracksFollowsPaginationAndDeduplicates() = runBlocking {
+        responses += 200 to """{"items":[{"track":$track}],"next":"next"}"""
+        responses += 200 to """{"items":[{"track":$track}],"next":null}"""
+        assertEquals(1, api.allSavedTracks().size)
+        assertEquals("1", requests.last().url.queryParameter("offset"))
+        assertEquals(2, requests.size)
+    }
+
     @Test fun positionedPlaybackRetainsPositionWhenSelectingFallbackDevice() = runBlocking {
         responses += 404 to "{}"
         responses += 200 to """{"devices":[{"id":"phone","is_active":false,"is_restricted":false}]}"""

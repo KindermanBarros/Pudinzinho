@@ -37,6 +37,26 @@ class MusicCatalogUiTest {
         compose.runOnIdle { assertEquals(MusicCollection.Top, selected) }
     }
 
+    @Test fun savedLikesDefaultAndSharedToggleAndTrackMenu() {
+        val track = MusicTrack("spotify:track:abc", "Faixa", "Artista", "Álbum", 1000)
+        var shared = false
+        var queued: MusicTrack? = null
+        assertEquals(MusicCollection.Saved, AppUiState().collection)
+        compose.setContent {
+            PudinzinhoTheme {
+                Surface {
+                    SearchScreen(AppUiState(partner = Couple.kinderman, searchResults = listOf(track)),
+                        {}, {}, {}, {}, {}, {}, shared = { shared = it }, addQueue = { queued = it })
+                }
+            }
+        }
+        compose.onNodeWithText("Nossas").performClick()
+        compose.runOnIdle { assertTrue(shared) }
+        compose.onNodeWithContentDescription("Opções de Faixa").performClick()
+        compose.onNodeWithText("Adicionar à fila do Spotify").performClick()
+        compose.runOnIdle { assertEquals(track, queued) }
+    }
+
     @Test fun playlistHasSeparateBrowseAndPlayActions() {
         val playlist = MusicPlaylist("a".repeat(22), "spotify:playlist:${"a".repeat(22)}", "Nós dois", null, true, "Lyndsay")
         var opened: MusicPlaylist? = null
