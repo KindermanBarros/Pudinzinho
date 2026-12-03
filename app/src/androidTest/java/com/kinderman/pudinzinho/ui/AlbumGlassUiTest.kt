@@ -1,0 +1,92 @@
+package com.kinderman.pudinzinho.ui
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.os.SystemClock
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.test.platform.io.PlatformTestStorageRegistry
+import com.kinderman.pudinzinho.MainActivity
+import com.kinderman.pudinzinho.PudinzinhoApplication
+import com.kinderman.pudinzinho.data.MusicTrack
+import com.kinderman.pudinzinho.data.WebPlayback
+import org.junit.After
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import java.io.File
+import kotlin.math.abs
+
+class AlbumGlassUiTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    private val files = mutableListOf<File>()
+
+    @After fun cleanup() {
+        compose.runOnIdle {
+            (compose.activity.application as PudinzinhoApplication).container.player.clear()
+        }
+        files.forEach { it.delete() }
+    }
+
+    @Test fun albumColorsContinueBehindCompactNavigationAndPlayerCardKeepsAllActions() {
+        val context = compose.activity
+        val container = (context.application as PudinzinhoApplication).container
+        fun artwork(name: String, color: Int): String {
+            val file = File(context.cacheDir, "$name.png")
+            val bitmap = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            bitmap.recycle()
+            files += file
+            return android.net.Uri.fromFile(file).toString()
+        }
+        val warm = MusicTrack("spotify:track:${"a".repeat(22)}", "Nossa música", "Nós duas",
+            "Álbum quente", 180_000, artwork("warm-cover", Color.rgb(215, 35, 35)))
+        compose.runOnIdle {
+            container.player.applyWebPlayback(WebPlayback(warm, false, 1000, null,
+                SystemClock.elapsedRealtime()), container.player.revision)
+        }
+        waitForTone(warm = true)
+        capture("mini-player-glass")
+        compose.onNodeWithText("Nossa música").performClick()
+        compose.onNodeWithText("pudinzinho").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Capa de Álbum quente").assertIsDisplayed()
+        compose.onNode(hasContentDescription("Configurações") and hasAnyAncestor(hasTestTag("player-header")))
+            .assertIsDisplayed()
+        compose.onNode(hasContentDescription("Compartilhar música e imagem") and hasAnyAncestor(hasTestTag("player-header")))
+            .assertIsDisplayed()
+        val navigation = compose.onNodeWithTag("main-navigation").fetchSemanticsNode().boundsInRoot
+        assertTrue(abs(navigation.height / context.resources.displayMetrics.density - 56f) < 1f)
+        val image = compose.onRoot().captureToImage().asAndroidBitmap()
+        val before = image.getPixel(2, navigation.top.toInt() - 4)
+        val after = image.getPixel(2, navigation.top.toInt() + 4)
+        assertTrue(abs(Color.red(before) - Color.red(after)) + abs(Color.green(before) - Color.green(after)) +
+            abs(Color.blue(before) - Color.blue(after)) < 24)
+        capture("player-album-warm")
+        val cool = warm.copy(uri = "spotify:track:${"b".repeat(22)}", album = "Álbum frio",
+            imageUrl = artwork("cool-cover", Color.rgb(35, 55, 215)))
+        compose.runOnIdle {
+            container.player.applyWebPlayback(WebPlayback(cool, false, 1000, null,
+                SystemClock.elapsedRealtime()), container.player.revision)
+        }
+        waitForTone(warm = false)
+        compose.onNodeWithContentDescription("Capa de Álbum frio").assertIsDisplayed()
+        capture("player-album-cool")
+    }
+
+    private fun waitForTone(warm: Boolean) {
+        compose.waitUntil(10_000) {
+            val image = compose.onRoot().captureToImage().asAndroidBitmap()
+            val color = image.getPixel(2, image.height / 2)
+            if (warm) Color.red(color) > Color.blue(color) * 2
+            else Color.blue(color) > Color.red(color) * 2
+        }
+    }
+
+    private fun capture(name: String) {
+        compose.waitForIdle()
+        PlatformTestStorageRegistry.getInstance().openOutputFile("screenshots/$name.png").use { output ->
+            compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, output)
+        }
+    }
+}

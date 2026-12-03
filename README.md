@@ -106,3 +106,5 @@ No modo de letra completa da janela flutuante, o verso atual fica destacado e a 
 O X fecha apenas a janela flutuante. O modo permanece ativo e a notificação permite reabrir a letra com um toque; desativar continua disponível na notificação e nas configurações.
 
 Se a API não encontrar um dispositivo, os comandos compatíveis tentam a conexão do SDK antes de mostrar erro. A recuperação automática é silenciosa; a autorização do Spotify só abre pela ação explícita de conectar.
+
+O fundo acompanha as cores da capa com transições suaves e tons legíveis. A capa permanece no card de letras; compartilhar/configurações ficam nesse card, e a barra superior sai da tela do player. Mini-player e navegação compacta usam vidro translúcido sobre o mesmo fundo.
