@@ -47,3 +47,8 @@ Closeout validation: memory-only staging excludes BookSegmenter/EpubParser sourc
 **Date time:** 2026-12-03 12:07 America/La_Paz
 
 Preserved the existing commits and separated the app/Spotify/memories release at the last pre-reader implementation checkpoint. Moved the active reader plan and task tracking to the dedicated draft PR. Historical entries remain append-only. CI and device validation of the separated branches are pending.
+
+## Extend app-only music experience in PR #7
+**Date time:** 2026-12-03 13:37 America/La_Paz
+
+Added Spotify link and lyric-card image sharing, collapsed player entry, shared saved-track intersection with consented file transfer, native queue add/read and separately editable playback sequence, playlist restriction guidance, and floating lyrics with notification controls. Added API payload, pagination, snapshot and Compose interaction tests. No new dependencies, signing changes or reader files. CI Android pending; real-device Spotify, WhatsApp and overlay checks are not yet verified.

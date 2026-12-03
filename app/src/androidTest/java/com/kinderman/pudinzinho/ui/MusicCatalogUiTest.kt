@@ -96,18 +96,16 @@ class MusicCatalogUiTest {
         compose.onNodeWithText("Mostrar controles").performClick()
         compose.onNodeWithText("Abrir no Spotify").assertIsDisplayed()
 
+        compose.onNodeWithTag("lyrics-list").performScrollToIndex(1)
         compose.onNodeWithText("Verso número 2 da nossa canção").performClick()
         compose.runOnIdle { assertEquals(9_500L, clickedPosition) }
 
-        compose.onNodeWithText("Verso número 3 da nossa canção").performTouchInput { swipeUp() }
+        compose.onNodeWithTag("lyrics-list").performTouchInput { swipeUp() }
         compose.waitForIdle()
         compose.onNodeWithText("Nossa música favorita").assertIsDisplayed()
         compose.onNodeWithText("Abrir no Spotify").assertDoesNotExist()
 
-        repeat(3) {
-            compose.onAllNodes(hasText("Verso número ", substring = true))[0].performTouchInput { swipeDown() }
-            compose.waitForIdle()
-        }
+        compose.onNodeWithText("Mostrar controles").performClick()
         compose.onNodeWithText("Abrir no Spotify").assertIsDisplayed()
     }
 }

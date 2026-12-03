@@ -17,6 +17,7 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.ScrollView
 import com.kinderman.pudinzinho.MainActivity
 import com.kinderman.pudinzinho.PudinzinhoApplication
 import com.kinderman.pudinzinho.R
@@ -35,6 +36,9 @@ class FloatingLyricsService : Service() {
     private var panel: LinearLayout? = null
     private var title: TextView? = null
     private var verse: TextView? = null
+    private var scroll: ScrollView? = null
+    private var modeButton: Button? = null
+    private var fullLyrics = false
     private var minimized = false
     private var partnerId: String? = null
     private var pollJob: Job? = null
@@ -86,6 +90,7 @@ class FloatingLyricsService : Service() {
                 if (track?.uri != lyricsUri) {
                     document = null
                     lyricsUri = null
+                    scroll?.scrollTo(0, 0)
                 }
                 if (container.auth.state.value.partner?.spotifyId != partnerId) { stopSelf(); return }
                 snapshot = fresh
@@ -115,6 +120,12 @@ class FloatingLyricsService : Service() {
         val track = current?.track
         title?.text = if (track == null) "Pudinzinho · Letra" else "${track.title} — ${track.artist}"
         if (current == null || track == null) { verse?.text = status; return }
+        if (fullLyrics) {
+            val content = document?.let { if (it.instrumental) "Música instrumental" else it.plainText.ifBlank { it.lines.joinToString("\n") { line -> line.text } } }
+                ?.take(100_000) ?: status.ifBlank { "Letra indisponível." }
+            if (verse?.text?.toString() != content) { verse?.text = content; scroll?.scrollTo(0, 0) }
+            return
+        }
         val lines = document?.lines.orEmpty()
         val position = (current.progressMs + if (current.playing)
             (SystemClock.elapsedRealtime() - current.observedAtMs).coerceAtLeast(0) else 0L).coerceAtMost(track.durationMs)
@@ -143,7 +154,11 @@ class FloatingLyricsService : Service() {
         title = TextView(this).apply { setTextColor(Color.rgb(244, 199, 226)); textSize = 14f; maxLines = 2 }
         verse = TextView(this).apply { setTextColor(Color.WHITE); textSize = 20f; maxLines = 5; setPadding(0, dp(8), 0, dp(8)) }
         root.addView(requireNotNull(title))
-        root.addView(requireNotNull(verse))
+        scroll = ScrollView(this).apply { addView(requireNotNull(verse)); isFillViewport = false }
+        root.addView(requireNotNull(scroll), LinearLayout.LayoutParams(-1, if (fullLyrics) dp(200) else -2))
+        modeButton = Button(this).apply { text = if (fullLyrics) "Letra sincronizada" else "Letra completa"; setOnClickListener { toggleLyricsMode() } }
+        root.addView(requireNotNull(modeButton))
+        verse?.maxLines = if (fullLyrics) Int.MAX_VALUE else 5
         val controls = LinearLayout(this)
         controls.addView(Button(this).apply { text = "Minimizar"; setOnClickListener { togglePanel() } },
             LinearLayout.LayoutParams(0, -2, 1f))
@@ -160,7 +175,15 @@ class FloatingLyricsService : Service() {
 
     private fun hidePanel() {
         panel?.let { runCatching { windows.removeView(it) } }
-        panel = null; title = null; verse = null
+        panel = null; title = null; verse = null; scroll = null; modeButton = null
+    }
+
+    private fun toggleLyricsMode() {
+        fullLyrics = !fullLyrics
+        verse?.maxLines = if (fullLyrics) Int.MAX_VALUE else 5
+        scroll?.let { view -> view.layoutParams = LinearLayout.LayoutParams(-1, if (fullLyrics) dp(200) else -2); view.scrollTo(0, 0) }
+        modeButton?.text = if (fullLyrics) "Letra sincronizada" else "Letra completa"
+        render()
     }
 
     private fun togglePanel() {

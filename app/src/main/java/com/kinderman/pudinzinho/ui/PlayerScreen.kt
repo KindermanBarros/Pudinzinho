@@ -34,6 +34,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -123,11 +124,18 @@ fun PlayerScreen(state: AppUiState, playback: PlaybackState, positionMs: Long,
                 state.playbackApiError?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 if (!playback.connected && !state.canControlWebPlayback) MessageBanner(playback.error ?: "Reprodução desconectada", "Conectar", reconnect)
                 else playback.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                if (collapsed) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(track.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        TextButton(onClick = { collapsed = false }) { Text("Mostrar controles") }
+                    }
+                }
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
-                    Column(Modifier.width(320.dp).fillMaxHeight().verticalScroll(rememberScrollState()),
+                    if (!collapsed) Column(Modifier.width(320.dp).fillMaxHeight().verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         TrackControls(playback, positionMs, toggle, previous, next, seek, canControl, canSeek, canSkipNext, canSkipPrevious, largeCover = true)
                         OffsetControls(state.lyricOffsetMs, adjustOffset)
+                        TextButton(onClick = { collapsed = true }) { Text("Recolher controles") }
                     }
                     LyricsPanel(state, positionMs, track.uri, track.durationMs, canSeek, onLyricClick, retryLyrics, listState, plainScrollState, Modifier.weight(1f))
                 }
@@ -271,7 +279,7 @@ private fun LyricsPanel(state: AppUiState, positionMs: Long, trackUri: String, t
                     Text("Letra · ${document.source}", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
                     if (!following) TextButton(onClick = { following = true }) { Text("Acompanhar música") }
                 }
-                LazyColumn(state = listState, modifier = Modifier.weight(1f), contentPadding = PaddingValues(top = 40.dp, bottom = 180.dp),
+                LazyColumn(state = listState, modifier = Modifier.weight(1f).testTag("lyrics-list"), contentPadding = PaddingValues(top = 40.dp, bottom = 180.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     itemsIndexed(document.lines) { index, line ->
                         val color by animateColorAsState(if (index == active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,

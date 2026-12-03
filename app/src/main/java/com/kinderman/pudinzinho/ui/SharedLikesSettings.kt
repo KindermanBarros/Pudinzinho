@@ -66,12 +66,13 @@ fun SharedLikesSettings(state: AppUiState, export: ((String) -> Unit) -> Unit,
                     try {
                         val uri = withContext(Dispatchers.IO) {
                             val dir = File(context.cacheDir, "shared_likes").apply { mkdirs() }
-                            val file = File(dir, "pudinzinho-curtidas.json")
+                            dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86_400_000L }?.forEach { it.delete() }
+                            val file = File(dir, "pudinzinho-curtidas-${java.util.UUID.randomUUID()}.json")
                             file.writeText(payload, Charsets.UTF_8)
                             FileProvider.getUriForFile(context, "${context.packageName}.shares", file)
                         }
                         val intent = Intent(Intent.ACTION_SEND).apply {
-                            type = "application/json"
+                            type = "application/octet-stream"
                             putExtra(Intent.EXTRA_STREAM, uri)
                             clipData = ClipData.newRawUri("Curtidas", uri)
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
