@@ -80,6 +80,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     private var webPlaybackJob: Job? = null
     private var controlJob: Job? = null
     private var lastWebRefreshMs = -15_000L
+    private var webRetryAtMs = 0L
     private var searchJob: Job? = null
     private var playlistsJob: Job? = null
     private var lyricsJob: Job? = null
@@ -176,7 +177,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         mutableState.update { it.copy(partner = partner, error = null,
             needsMusicAuthorization = container.auth.needsMusicAuthorization()) }
         if (foreground) {
-            container.player.connect(showAuthView = false)
+            container.player.acquire(this)
             refreshWebPlayback(force = true)
         }
     }
@@ -187,7 +188,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         if (!synced.hasToken && state.value.partner != null) {
             logout()
         } else if (state.value.partner != null) {
-            container.player.connect(showAuthView = false)
+            container.player.acquire(this)
             refreshWebPlayback(force = true)
         }
         playbackRefreshJob?.cancel()
@@ -214,7 +215,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         ticker?.cancel()
         playbackRefreshJob?.cancel()
         webPlaybackJob?.cancel()
-        container.player.disconnect()
+        container.player.release(this)
     }
     fun resume() {
         if (state.value.partner != null) container.player.refresh(force = true)
@@ -345,7 +346,9 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
             (!container.auth.hasScope("user-read-playback-state") && !container.auth.hasScope("user-read-currently-playing"))) return
         if (!force && webPlaybackJob?.isActive == true) return
         val now = SystemClock.elapsedRealtime()
-        if (!force && now - lastWebRefreshMs < 15_000) return
+        if (now < webRetryAtMs) return
+        val interval = if (playback.value.connected) 15_000 else 5_000
+        if (!force && now - lastWebRefreshMs < interval) return
         webPlaybackJob?.cancel()
         lastWebRefreshMs = now
         val revision = container.player.revision
@@ -367,6 +370,10 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
+                if (e is HttpFailure && e.status == 429) {
+                    webRetryAtMs = SystemClock.elapsedRealtime() +
+                        (e.retryAfter?.toLongOrNull() ?: 30L).coerceIn(1L, 86_400L) * 1000L
+                }
                 mutableState.update { it.copy(playbackApiError = e.message) }
             }
         }
@@ -585,5 +592,5 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         catch (e: Exception) { mutableState.update { it.copy(error = e.message ?: "Não foi possível concluir. Tente novamente.") } }
     }
 
-    override fun onCleared() { container.player.disconnect() }
+    override fun onCleared() { container.player.release(this) }
 }
