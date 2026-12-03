@@ -20,3 +20,5 @@ FloatingLyricsService shares SpotifyPlayer SDK events and playback anchors with 
 AlbumArtworkRepository resolves missing artwork through track metadata and Coil at export time. SpotifyPlayer caches SDK covers, retries missing images and exposes downloadable CDN URLs; Web API artwork can enrich matching tracks without changing playback anchors. Every music share sends PNG plus the song link. Navigation labels remain available as icon descriptions. Collapsed player headers retain previous/play-pause/next controls.
 
 TimedLyricsText supplies stable verse ranges for full-popup lyrics; FloatingLyricsView highlights the active range and follows it on line changes, seeks and window resizing. Untimed lyrics remain scrollable without a fabricated highlight.
+
+Closing the overlay detaches its window without stopping the service or clearing its enabled state; the notification content intent restores the window through a service action. Notification Stop/settings explicitly deactivate it.

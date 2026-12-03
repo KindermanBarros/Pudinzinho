@@ -105,7 +105,7 @@ internal class FloatingLyricsView(
         }
         header.addView(titles, LinearLayout.LayoutParams(0, dp(52), 1f))
         header.addView(control("−", R.string.floating_minimize, onMinimize))
-        header.addView(control("×", R.string.floating_close, onClose))
+        header.addView(control("×", R.string.floating_hide, onClose))
         column.addView(header)
         column.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         val footer = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }

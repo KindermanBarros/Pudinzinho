@@ -17,7 +17,6 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowInsets
 import android.view.WindowManager
-import com.kinderman.pudinzinho.MainActivity
 import com.kinderman.pudinzinho.PudinzinhoApplication
 import com.kinderman.pudinzinho.R
 import com.kinderman.pudinzinho.core.LyricsDocument
@@ -53,6 +52,8 @@ class FloatingLyricsService : Service() {
     private var screenHeight = 1
     private var fullLyrics = false
     private var minimized = false
+    private var hidden = false
+    private var panelAttached = false
     private var expanded = false
     private var partnerId: String? = null
     private var started = false
@@ -110,6 +111,8 @@ class FloatingLyricsService : Service() {
                     delay(200)
                 }
             }
+        } else if (intent?.action == RESTORE) {
+            restorePanel()
         } else if (intent?.action == TOGGLE) {
             togglePanel()
         }
@@ -180,7 +183,7 @@ class FloatingLyricsService : Service() {
     }
 
     private fun render() {
-        if (minimized) return
+        if (minimized || hidden) return
         val current = container.player.state.value
         val track = current.track
         val doc = document?.takeIf { track?.uri == lyricsUri }
@@ -271,7 +274,7 @@ class FloatingLyricsService : Service() {
             onMinimize = ::togglePanel,
             onExpand = ::toggleExpanded,
             onMode = { fullLyrics = !fullLyrics; updateMode(); saveGeometry(); render() },
-            onClose = ::stopSelf)
+            onClose = ::hidePanel)
         val layout = WindowManager.LayoutParams(bounds.width, bounds.height,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
@@ -282,6 +285,7 @@ class FloatingLyricsService : Service() {
         }
         return try {
             windows.addView(root, layout)
+            panelAttached = true
             panel = root
             params = layout
             updateMode()
@@ -297,6 +301,7 @@ class FloatingLyricsService : Service() {
     private fun updateMode() = panel?.setMode(minimized, expanded, fullLyrics)
 
     private fun updateWindow() {
+        if (hidden) return
         val root = panel ?: return
         val layout = params ?: return
         val geometry = if (minimized) bubbleBounds else bounds
@@ -305,7 +310,13 @@ class FloatingLyricsService : Service() {
         layout.x = geometry.x
         layout.y = geometry.y
         try {
-            windows.updateViewLayout(root, layout)
+            if (panelAttached) windows.updateViewLayout(root, layout)
+            else {
+                windows.addView(root, layout)
+                panelAttached = true
+            }
+        } catch (error: WindowManager.BadTokenException) {
+            stopSelf()
         } catch (error: IllegalArgumentException) {
             stopSelf()
         } catch (error: SecurityException) {
@@ -325,12 +336,39 @@ class FloatingLyricsService : Service() {
         render()
     }
 
+    private fun hidePanel() {
+        hidden = true
+        saveGeometry()
+        if (panelAttached) panel?.let { root ->
+            runCatching { windows.removeViewImmediate(root) }
+            panelAttached = false
+        }
+        updateNotification()
+    }
+
+    private fun restorePanel() {
+        hidden = false
+        minimized = false
+        updateMode()
+        updateWindow()
+        render()
+        updateNotification()
+    }
+
+    private fun updateNotification() {
+        if (authorized()) notifications.notify(ID, notification()) else stopSelf()
+    }
+
     private fun togglePanel() {
+        if (hidden) {
+            restorePanel()
+            return
+        }
         minimized = !minimized
         updateMode()
         updateWindow()
         render()
-        if (authorized()) notifications.notify(ID, notification()) else stopSelf()
+        updateNotification()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -347,16 +385,20 @@ class FloatingLyricsService : Service() {
         fun action(value: String, request: Int) = PendingIntent.getService(this, request,
             Intent(this, FloatingLyricsService::class.java).setAction(value),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val open = action(RESTORE, 0)
         val icon = android.graphics.drawable.Icon.createWithResource(this, R.drawable.icon_pudding)
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.icon_pudding)
             .setContentTitle(getString(R.string.floating_notification))
-            .setContentText(getString(if (minimized) R.string.floating_minimized else R.string.floating_active))
+            .setContentText(getString(when {
+                hidden -> R.string.floating_hidden
+                minimized -> R.string.floating_minimized
+                else -> R.string.floating_active
+            }))
             .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
             .addAction(Notification.Action.Builder(icon,
-                getString(if (minimized) R.string.floating_restore else R.string.floating_minimize), action(TOGGLE, 1)).build())
+                getString(if (minimized || hidden) R.string.floating_restore else R.string.floating_minimize),
+                action(if (minimized || hidden) RESTORE else TOGGLE, 1)).build())
             .addAction(Notification.Action.Builder(icon, getString(R.string.floating_close), action(STOP, 2)).build())
             .build()
     }
@@ -364,7 +406,8 @@ class FloatingLyricsService : Service() {
     override fun onDestroy() {
         scope.cancel()
         if (started) saveGeometry()
-        panel?.let { runCatching { windows.removeView(it) } }
+        if (panelAttached) panel?.let { runCatching { windows.removeView(it) } }
+        panelAttached = false
         panel = null
         params = null
         container.player.release(this)
@@ -376,6 +419,7 @@ class FloatingLyricsService : Service() {
     companion object {
         private const val CHANNEL = "floating_lyrics"
         private const val ID = 413
+        private const val RESTORE = "com.kinderman.pudinzinho.FLOATING_LYRICS_RESTORE"
         private const val TOGGLE = "com.kinderman.pudinzinho.FLOATING_LYRICS_TOGGLE"
         private const val STOP = "com.kinderman.pudinzinho.FLOATING_LYRICS_STOP"
         private val mutableActive = MutableStateFlow(false)

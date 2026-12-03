@@ -29,3 +29,9 @@
         - Technology and module changes: core timed-text ranges; app overlay service/view and regression tests.
         - Definition of done:
             - [ ] Timed-text ranges, highlight/scroll behavior and screenshot validated.
+    - 5 Close window without disabling floating lyrics - InAgentValidation
+        - X detaches only the overlay; keep the foreground notification and enabled state. Notification taps restore the window. Stop/settings remain explicit deactivation routes.
+        - Dependencies: See D1; existing notification PendingIntent and WindowManager.
+        - Technology and module changes: app overlay service/view, strings and UI regression test.
+        - Definition of done:
+            - [ ] Close callback and notification routing validated; physical overlay follow-up recorded.

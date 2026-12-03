@@ -41,6 +41,7 @@ class FloatingLyricsViewTest {
     private var moves = 0
     private var resizes = 0
     private var scales = 0
+    private var closes = 0
 
     private fun show(dark: Boolean = true) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -58,7 +59,7 @@ class FloatingLyricsViewTest {
                             onScale = { scales++ }, onGestureEnd = {},
                             onMinimize = { minimized = !minimized; update() },
                             onExpand = { expanded = !expanded; update() },
-                            onMode = { full = !full; update() }, onClose = {})
+                            onMode = { full = !full; update() }, onClose = { closes++ })
                             .also { view = it; update() }
                     })
                 }
@@ -181,6 +182,16 @@ class FloatingLyricsViewTest {
             assertEquals(0, spans.getSpanStart(highlight))
         }
         compose.waitUntil(5_000) { scroll.scrollY == 0 }
+    }
+
+    @Test fun closeButtonIsSeparateFromMinimizeAndDeactivation() {
+        show()
+        compose.runOnIdle {
+            action("Fechar janela").performClick()
+            assertEquals(1, closes)
+            assertTrue(!minimized)
+            assertTrue(descendants(view).none { it.contentDescription == "Desativar letra flutuante" })
+        }
     }
 
     @Test fun lightPaletteScreenshot() {
