@@ -1,81 +1,111 @@
 package com.kinderman.pudinzinho.data
 
 import android.Manifest
-import android.content.pm.PackageManager
-import android.os.Build
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
-import android.graphics.Color
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.PixelFormat
-import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
+import android.view.WindowInsets
 import android.view.WindowManager
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.TextView
-import android.widget.ScrollView
 import com.kinderman.pudinzinho.MainActivity
 import com.kinderman.pudinzinho.PudinzinhoApplication
 import com.kinderman.pudinzinho.R
 import com.kinderman.pudinzinho.core.LyricsDocument
 import com.kinderman.pudinzinho.core.LyricsTimeline
-import kotlinx.coroutines.*
+import com.kinderman.pudinzinho.core.OverlayBounds
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
-/** Explicitly user-started, non-sticky service; no overlay or polling after stop/logout. */
+/** User-started overlay sharing the app's SDK state; Web API is a disconnected fallback. */
 class FloatingLyricsService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val container get() = (application as PudinzinhoApplication).container
     private val windows get() = requireNotNull(getSystemService(WindowManager::class.java))
     private val notifications get() = requireNotNull(getSystemService(NotificationManager::class.java))
-    private var panel: LinearLayout? = null
-    private var title: TextView? = null
-    private var verse: TextView? = null
-    private var scroll: ScrollView? = null
-    private var modeButton: Button? = null
+    private var panel: FloatingLyricsView? = null
+    private var params: WindowManager.LayoutParams? = null
+    private var bounds = OverlayBounds(0, 0, 1, 1)
+    private var compactBounds = bounds
+    private var bubbleBounds = bounds
+    private var screenWidth = 1
+    private var screenHeight = 1
     private var fullLyrics = false
     private var minimized = false
+    private var expanded = false
     private var partnerId: String? = null
-    private var pollJob: Job? = null
-    private var tickerJob: Job? = null
-    private var snapshot: WebPlayback? = null
+    private var started = false
+    private var lyricsJob: Job? = null
     private var document: LyricsDocument? = null
     private var lyricsUri: String? = null
-    private var status = "Buscando a música atual…"
+    private var lyricsRetryAtMs = 0L
+    private var lastRenderedUri: String? = null
+    private var status = R.string.floating_searching_track
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == STOP) { stopSelf(); return START_NOT_STICKY }
-        if (!Settings.canDrawOverlays(this) || !notifications.areNotificationsEnabled() ||
-            container.auth.syncState().partner == null) {
-            stopSelf(); return START_NOT_STICKY
+        if (intent?.action == STOP) {
+            stopSelf()
+            return START_NOT_STICKY
         }
-        if (pollJob == null) {
-            notifications.createNotificationChannel(NotificationChannel(CHANNEL, "Letra flutuante", NotificationManager.IMPORTANCE_LOW))
-            partnerId = container.auth.state.value.partner?.spotifyId
+        container.auth.syncState()
+        if (!authorized()) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (!started) {
+            started = true
+            notifications.createNotificationChannel(NotificationChannel(CHANNEL,
+                getString(R.string.floating_channel), NotificationManager.IMPORTANCE_LOW))
+            partnerId = container.auth.syncState().partner?.spotifyId
             startForeground(ID, notification())
+            restoreGeometry()
+            if (!showPanel()) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
             mutableActive.value = true
-            minimized = false
-            if (!showPanel()) { stopSelf(); return START_NOT_STICKY }
-            pollJob = scope.launch { poll() }
-            tickerJob = scope.launch {
+            container.player.acquire(this)
+            scope.launch {
+                container.player.state.collectLatest { playback ->
+                    if (container.auth.state.value.partner?.spotifyId != partnerId) {
+                        stopSelf()
+                        return@collectLatest
+                    }
+                    loadLyrics(playback.track)
+                    render()
+                }
+            }
+            scope.launch { poll() }
+            scope.launch {
                 while (isActive) {
-                    if (!Settings.canDrawOverlays(this@FloatingLyricsService) || !notifications.areNotificationsEnabled() ||
-                        container.auth.state.value.partner?.spotifyId != partnerId) {
+                    if (!authorized() || container.auth.state.value.partner?.spotifyId != partnerId) {
                         stopSelf()
                         break
                     }
                     render()
-                    delay(350)
+                    delay(200)
                 }
             }
         } else if (intent?.action == TOGGLE) {
@@ -84,118 +114,226 @@ class FloatingLyricsService : Service() {
         return START_NOT_STICKY
     }
 
+    private fun authorized() = Settings.canDrawOverlays(this) && notifications.areNotificationsEnabled() &&
+        (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
+        container.auth.state.value.partner != null
+
     private suspend fun poll() {
-        var nextDelay = 15_000L
+        var nextWebAtMs = 0L
         while (currentCoroutineContext().isActive) {
-            try {
-                val fresh = container.spotify.playback()
-                val track = fresh?.track
-                if (track?.uri != lyricsUri) {
-                    document = null
-                    lyricsUri = null
-                    scroll?.scrollTo(0, 0)
+            container.player.refresh()
+            if (!container.player.state.value.connected && SystemClock.elapsedRealtime() >= nextWebAtMs) {
+                val revision = container.player.revision
+                try {
+                    val fresh = container.spotify.playback()
+                    if (container.auth.state.value.partner?.spotifyId != partnerId) {
+                        stopSelf()
+                        return
+                    }
+                    container.player.applyWebPlayback(fresh, revision)
+                    status = if (fresh?.track == null) R.string.floating_no_track else R.string.floating_searching_lyrics
+                    nextWebAtMs = SystemClock.elapsedRealtime() + 5_000
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    // Keep the last confirmed track on transient failures; don't flash an empty player.
+                    status = R.string.floating_retry
+                    val retryMs = if (error is HttpFailure && error.status == 429)
+                        (error.retryAfter?.toLongOrNull() ?: 30L).coerceIn(5L, 86_400L) * 1000 else 15_000L
+                    nextWebAtMs = SystemClock.elapsedRealtime() + retryMs
                 }
-                if (container.auth.state.value.partner?.spotifyId != partnerId) { stopSelf(); return }
-                snapshot = fresh
-                status = if (track == null) "Nenhuma música tocando." else if (lyricsUri == track.uri) "Letra indisponível." else "Buscando a letra…"
-                if (track != null && lyricsUri != track.uri) {
-                    document = container.lyrics.find(track)
-                    lyricsUri = track.uri
-                    status = if (document == null) "Letra indisponível." else ""
-                }
-                nextDelay = 15_000L
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                snapshot = null
-                document = null
-                lyricsUri = null
-                status = "Não foi possível atualizar o Spotify. Tentando novamente."
-                nextDelay = if (e is HttpFailure && e.status == 429)
-                    (e.retryAfter?.toLongOrNull() ?: 30L).coerceIn(15L, 86_400L) * 1000L else 30_000L
             }
-            delay(nextDelay)
+            loadLyrics(container.player.state.value.track)
+            delay(5_000)
+        }
+    }
+
+    private fun loadLyrics(track: MusicTrack?) {
+        if (track?.uri == lyricsUri && (document != null || lyricsJob?.isActive == true ||
+                SystemClock.elapsedRealtime() < lyricsRetryAtMs)) return
+        lyricsJob?.cancel()
+        lyricsUri = track?.uri
+        document = null
+        lyricsRetryAtMs = 0
+        status = if (track == null) R.string.floating_no_track else R.string.floating_searching_lyrics
+        if (track == null) return
+        lyricsJob = scope.launch {
+            try {
+                val found = container.lyrics.find(track)
+                if (lyricsUri == track.uri) {
+                    document = found
+                    status = if (found == null) R.string.floating_unavailable else 0
+                    lyricsRetryAtMs = SystemClock.elapsedRealtime() + 60_000
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                status = R.string.floating_unavailable
+                lyricsRetryAtMs = SystemClock.elapsedRealtime() + 30_000
+            }
+            render()
         }
     }
 
     private fun render() {
-        val current = snapshot
-        val track = current?.track
-        title?.text = if (track == null) "Pudinzinho · Letra" else "${track.title} — ${track.artist}"
-        if (current == null || track == null) { verse?.text = status; return }
-        if (fullLyrics) {
-            val content = document?.let { if (it.instrumental) "Música instrumental" else it.plainText.ifBlank { it.lines.joinToString("\n") { line -> line.text } } }
-                ?.take(100_000) ?: status.ifBlank { "Letra indisponível." }
-            if (verse?.text?.toString() != content) { verse?.text = content; scroll?.scrollTo(0, 0) }
-            return
+        if (minimized) return
+        val current = container.player.state.value
+        val track = current.track
+        val doc = document?.takeIf { track?.uri == lyricsUri }
+        val content = when {
+            track == null -> getString(status.takeIf { it != 0 } ?: R.string.floating_no_track)
+            doc?.instrumental == true -> getString(R.string.floating_instrumental)
+            doc == null -> getString(status.takeIf { it != 0 } ?: R.string.floating_searching_lyrics)
+            fullLyrics || doc.lines.isEmpty() -> doc.plainText.ifBlank {
+                doc.lines.joinToString("\n\n") { it.text }
+            }.take(100_000)
+            else -> {
+                val position = current.anchor.positionAt(SystemClock.elapsedRealtime())
+                val offset = container.preferences.getLong("offset:${track.uri}", 0)
+                val index = LyricsTimeline.activeLine(doc.lines, position, offset)
+                if (index !in doc.lines.indices) getString(R.string.floating_waiting_verse)
+                else doc.lines[index].text.ifBlank { "♪" }
+            }
         }
-        val lines = document?.lines.orEmpty()
-        val position = (current.progressMs + if (current.playing)
-            (SystemClock.elapsedRealtime() - current.observedAtMs).coerceAtLeast(0) else 0L).coerceAtMost(track.durationMs)
-        val offset = container.preferences.getLong("offset:${track.uri}", 0)
-        val index = LyricsTimeline.activeLine(lines, position, offset)
-        verse?.text = when {
-            document?.instrumental == true -> "Música instrumental"
-            lines.isEmpty() -> if (document != null) "Letra sem sincronização disponível." else status.ifBlank { "Letra indisponível." }
-            index !in lines.indices -> "Aguardando o primeiro verso…"
-            else -> lines[index].text.ifBlank { "♪" }
-        }
+        val title = track?.title ?: getString(R.string.floating_title)
+        val artist = track?.artist.orEmpty()
+        val subtitle = if (track != null && current.paused) getString(R.string.floating_paused, artist) else artist
+        panel?.render(title, subtitle, content, track?.uri != lastRenderedUri || !fullLyrics)
+        lastRenderedUri = track?.uri
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    @Suppress("DEPRECATION")
+    private fun updateScreenSize() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            val metrics = windows.currentWindowMetrics
+            val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            screenWidth = (metrics.bounds.width() - insets.left - insets.right).coerceAtLeast(1)
+            screenHeight = (metrics.bounds.height() - insets.top - insets.bottom).coerceAtLeast(1)
+        } else {
+            val metrics = android.util.DisplayMetrics()
+            windows.defaultDisplay.getMetrics(metrics)
+            screenWidth = metrics.widthPixels.coerceAtLeast(1)
+            screenHeight = metrics.heightPixels.coerceAtLeast(1)
+        }
+    }
+
+    private fun fit(value: OverlayBounds, bubble: Boolean = false) = value.fit(screenWidth, screenHeight,
+        dp(if (bubble) 64 else 280), dp(if (bubble) 64 else 240))
+
+    private fun restoreGeometry() {
+        updateScreenSize()
+        val prefs = container.preferences
+        bounds = fit(OverlayBounds(prefs.getInt("floating_x", dp(12)),
+            prefs.getInt("floating_y", screenHeight - dp(460)),
+            prefs.getInt("floating_width", dp(340)), prefs.getInt("floating_height", dp(380))))
+        compactBounds = bounds
+        bubbleBounds = fit(OverlayBounds(prefs.getInt("floating_bubble_x", screenWidth - dp(80)),
+            prefs.getInt("floating_bubble_y", screenHeight / 2), dp(64), dp(64)), true)
+        fullLyrics = prefs.getBoolean("floating_full", false)
+    }
+
+    private fun saveGeometry() {
+        val saved = if (expanded) compactBounds else bounds
+        container.preferences.edit().putInt("floating_x", saved.x).putInt("floating_y", saved.y)
+            .putInt("floating_width", saved.width).putInt("floating_height", saved.height)
+            .putInt("floating_bubble_x", bubbleBounds.x).putInt("floating_bubble_y", bubbleBounds.y)
+            .putBoolean("floating_full", fullLyrics).apply()
+    }
+
     private fun showPanel(): Boolean {
-        if (panel != null) return true
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(22).toFloat()
-                setColor(Color.rgb(46, 26, 48))
-                setStroke(dp(1), Color.rgb(179, 123, 160))
-            }
+        val root = FloatingLyricsView(this,
+            onMove = { dx, dy ->
+                if (minimized) bubbleBounds = bubbleBounds.move(dx, dy, screenWidth, screenHeight)
+                else bounds = bounds.move(dx, dy, screenWidth, screenHeight)
+                updateWindow()
+            },
+            onResize = { edges, dx, dy ->
+                bounds = bounds.resize(edges, dx, dy, screenWidth, screenHeight, dp(280), dp(240))
+                if (!expanded) compactBounds = bounds
+                updateWindow()
+            },
+            onScale = { scale ->
+                bounds = bounds.scale(scale, screenWidth, screenHeight, dp(280), dp(240))
+                if (!expanded) compactBounds = bounds
+                updateWindow()
+            },
+            onGestureEnd = ::saveGeometry,
+            onMinimize = ::togglePanel,
+            onExpand = ::toggleExpanded,
+            onMode = { fullLyrics = !fullLyrics; updateMode(); saveGeometry(); render() },
+            onClose = ::stopSelf)
+        val layout = WindowManager.LayoutParams(bounds.width, bounds.height,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT).apply {
+            gravity = Gravity.TOP or Gravity.LEFT
+            x = bounds.x
+            y = bounds.y
         }
-        title = TextView(this).apply { setTextColor(Color.rgb(244, 199, 226)); textSize = 14f; maxLines = 2 }
-        verse = TextView(this).apply { setTextColor(Color.WHITE); textSize = 20f; maxLines = 5; setPadding(0, dp(8), 0, dp(8)) }
-        root.addView(requireNotNull(title))
-        scroll = ScrollView(this).apply { addView(requireNotNull(verse)); isFillViewport = false }
-        root.addView(requireNotNull(scroll), LinearLayout.LayoutParams(-1, if (fullLyrics) dp(200) else -2))
-        modeButton = Button(this).apply { text = if (fullLyrics) "Letra sincronizada" else "Letra completa"; setOnClickListener { toggleLyricsMode() } }
-        root.addView(requireNotNull(modeButton))
-        verse?.maxLines = if (fullLyrics) Int.MAX_VALUE else 5
-        val controls = LinearLayout(this)
-        controls.addView(Button(this).apply { text = "Minimizar"; setOnClickListener { togglePanel() } },
-            LinearLayout.LayoutParams(0, -2, 1f))
-        controls.addView(Button(this).apply { text = "Desativar"; setOnClickListener { stopSelf() } },
-            LinearLayout.LayoutParams(0, -2, 1f))
-        root.addView(controls)
-        val width = minOf(dp(340), resources.displayMetrics.widthPixels - dp(24))
-        val params = WindowManager.LayoutParams(width, -2, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply {
-            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; y = dp(64)
+        return try {
+            windows.addView(root, layout)
+            panel = root
+            params = layout
+            updateMode()
+            render()
+            true
+        } catch (error: WindowManager.BadTokenException) {
+            false
+        } catch (error: SecurityException) {
+            false
         }
-        return runCatching { windows.addView(root, params); panel = root; render() }.isSuccess
     }
 
-    private fun hidePanel() {
-        panel?.let { runCatching { windows.removeView(it) } }
-        panel = null; title = null; verse = null; scroll = null; modeButton = null
+    private fun updateMode() = panel?.setMode(minimized, expanded, fullLyrics)
+
+    private fun updateWindow() {
+        val root = panel ?: return
+        val layout = params ?: return
+        val geometry = if (minimized) bubbleBounds else bounds
+        layout.width = geometry.width
+        layout.height = geometry.height
+        layout.x = geometry.x
+        layout.y = geometry.y
+        try {
+            windows.updateViewLayout(root, layout)
+        } catch (error: IllegalArgumentException) {
+            stopSelf()
+        } catch (error: SecurityException) {
+            stopSelf()
+        }
     }
 
-    private fun toggleLyricsMode() {
-        fullLyrics = !fullLyrics
-        verse?.maxLines = if (fullLyrics) Int.MAX_VALUE else 5
-        scroll?.let { view -> view.layoutParams = LinearLayout.LayoutParams(-1, if (fullLyrics) dp(200) else -2); view.scrollTo(0, 0) }
-        modeButton?.text = if (fullLyrics) "Letra sincronizada" else "Letra completa"
+    private fun toggleExpanded() {
+        if (!expanded) {
+            compactBounds = bounds
+            bounds = fit(bounds.copy(width = maxOf(bounds.width, dp(400)),
+                height = maxOf(bounds.height, (screenHeight * .75f).toInt())))
+        } else bounds = fit(compactBounds)
+        expanded = !expanded
+        updateMode()
+        updateWindow()
         render()
     }
 
     private fun togglePanel() {
         minimized = !minimized
-        if (minimized) hidePanel() else if (!showPanel()) { stopSelf(); return }
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            stopSelf(); return
-        }
-        notifications.notify(ID, notification())
+        updateMode()
+        updateWindow()
+        render()
+        if (authorized()) notifications.notify(ID, notification()) else stopSelf()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        updateScreenSize()
+        bounds = fit(bounds)
+        compactBounds = fit(compactBounds)
+        bubbleBounds = fit(bubbleBounds, true)
+        updateWindow()
+        saveGeometry()
     }
 
     private fun notification(): Notification {
@@ -204,20 +342,25 @@ class FloatingLyricsService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val icon = android.graphics.drawable.Icon.createWithResource(this, R.drawable.icon_pudding)
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.icon_pudding)
-            .setContentTitle("Letra flutuante · Pudinzinho")
-            .setContentText(if (minimized) "Minimizada" else "Ativa sobre outros aplicativos")
+            .setContentTitle(getString(R.string.floating_notification))
+            .setContentText(getString(if (minimized) R.string.floating_minimized else R.string.floating_active))
             .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
-            .addAction(Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, R.drawable.icon_pudding),
-                if (minimized) "Mostrar" else "Minimizar", action(TOGGLE, 1)).build())
-            .addAction(Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, R.drawable.icon_pudding),
-                "Desativar", action(STOP, 2)).build()).build()
+            .addAction(Notification.Action.Builder(icon,
+                getString(if (minimized) R.string.floating_restore else R.string.floating_minimize), action(TOGGLE, 1)).build())
+            .addAction(Notification.Action.Builder(icon, getString(R.string.floating_close), action(STOP, 2)).build())
+            .build()
     }
 
     override fun onDestroy() {
         scope.cancel()
-        hidePanel()
+        if (started) saveGeometry()
+        panel?.let { runCatching { windows.removeView(it) } }
+        panel = null
+        params = null
+        container.player.release(this)
         mutableActive.value = false
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()

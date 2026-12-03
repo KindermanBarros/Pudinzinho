@@ -4,7 +4,8 @@ from pathlib import Path
 
 root = Path("app/build/outputs/connected_android_test_additional_output")
 captures = list(root.rglob("*.png"))
-required = {"welcome-light.png", "welcome-dark.png", "memories.png"}
+required = {"welcome-light.png", "welcome-dark.png", "memories.png",
+            "floating-default.png", "floating-expanded.png", "floating-bubble.png", "floating-light.png"}
 missing = required - {path.name for path in captures}
 if missing:
     raise SystemExit("Missing screenshot exports: " + ", ".join(sorted(missing)))

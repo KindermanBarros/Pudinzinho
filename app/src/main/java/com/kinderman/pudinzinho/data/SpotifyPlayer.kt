@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.os.SystemClock
 import com.kinderman.pudinzinho.BuildConfig
+import com.kinderman.pudinzinho.R
 import com.kinderman.pudinzinho.core.PlaybackAnchor
 import com.kinderman.pudinzinho.core.PlaybackRefreshPolicy
 import com.kinderman.pudinzinho.core.MemoryCardEntry
@@ -31,12 +32,26 @@ data class PlaybackState(
 class SpotifyPlayer(private val context: Context) {
     private val mutableState = MutableStateFlow(PlaybackState())
     val state = mutableState.asStateFlow()
+    private val owners = mutableSetOf<Any>()
     private var remote: SpotifyAppRemote? = null
+
+    /** Keep App Remote alive while either the Activity or the floating service needs it. */
+    fun acquire(owner: Any) {
+        owners.add(owner)
+        connect()
+    }
+
+    fun release(owner: Any) {
+        owners.remove(owner)
+        if (owners.isEmpty()) disconnect()
+    }
+
     private var subscription: Subscription<PlayerState>? = null
     private var stateRevision = 0L
     val revision get() = stateRevision
     private var generation = 0
     private var connectionStartedAtMs = 0L
+    private var nextConnectAtMs = 0L
     private data class PendingSeek(val request: Long, val uri: String, val positionMs: Long,
         val accepted: Boolean = false)
     private var playRequest = 0L
@@ -45,7 +60,13 @@ class SpotifyPlayer(private val context: Context) {
     private val refreshPolicy = PlaybackRefreshPolicy()
 
     fun connect(showAuthView: Boolean = false) {
-        if (remote?.isConnected == true || mutableState.value.connecting) return
+        if (remote?.isConnected == true) return
+        val now = SystemClock.elapsedRealtime()
+        if (mutableState.value.connecting) {
+            if (now - connectionStartedAtMs < 15_000) return
+            disconnect()
+        }
+        if (!showAuthView && now < nextConnectAtMs) return
         if (BuildConfig.SPOTIFY_CLIENT_ID.isBlank()) return
         if (!SpotifyAppRemote.isSpotifyInstalled(context)) {
             if (showAuthView) {
@@ -62,6 +83,7 @@ class SpotifyPlayer(private val context: Context) {
             override fun onConnected(appRemote: SpotifyAppRemote) {
                 if (attempt != generation) { SpotifyAppRemote.disconnect(appRemote); return }
                 remote = appRemote
+                nextConnectAtMs = 0L
                 mutableState.value = mutableState.value.copy(connected = true, connecting = false, error = null)
                 val updates = appRemote.playerApi.subscribeToPlayerState()
                 subscription = updates
@@ -79,9 +101,12 @@ class SpotifyPlayer(private val context: Context) {
                 }
             }
             override fun onFailure(error: Throwable) {
-                if (attempt == generation) mutableState.value = mutableState.value.copy(
-                    connected = false, connecting = false,
-                    error = if (showAuthView) "Abra o Spotify e tente conectar a reprodução novamente." else mutableState.value.error)
+                if (attempt == generation) {
+                    nextConnectAtMs = SystemClock.elapsedRealtime() + 15_000
+                    mutableState.value = mutableState.value.copy(
+                        connected = false, connecting = false,
+                        error = if (showAuthView) "Abra o Spotify e tente conectar a reprodução novamente." else mutableState.value.error)
+                }
             }
         })
     }
@@ -143,6 +168,7 @@ class SpotifyPlayer(private val context: Context) {
     /** The SDK remains authoritative; Web API supplies display data while it is disconnected. */
     fun applyWebPlayback(snapshot: WebPlayback?, expectedRevision: Long) {
         if (stateRevision != expectedRevision || remote?.isConnected == true) return
+        stateRevision++
         val current = mutableState.value
         val track = snapshot?.track
         mutableState.value = current.copy(connected = false, track = track, cover = null,
@@ -169,9 +195,9 @@ class SpotifyPlayer(private val context: Context) {
     }
 
     private fun report(error: Throwable) {
-        mutableState.value = mutableState.value.copy(error = error.message ?: "Não foi possível controlar a reprodução.")
+        mutableState.value = mutableState.value.copy(error = context.getString(R.string.spotify_control_failed))
     }
-    fun clear() { disconnect(); mutableState.value = PlaybackState() }
+    fun clear() { disconnect(); nextConnectAtMs = 0L; mutableState.value = PlaybackState() }
     fun play(uri: String) {
         pendingSeek = null
         playRequest++
