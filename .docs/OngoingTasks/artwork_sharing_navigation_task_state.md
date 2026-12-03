@@ -1,0 +1,25 @@
+# Artwork, unified sharing and icon navigation - InAgentValidation
+
+- Date time: 2026-12-03 17:11 America/La_Paz
+- Task objective: Recover album artwork for repeated tracks and during export; combine image/link sharing behind one icon; hide navigation labels while preserving accessibility; show previous/play-pause/next beside the collapsed song title.
+- Open questions: None.
+- Shared dependencies and references: D1. Existing App Remote, Spotify Web API, Coil, lifecycle coroutines and Android Sharesheet; no new dependencies. Sources: SpotifyPlayer, SpotifyRepository, LyricCardSharing, MusicSharing, PudinzinhoApp.
+- Sub-tasks:
+    - 1 Artwork resolution - InAgentValidation
+        - Test SDK image URI conversion and missing-cover retry/cache; resolve track metadata and download artwork during export when needed.
+        - Dependencies: See D1.
+        - Technology and module changes: core artwork sources; app player and artwork loading.
+        - Definition of done:
+            - [ ] Artwork regression tests and build pass.
+    - 2 Unified sharing and navigation - InAgentValidation
+        - One accessible icon shares PNG and song link together; omit visible navigation labels on bar/rail; add collapsed-header media controls; adapt behavior tests and screenshots.
+        - Dependencies: See D1.
+        - Technology and module changes: app sharing UI, navigation and strings.
+        - Definition of done:
+            - [ ] UI tests and exported screenshots pass.
+    - 3 Validation and documentation - InAgentValidation
+        - Run unit tests, lint, builds and device UI checks; update README/context and append history before developer review.
+        - Dependencies: See D1.
+        - Technology and module changes: documentation and existing CI checks.
+        - Definition of done:
+            - [ ] CI results recorded; physical Spotify follow-up documented.

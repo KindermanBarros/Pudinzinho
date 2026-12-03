@@ -57,7 +57,7 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                         tabs.forEach { tab ->
                             NavigationRailItem(selected = current == tab.screen, onClick = {
                                 backStack.clear(); backStack.add(tab.screen)
-                            }, icon = { Icon(tab.icon, null) }, label = { Text(tab.label) })
+                            }, icon = { Icon(tab.icon, tab.label) }, alwaysShowLabel = false)
                         }
                     }
                     Scaffold(modifier = Modifier.weight(1f), containerColor = MaterialTheme.colorScheme.background,
@@ -82,7 +82,7 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                     tabs.forEach { tab ->
                                         NavigationBarItem(selected = current == tab.screen, onClick = {
                                             backStack.clear(); backStack.add(tab.screen)
-                                        }, icon = { Icon(tab.icon, null) }, label = { Text(tab.label) })
+                                        }, icon = { Icon(tab.icon, tab.label) }, alwaysShowLabel = false)
                                     }
                                 }
                             }
