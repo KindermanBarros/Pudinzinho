@@ -8,6 +8,8 @@ import com.kinderman.pudinzinho.AppContainer
 import com.kinderman.pudinzinho.R
 import com.kinderman.pudinzinho.core.LyricsDocument
 import com.kinderman.pudinzinho.core.Partner
+import com.kinderman.pudinzinho.core.Couple
+import com.kinderman.pudinzinho.data.SharedLikesStore
 import com.kinderman.pudinzinho.core.MemoryCardEntry
 import com.kinderman.pudinzinho.data.HttpFailure
 import com.kinderman.pudinzinho.data.MusicCollection
@@ -31,7 +33,9 @@ data class AppUiState(
     val error: String? = null,
     val searchResults: List<MusicTrack> = emptyList(),
     val searching: Boolean = false,
-    val collection: MusicCollection = MusicCollection.Search,
+    val collection: MusicCollection = MusicCollection.Saved,
+    val sharedLikes: Boolean = false,
+    val queueDraft: List<MusicTrack> = emptyList(),
     val catalogQuery: String = "",
     val nextCursor: String? = null,
     val catalogError: String? = null,
@@ -79,6 +83,8 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     private var lyricsJob: Job? = null
     private var sessionJob: Job? = null
     private var loadedPlaylists = false
+    private val sharedLikesStore = SharedLikesStore(container.preferences)
+    private var queueJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -356,12 +362,86 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    fun showSharedLikes(shared: Boolean) {
+        if (!shared) {
+            mutableState.update { it.copy(sharedLikes = false) }
+            loadCollection(MusicCollection.Saved)
+            return
+        }
+        val partner = state.value.partner ?: return
+        searchJob?.cancel()
+        mutableState.update { it.copy(collection = MusicCollection.Saved, sharedLikes = true,
+            searching = true, searchResults = emptyList(), nextCursor = null, catalogError = null, selectedPlaylist = null) }
+        searchJob = viewModelScope.launch {
+            try {
+                val mine = container.spotify.allSavedTracks()
+                if (state.value.partner != partner) return@launch
+                sharedLikesStore.save(partner.spotifyId, mine.map { it.uri })
+                val other = Couple.other(partner.spotifyId)?.let { sharedLikesStore.read(it.spotifyId) }
+                mutableState.update { it.copy(searching = false,
+                    searchResults = if (other == null) emptyList() else mine.filter { track -> track.uri in other },
+                    catalogError = if (other == null) "Para ver curtidas em comum, entre com a outra conta neste aparelho e abra Nossas. Depois volte à sua conta." else null) }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                mutableState.update { it.copy(searching = false, catalogError = e.message ?: "Não foi possível atualizar as curtidas.") }
+            }
+        }
+    }
+
+    fun clearSharedLikes() {
+        sharedLikesStore.clear()
+        if (state.value.sharedLikes) showSharedLikes(false)
+    }
+
+    fun addToQueue(track: MusicTrack) {
+        if (queueJob?.isActive == true) {
+            reportError("Aguarde o comando anterior da fila.")
+            return
+        }
+        queueJob = viewModelScope.launch {
+            runAction {
+                container.spotify.addToQueue(track.uri, state.value.playbackDeviceId)
+                if (state.value.collection == MusicCollection.Queue) retryTracks()
+            }
+        }
+    }
+
+    fun addToSequence(track: MusicTrack) {
+        mutableState.update { it.copy(queueDraft = (it.queueDraft + track).take(100)) }
+    }
+
+    fun moveSequence(index: Int, delta: Int) {
+        mutableState.update { current ->
+            val target = index + delta
+            if (index !in current.queueDraft.indices || target !in current.queueDraft.indices) current
+            else current.copy(queueDraft = current.queueDraft.toMutableList().apply { add(target, removeAt(index)) })
+        }
+    }
+
+    fun removeSequence(index: Int) {
+        mutableState.update { current ->
+            if (index !in current.queueDraft.indices) current
+            else current.copy(queueDraft = current.queueDraft.toMutableList().apply { removeAt(index) })
+        }
+    }
+
+    fun copyNativeQueue() {
+        mutableState.update { current -> current.copy(queueDraft = current.searchResults.take(100)) }
+    }
+
+    fun playSequence() {
+        val sequence = state.value.queueDraft
+        if (sequence.isEmpty()) return
+        runWebControl { container.spotify.playSequence(sequence.map { it.uri }, state.value.playbackDeviceId) }
+    }
+
     fun search(query: String) {
         if (query.isBlank()) return
         loadCollection(MusicCollection.Search, query = query.trim())
     }
 
     fun browse(source: MusicCollection) {
+        mutableState.update { it.copy(sharedLikes = false) }
         if (source == MusicCollection.Search) {
             searchJob?.cancel()
             mutableState.update { it.copy(collection = source, selectedPlaylist = null,
@@ -377,13 +457,14 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     }
     fun retryTracks() {
         val current = state.value
-        loadCollection(current.collection, current.catalogQuery, current.selectedPlaylist)
+        if (current.sharedLikes) showSharedLikes(true)
+        else loadCollection(current.collection, current.catalogQuery, current.selectedPlaylist)
     }
 
     private fun loadCollection(source: MusicCollection, query: String = "",
         playlist: MusicPlaylist? = null, cursor: String? = null) {
         searchJob?.cancel()
-        mutableState.update { it.copy(collection = source, catalogQuery = query, selectedPlaylist = playlist,
+        mutableState.update { it.copy(collection = source, sharedLikes = false, catalogQuery = query, selectedPlaylist = playlist,
             searchResults = if (cursor == null) emptyList() else it.searchResults,
             nextCursor = if (cursor == null) null else cursor, searching = true, catalogError = null) }
         searchJob = viewModelScope.launch {
@@ -394,7 +475,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 mutableState.update { it.copy(searching = false, catalogError = if (e is HttpFailure && e.status == 403)
-                    "Não foi possível acessar estas músicas. Atualize o acesso ao Spotify nas configurações ou abra a playlist no Spotify."
+                    if (source == MusicCollection.Playlist) "O Spotify restringe playlists de terceiros em Development Mode. Peça um convite de colaborador ou abra a playlist no Spotify." else "Atualize o acesso ao Spotify nas configurações e tente novamente."
                     else e.message) }
             }
         }
@@ -442,7 +523,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
 
     fun clearError() { mutableState.update { it.copy(error = null) } }
     fun logout() {
-        sessionJob?.cancel(); searchJob?.cancel(); lyricsJob?.cancel(); playlistsJob?.cancel(); webPlaybackJob?.cancel(); controlJob?.cancel()
+        sessionJob?.cancel(); searchJob?.cancel(); lyricsJob?.cancel(); playlistsJob?.cancel(); webPlaybackJob?.cancel(); controlJob?.cancel(); queueJob?.cancel()
         container.player.clear()
         container.auth.logout()
         loadedPlaylists = false
