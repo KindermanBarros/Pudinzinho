@@ -250,6 +250,8 @@ class SpotifyPlayer(private val context: Context) {
         val clamped = positionMs.coerceIn(0L, current.track?.durationMs?.coerceAtLeast(0L) ?: Long.MAX_VALUE)
         if (current.canSeek) {
             remote?.playerApi?.let { api ->
+                refreshPolicy.onEvent()
+                stateRevision++
                 api.seekTo(clamped).setErrorCallback(::report)
                 if (resumeIfPaused && current.paused) {
                     api.resume().setErrorCallback(::report)
@@ -268,6 +270,7 @@ class SpotifyPlayer(private val context: Context) {
     }
     fun previewWebSeek(positionMs: Long, playing: Boolean) {
         if (remote?.isConnected == true) return
+        stateRevision++
         val current = mutableState.value
         val duration = current.track?.durationMs?.coerceAtLeast(0L) ?: 0L
         val clamped = positionMs.coerceIn(0L, duration)
