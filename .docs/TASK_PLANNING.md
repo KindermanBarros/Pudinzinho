@@ -61,3 +61,4 @@ Plan every task that modifies files before you edit anything. Questions and read
 
 | Task | File | Started |
 |---|---|---|
+| App music experience and floating lyrics | [State](OngoingTasks/app_music_experience_task_state.md) | 2026-12-03 13:37 America/La_Paz |
