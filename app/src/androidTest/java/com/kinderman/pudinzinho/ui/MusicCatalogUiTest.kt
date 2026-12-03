@@ -72,6 +72,8 @@ class MusicCatalogUiTest {
             }
         }
         compose.onNodeWithText("Nossa música favorita").assertIsDisplayed()
+        compose.onNodeWithText("Abrir no Spotify").assertDoesNotExist()
+        compose.onNodeWithText("Mostrar controles").performClick()
         compose.onNodeWithText("Abrir no Spotify").assertIsDisplayed()
 
         compose.onNodeWithText("Verso número 2 da nossa canção").performClick()
