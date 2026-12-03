@@ -24,3 +24,5 @@ TimedLyricsText supplies stable verse ranges for full-popup lyrics; FloatingLyri
 Closing the overlay detaches its window without stopping the service or clearing its enabled state; the notification content intent restores the window through a service action. Notification Stop/settings explicitly deactivate it.
 
 PlaybackCommandRouter uses real App Remote connectivity and an initial SDK state snapshot, waits silently when needed and falls back on API missing-device failures for supported controls and queue insertion. Automatic recovery never opens SDK authorization; explicit reconnect does. Late SDK connections clear matching stale playback-control warnings.
+
+AlbumPalette in :core derives contrast-constrained ambient tones from sampled artwork. rememberAlbumVisuals resolves/caches artwork through the existing repository and extracts colors off the UI thread; AlbumAmbientBackground animates tone changes without continuous animation. The player card always shows album artwork and owns share/settings; transparent navigation is 56dp high, with no separate player top bar. MiniPlayer uses an album-tinted glass surface.

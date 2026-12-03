@@ -8,6 +8,8 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
@@ -49,7 +51,7 @@ import java.util.Locale
 fun PlayerScreen(state: AppUiState, playback: PlaybackState, positionMs: Long,
     toggle: () -> Unit, previous: () -> Unit, next: () -> Unit, seek: (Long) -> Unit,
     adjustOffset: (Long) -> Unit, retryLyrics: () -> Unit, reconnect: () -> Unit,
-    onLyricClick: (Long) -> Unit = seek) {
+    onLyricClick: (Long) -> Unit = seek, openSettings: () -> Unit = {}) {
     val track = playback.track
     if (track == null) {
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -118,85 +120,91 @@ fun PlayerScreen(state: AppUiState, playback: PlaybackState, positionMs: Long,
     }
 
     Column(Modifier.fillMaxSize()) {
-    PlayerShareActions(state, playback, positionMs)
-    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp)) {
-        if (maxWidth >= 840.dp) {
-            Column(Modifier.fillMaxSize()) {
-                state.playbackDevice?.let { Text("Tocando em $it", style = MaterialTheme.typography.labelMedium) }
-                if (!playback.connected) state.playbackApiError?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                if (!playback.connected && !state.canControlWebPlayback) MessageBanner(playback.error ?: "Reprodução desconectada", "Conectar", reconnect)
-                else playback.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (collapsed) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        CompactTrackHeader(track.title, playback.paused, canControl, canSkipPrevious,
-                            canSkipNext, toggle, previous, next, { collapsed = false })
-                    }
-                }
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
-                    if (!collapsed) Column(Modifier.width(320.dp).fillMaxHeight().verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        TrackControls(playback, positionMs, toggle, previous, next, seek, canControl, canSeek, canSkipNext, canSkipPrevious, largeCover = true)
+        PlayerCardHeader(state, playback, positionMs, collapsed, canControl, canSkipPrevious,
+            canSkipNext, toggle, previous, next, { collapsed = !collapsed }, openSettings)
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp)) {
+            if (maxWidth >= 840.dp) {
+                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                    if (!collapsed) Column(Modifier.width(320.dp).fillMaxHeight().verticalScroll(rememberScrollState())) {
+                        TrackControls(playback, positionMs, toggle, previous, next, seek, canControl,
+                            canSeek, canSkipNext, canSkipPrevious, largeCover = true, showMetadata = false)
                         OffsetControls(state.lyricOffsetMs, adjustOffset)
-                        TextButton(onClick = { collapsed = true }) { Text("Recolher controles") }
                     }
-                    LyricsPanel(state, positionMs, track.uri, track.durationMs, canSeek, onLyricClick, retryLyrics, listState, plainScrollState, Modifier.weight(1f))
+                    LyricsPanel(state, positionMs, track.uri, track.durationMs, canSeek, onLyricClick,
+                        retryLyrics, listState, plainScrollState, Modifier.weight(1f))
                 }
-            }
-        } else {
-            Column(Modifier.fillMaxSize().nestedScroll(collapseScrollConnection)) {
-                AnimatedVisibility(
-                    visible = collapsed,
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut(),
-                ) {
-                    Column(Modifier.fillMaxWidth()) {
-                        CompactTrackHeader(track.title, playback.paused, canControl, canSkipPrevious,
-                            canSkipNext, toggle, previous, next, { collapsed = false })
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+            } else {
+                Column(Modifier.fillMaxSize().nestedScroll(collapseScrollConnection)) {
+                    AnimatedVisibility(visible = !collapsed,
+                        enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                        Column(Modifier.fillMaxWidth()) {
+                            state.playbackDevice?.let { Text("Tocando em $it", style = MaterialTheme.typography.labelMedium) }
+                            if (!playback.connected) state.playbackApiError?.let {
+                                Text(it, style = MaterialTheme.typography.bodySmall)
+                            }
+                            if (!playback.connected && !state.canControlWebPlayback)
+                                MessageBanner(playback.error ?: "Reprodução desconectada", "Conectar", reconnect)
+                            else playback.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                            TrackControls(playback, positionMs, toggle, previous, next, seek, canControl,
+                                canSeek, canSkipNext, canSkipPrevious, showMetadata = false)
+                            OffsetControls(state.lyricOffsetMs, adjustOffset)
+                        }
                     }
+                    LyricsPanel(state, positionMs, track.uri, track.durationMs, canSeek, onLyricClick,
+                        retryLyrics, listState, plainScrollState, Modifier.weight(1f))
                 }
-                AnimatedVisibility(
-                    visible = !collapsed,
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut(),
-                ) {
-                    Column(Modifier.fillMaxWidth()) {
-                        state.playbackDevice?.let { Text("Tocando em $it", style = MaterialTheme.typography.labelMedium) }
-                        if (!playback.connected) state.playbackApiError?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                        if (!playback.connected && !state.canControlWebPlayback) MessageBanner(playback.error ?: "Reprodução desconectada", "Conectar", reconnect)
-                        else playback.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                        TrackControls(playback, positionMs, toggle, previous, next, seek, canControl, canSeek, canSkipNext, canSkipPrevious)
-                        OffsetControls(state.lyricOffsetMs, adjustOffset)
-                        TextButton(onClick = { collapsed = true }) { Text("Recolher controles") }
-                    }
-                }
-                LyricsPanel(state, positionMs, track.uri, track.durationMs, canSeek, onLyricClick, retryLyrics, listState, plainScrollState, Modifier.weight(1f))
             }
         }
-    }
     }
 }
 
 @Composable
-private fun CompactTrackHeader(
-    title: String, paused: Boolean, canControl: Boolean, canPrevious: Boolean, canNext: Boolean,
-    toggle: () -> Unit, previous: () -> Unit, next: () -> Unit, expand: () -> Unit,
+private fun PlayerCardHeader(
+    state: AppUiState, playback: PlaybackState, positionMs: Long, collapsed: Boolean,
+    canControl: Boolean, canPrevious: Boolean, canNext: Boolean,
+    toggle: () -> Unit, previous: () -> Unit, next: () -> Unit,
+    expand: () -> Unit, openSettings: () -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
-            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-        IconButton(onClick = previous, enabled = canPrevious) {
-            Icon(Icons.Rounded.SkipPrevious, stringResource(R.string.media_previous))
-        }
-        IconButton(onClick = toggle, enabled = canControl) {
-            Icon(if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                stringResource(if (paused) R.string.media_play else R.string.media_pause))
-        }
-        IconButton(onClick = next, enabled = canNext) {
-            Icon(Icons.Rounded.SkipNext, stringResource(R.string.media_next))
-        }
-        IconButton(onClick = expand) {
-            Icon(Icons.Rounded.ExpandMore, stringResource(R.string.media_expand))
+    val track = playback.track ?: return
+    val ink = MaterialTheme.colorScheme.onSurface
+    Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).testTag("player-header"),
+        shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = .22f),
+        border = BorderStroke(1.dp, ink.copy(alpha = .12f)), tonalElevation = 0.dp) {
+        Column(Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(
+            listOf(ink.copy(alpha = .055f), ink.copy(alpha = .01f))))) {
+            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                AlbumArtwork(playback)
+                Column(Modifier.weight(1f).padding(horizontal = 10.dp).clickable(onClick = expand)) {
+                    Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1,
+                        fontWeight = FontWeight.SemiBold, overflow = TextOverflow.Ellipsis)
+                    Text(track.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                        color = ink.copy(alpha = .85f), overflow = TextOverflow.Ellipsis)
+                }
+                if (collapsed) {
+                    IconButton(onClick = previous, enabled = canPrevious) {
+                        Icon(Icons.Rounded.SkipPrevious, stringResource(R.string.media_previous))
+                    }
+                    IconButton(onClick = toggle, enabled = canControl) {
+                        Icon(if (playback.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                            stringResource(if (playback.paused) R.string.media_play else R.string.media_pause))
+                    }
+                    IconButton(onClick = next, enabled = canNext) {
+                        Icon(Icons.Rounded.SkipNext, stringResource(R.string.media_next))
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = expand) {
+                    Icon(if (collapsed) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
+                        stringResource(if (collapsed) R.string.media_expand else R.string.media_collapse))
+                }
+                Spacer(Modifier.weight(1f))
+                PlayerShareActions(state, playback, positionMs)
+                IconButton(onClick = openSettings) {
+                    Icon(Icons.Rounded.Settings, stringResource(R.string.player_settings))
+                }
+            }
         }
     }
 }
@@ -206,7 +214,7 @@ private fun TrackControls(playback: PlaybackState, positionMs: Long, toggle: () 
     previous: () -> Unit, next: () -> Unit, seek: (Long) -> Unit,
     canControl: Boolean = playback.connected, canSeek: Boolean = playback.canSeek,
     canSkipNext: Boolean = playback.canSkipNext, canSkipPrevious: Boolean = playback.canSkipPrevious,
-    largeCover: Boolean = false) {
+    largeCover: Boolean = false, showMetadata: Boolean = true) {
     val track = playback.track ?: return
     val context = LocalContext.current
     var dragging by rememberSaveable(track.uri) { mutableStateOf(false) }
@@ -217,7 +225,7 @@ private fun TrackControls(playback: PlaybackState, positionMs: Long, toggle: () 
         }
         if (largeCover && playback.cover == null && track.imageUrl != null)
             AsyncImage(track.imageUrl, "Capa de ${track.album}", Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(24.dp)))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (showMetadata) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (!largeCover && playback.cover == null && track.imageUrl != null)
                 AsyncImage(track.imageUrl, "Capa de ${track.album}", Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)))
             if (!largeCover) playback.cover?.let { cover ->

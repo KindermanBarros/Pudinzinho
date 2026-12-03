@@ -1,0 +1,25 @@
+# Album-driven glass player - InAgentValidation
+
+- Date time: 2026-12-03 18:26 America/La_Paz
+- Task objective: Album-derived ambient background, persistent album thumbnail in lyrics, refined translucent mini-player/bars, compact navigation, and sharing/settings inside the collapsible player card without a separate player top bar.
+- Open questions: None; preserve existing theme identity, media controls, lyrics following and SDK fallback.
+- Shared dependencies and references: D1. Existing Bitmap/Canvas, Compose animation, Coil artwork resolver and Material components; no new dependencies. Reference: user-provided Apple Music screenshot; existing PlayerScreen, PudinzinhoApp, MiniPlayer, Theme and AlbumArtworkRepository.
+- Sub-tasks:
+    - 1 Ambient palette - InAgentValidation
+        - Test color extraction and readable dark/light tones; extract off the UI thread and animate only on artwork changes.
+        - Dependencies: See D1.
+        - Technology and module changes: core palette math; app artwork/background composables.
+        - Definition of done:
+            - [ ] Palette tests and warm/cool artwork screenshots pass.
+    - 2 Player card and glass chrome - InAgentValidation
+        - Keep cover/title/media controls visible, embed sharing/settings in the collapsible card, remove player top bar, reduce bottom navigation height and use translucent album-tinted mini-player/bars.
+        - Dependencies: See D1.
+        - Technology and module changes: app player, navigation and mini-player UI.
+        - Definition of done:
+            - [ ] Controls/accessibility preserved; screenshots show background continuity and compact navigation.
+    - 3 Validation and handoff - InAgentValidation
+        - Run CI with SDK fallback changes, inspect screenshots and update README/context/history.
+        - Dependencies: See D1.
+        - Technology and module changes: tests and documentation.
+        - Definition of done:
+            - [ ] Build, tests and lint pass; physical Spotify follow-up recorded.
