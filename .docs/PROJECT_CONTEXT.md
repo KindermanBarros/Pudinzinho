@@ -15,4 +15,4 @@ Spotify requires configured Client ID and authorization; offline memories remain
 
 Existing plans: [docs/plan.md](../docs/plan.md) and [PLAN.md](../PLAN.md). Preserve ongoing changes. Product: [README](../README.md). Rules: [ARCHITECTURE](ARCHITECTURE.md).
 
-FloatingLyricsService polls the authorized Spotify session independently of the Activity, interpolates playback time locally and draws a user-enabled overlay. MusicSharing and LyricCardSharing use Android ACTION_SEND and a cache-only FileProvider. SharedLikesStore keeps opt-in local URI snapshots from the two authenticated accounts; the current native Spotify queue is distinct from the editable playback sequence.
+FloatingLyricsService polls the authorized Spotify session independently of the Activity, interpolates playback time locally and draws a user-enabled overlay. MusicSharing and LyricCardSharing use Android ACTION_SEND and a cache-only FileProvider. SharedLikesStore keeps opt-in URI snapshots from the two accounts, with manual export/import for different devices; the current native Spotify queue is distinct from the editable playback sequence.

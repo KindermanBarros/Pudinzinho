@@ -117,7 +117,7 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                                     model::previous, model::next, model::seek, model::adjustOffset,
                                                     { model.loadLyrics(true) }, model::reconnect, model::seekToLyric)
                                             }
-                                            Screen.Settings -> SettingsScreen(state, model.configured, login, model::logout, model::setDarkMode, openLink, model::clearSharedLikes)
+                                            Screen.Settings -> SettingsScreen(state, model.configured, login, model::logout, model::setDarkMode, openLink, model::clearSharedLikes, model::exportSharedLikes, model::importSharedLikes)
                                         }
                                     }
                                 })

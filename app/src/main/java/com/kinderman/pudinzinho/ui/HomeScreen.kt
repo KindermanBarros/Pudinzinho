@@ -85,7 +85,8 @@ fun MessageBanner(text: String, action: String, onAction: () -> Unit) {
 
 @Composable
 fun SettingsScreen(state: AppUiState, configured: Boolean, login: () -> Unit, logout: () -> Unit,
-    darkMode: (Boolean) -> Unit, openLink: (String) -> Unit, clearSharedLikes: () -> Unit = {}) {
+    darkMode: (Boolean) -> Unit, openLink: (String) -> Unit, clearSharedLikes: () -> Unit = {},
+    exportLikes: ((String) -> Unit) -> Unit = {}, importLikes: (String) -> Unit = {}) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         Text("Do nosso jeitinho", style = MaterialTheme.typography.headlineLarge)
         Text("Kinderman & Lyndsay", style = MaterialTheme.typography.titleLarge)
@@ -102,7 +103,7 @@ fun SettingsScreen(state: AppUiState, configured: Boolean, login: () -> Unit, lo
             Switch(checked = state.darkMode, onCheckedChange = darkMode)
         }
         FloatingLyricsSettings(state.partner != null)
-        TextButton(onClick = clearSharedLikes) { Text("Apagar curtidas compartilhadas deste aparelho") }
+        SharedLikesSettings(state, exportLikes, importLikes, clearSharedLikes)
         Couple.members.forEach { member ->
             ActionCard(member.name, "Abrir perfil Spotify", Icons.Rounded.Person) { openLink("https://open.spotify.com/user/${member.spotifyId}") }
         }
