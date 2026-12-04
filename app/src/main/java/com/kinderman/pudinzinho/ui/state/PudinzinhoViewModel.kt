@@ -446,7 +446,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         val revision = container.player.revision
         webPlaybackJob = viewModelScope.launch {
             try {
-                val snapshot = container.spotify.playback()
+                val snapshot = container.spotify.playback(force = force)
                 container.player.applyWebPlayback(snapshot, revision)
                 val canModify = container.auth.hasScope("user-modify-playback-state")
                 mutableState.update {

@@ -174,7 +174,7 @@ class FloatingLyricsService : Service() {
             if (!container.player.state.value.connected && SystemClock.elapsedRealtime() >= nextWebAtMs) {
                 val revision = container.player.revision
                 try {
-                    val fresh = container.spotify.playback()
+                    val fresh = container.spotify.playback(force = false)
                     if (container.auth.state.value.partner?.spotifyId != partnerId) {
                         stopSelf()
                         return
