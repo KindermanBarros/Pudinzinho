@@ -4,7 +4,7 @@ Snapshot of the current working tree, including existing uncommitted changes.
 
 | Item | Value | Source |
 |---|---|---|
-| Gradle | 9.6.0 | gradle/wrapper/gradle-wrapper.properties |
+| Gradle | 9.9.3 | gradle/wrapper/gradle-wrapper.properties |
 | AGP | 9.5.3 | gradle/libs.versions.toml |
 | Kotlin JVM / Compose / serialization plugins | 2.4.21 | gradle/libs.versions.toml |
 | Compose BOM | 2026.06.00 | gradle/libs.versions.toml |
