@@ -73,3 +73,9 @@ Added shared SDK/Web command routing: existing SDK readiness wins over a missing
 **Date:** 2026-12-03 · **Time:** 21:18 · America/La_Paz
 
 Reorganized `:app` into cohesive domain/feature subpackages under `data/` (`auth`, `network`, `preferences`, `spotify`, `lyrics`, `memories`) and `ui/` (`theme`, `components`, `navigation`, `state`, `home`, `memories`, `library`, `player`, `settings`, `share`, `floating`) with mirrored `src/test` and `src/androidTest` packages; moved `FloatingLyricsService`/`FloatingLyricsView` from `data/` to `ui/floating/`; extracted `PreferencesStore`, `MemoryCatalogRepository` (using `kotlinx.serialization`), `AppUiState`, `QueueDraft`, and `SettingsScreen`; modernized `app/build.gradle.kts` to AGP 9 DSL (`android {}`, `optimization { enable = true }`) and upgraded Kotlin (`2.4.21`), Compose BOM (`2026.06.00`), Navigation 3 (`1.2.2`), Lifecycle (`2.11.1`), Activity Compose (`1.13.0`), Serialization (`1.13.0`), Coroutines (`1.11.0`), and Gson (`2.15.0`); fixed Compose performance, KTX, manifest, and drawable lint issues; and updated `ARCHITECTURE.md`, `architecture_decisions.md`, `CODE_STANDARDS.md`, `PROJECT_CONTEXT.md`, `TECH_STACK.md`, and `README.md`. Local `:core:test`, `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`, `:app:assembleDebugAndroidTest`, and `:app:assembleRelease` passed; `:app:connectedDebugAndroidTest` and physical Spotify device checks were not run locally.
+
+
+## CI Node 24 action upgrade and cache refresh
+**Date:** 2026-12-03 · **Time:** 21:35 · America/La_Paz
+
+Upgraded `.github/workflows/android.yml` actions (`setup-android@v4`, `setup-gradle@v6`, `upload-artifact@v7`, `download-artifact@v8`) to native Node 24 versions, set `if-no-files-found: ignore` on `Upload reports`, and cleared stale Gradle cache on `fix/app-spotify-0.1.5` so Kotlin `2.4.21` plugin resolution succeeds in CI.

@@ -44,4 +44,5 @@
             - [x] All docs updated within line limits and task marked `InDevReview`.
 
 - Validation: `:core:test`, `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`, `:app:assembleDebugAndroidTest`, and `:app:assembleRelease` all passed locally.
+- CI workflow: Upgraded `.github/workflows/android.yml` actions (`setup-android@v4`, `setup-gradle@v6`, `upload-artifact@v7`, `download-artifact@v8`) to Node 24 versions and cleared stale Gradle cache.
 - Not run locally: `:app:connectedDebugAndroidTest` (emulator UI tests) and physical Spotify device checks (deferred to CI / developer device review).
