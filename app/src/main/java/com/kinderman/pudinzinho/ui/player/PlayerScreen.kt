@@ -7,6 +7,7 @@ import kotlinx.coroutines.delay
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -80,6 +81,7 @@ import com.kinderman.pudinzinho.R
 import com.kinderman.pudinzinho.core.LyricsTimeline
 import com.kinderman.pudinzinho.data.spotify.PlaybackState
 import com.kinderman.pudinzinho.ui.components.MessageBanner
+import com.kinderman.pudinzinho.ui.components.memoryFrost
 import com.kinderman.pudinzinho.ui.share.PlayerShareActions
 import com.kinderman.pudinzinho.ui.state.AppUiState
 import com.kinderman.pudinzinho.ui.theme.AlbumArtwork
@@ -145,33 +147,39 @@ fun PlayerScreen(
         }
     }
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().testTag("player-header").padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            Modifier.fillMaxWidth().testTag("player-header").padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            AlbumArtwork(playback)
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text(track.title, style = MaterialTheme.typography.titleSmall.copy(fontFamily = Pixelify),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(track.artist, style = MaterialTheme.typography.bodySmall.copy(fontFamily = Pixelify),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                state.lyrics?.let {
-                    Text(stringResource(R.string.lyrics_source, it.source),
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = Pixelify))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                AlbumArtwork(playback, size = 48.dp, cornerRadius = 12.dp)
+                Column(
+                    Modifier.weight(1f).padding(horizontal = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(track.artist, style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (track.album.isNotBlank()) {
+                        Text(track.album, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                PlayerShareActions(state, playback, positionMs, compact = true)
+                IconButton(onClick = addLyrics, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Rounded.EditNote, stringResource(R.string.lyrics_contribution_add), Modifier.size(20.dp))
+                }
+                IconButton(onClick = openSettings, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Rounded.Settings, stringResource(R.string.player_settings), Modifier.size(20.dp))
                 }
             }
-            if (!following) {
-                TextButton(onClick = { following = true }) {
-                    Text(stringResource(R.string.lyrics_follow))
-                }
-            }
-            PlayerShareActions(state, playback, positionMs)
-            IconButton(onClick = addLyrics) {
-                Icon(Icons.Rounded.EditNote, stringResource(R.string.lyrics_contribution_add))
-            }
-            IconButton(onClick = openSettings) {
-                Icon(Icons.Rounded.Settings, stringResource(R.string.player_settings))
-            }
+            Text(
+                track.title,
+                modifier = Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.titleLarge.copy(fontFamily = Pixelify),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         Box(
             Modifier.weight(1f).fillMaxWidth().nestedScroll(scrollConnection)
@@ -190,18 +198,36 @@ fun PlayerScreen(
                 retryLyrics, listState, plainScrollState, following, { following = it },
                 Modifier.fillMaxSize().padding(horizontal = 24.dp),
             )
+            if (!following) {
+                Surface(
+                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 20.dp)
+                        .memoryFrost(RoundedCornerShape(50)),
+                    color = Color.Transparent,
+                    shape = RoundedCornerShape(50),
+                    tonalElevation = 0.dp,
+                ) {
+                    TextButton(onClick = { following = true }) {
+                        Text(stringResource(R.string.lyrics_follow))
+                    }
+                }
+            }
+            val controlsShape = RoundedCornerShape(28.dp)
             androidx.compose.animation.AnimatedVisibility(
                 visible = controlsVisible,
                 modifier = Modifier.align(Alignment.BottomCenter),
                 enter = fadeIn(), exit = fadeOut(),
             ) {
                 Surface(
-                    modifier = Modifier.fillMaxWidth().testTag("player-controls"),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = .94f),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = .28f), controlsShape)
+                        .memoryFrost(controlsShape, MaterialTheme.colorScheme.primary)
+                        .testTag("player-controls"),
+                    color = Color.Transparent,
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                    shape = controlsShape,
+                    tonalElevation = 0.dp,
                 ) {
-                    Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) {
+                    Column(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
                         state.playbackDevice?.let {
                             Text(stringResource(R.string.player_device, it),
                                 style = MaterialTheme.typography.labelSmall)

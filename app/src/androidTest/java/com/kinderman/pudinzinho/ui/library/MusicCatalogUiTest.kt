@@ -12,6 +12,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import com.kinderman.pudinzinho.core.AlbumPalette
 import com.kinderman.pudinzinho.core.Couple
 import org.junit.Assert.*
 import org.junit.Rule
@@ -149,5 +150,76 @@ class MusicCatalogUiTest {
         compose.onNodeWithText("Abrir no Spotify").assertDoesNotExist()
 
         compose.onNodeWithTag("player-header").assertIsDisplayed()
+    }
+
+    @Test fun searchHeaderHidesOnScrollDownAndRevealsOnScrollUp() {
+        val tracks = (1..20).map { i ->
+            MusicTrack("spotify:track:$i", "Música $i", "Artista $i", "Álbum $i", 180_000)
+        }
+        compose.setContent {
+            PudinzinhoTheme {
+                Surface {
+                    SearchScreen(
+                        AppUiState(partner = Couple.kinderman, restoring = false,
+                            collection = MusicCollection.Saved, searchResults = tracks),
+                        {}, {}, {}, {}, {}, {},
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Encontre aquela que faz lembrar da gente.").assertIsDisplayed()
+        compose.onNodeWithTag("track-results-list").performTouchInput { swipeUp() }
+        compose.waitForIdle()
+        compose.onNodeWithText("Encontre aquela que faz lembrar da gente.").assertDoesNotExist()
+        compose.onNodeWithTag("track-results-list").performTouchInput { swipeDown() }
+        compose.waitForIdle()
+        compose.onNodeWithText("Encontre aquela que faz lembrar da gente.").assertIsDisplayed()
+    }
+
+    @Test fun trackCardsDeriveLightingFromTheirOwnArtworkInsteadOfActiveTrack() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val created = mutableListOf<java.io.File>()
+        fun coverUrl(name: String, color: Int): String {
+            val file = java.io.File(context.cacheDir, "$name.png")
+            val bitmap = android.graphics.Bitmap.createBitmap(48, 48, android.graphics.Bitmap.Config.ARGB_8888)
+                .apply { eraseColor(color) }
+            file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            bitmap.recycle()
+            created += file
+            return android.net.Uri.fromFile(file).toString()
+        }
+        try {
+            val redPalette = AlbumPalette.fromPixels(intArrayOf(android.graphics.Color.rgb(220, 30, 30)), dark = true)
+            val blueTrack = MusicTrack("spotify:track:${"d".repeat(22)}", "Blue song", "Blue artist",
+                "Blue album", 180_000, coverUrl("card-blue", android.graphics.Color.rgb(30, 70, 230)))
+            val greenTrack = MusicTrack("spotify:track:${"e".repeat(22)}", "Green song", "Green artist",
+                "Green album", 180_000, coverUrl("card-green", android.graphics.Color.rgb(30, 210, 70)))
+            compose.setContent {
+                PudinzinhoTheme(dark = true, palette = redPalette) {
+                    Surface {
+                        SearchScreen(
+                            AppUiState(partner = Couple.kinderman, restoring = false,
+                                collection = MusicCollection.Saved, searchResults = listOf(blueTrack, greenTrack)),
+                            {}, {}, {}, {}, {}, {},
+                        )
+                    }
+                }
+            }
+            compose.waitUntil(10_000) {
+                val blueImg = compose.onNodeWithTag("track-card-0").captureToImage().asAndroidBitmap()
+                val greenImg = compose.onNodeWithTag("track-card-1").captureToImage().asAndroidBitmap()
+                val b = blueImg.getPixel((blueImg.width * 0.15f).toInt(), (blueImg.height * 0.2f).toInt())
+                val g = greenImg.getPixel((greenImg.width * 0.15f).toInt(), (greenImg.height * 0.2f).toInt())
+                android.graphics.Color.blue(b) > android.graphics.Color.red(b) + 4 &&
+                    android.graphics.Color.green(g) > android.graphics.Color.red(g) + 4
+            }
+            androidx.test.platform.io.PlatformTestStorageRegistry.getInstance()
+                .openOutputFile("screenshots/library-per-card-colors.png").use { output ->
+                    compose.onRoot().captureToImage().asAndroidBitmap()
+                        .compress(android.graphics.Bitmap.CompressFormat.PNG, 100, output)
+                }
+        } finally {
+            created.forEach { it.delete() }
+        }
     }
 }

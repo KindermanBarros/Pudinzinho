@@ -49,6 +49,10 @@ class PlayerBehaviorTest {
                 }
             }
         }
+        compose.onNodeWithText("Fixed song").assertIsDisplayed()
+        compose.onNodeWithText("Artist").assertIsDisplayed()
+        compose.onNodeWithText("Album").assertIsDisplayed()
+        compose.onNodeWithText("Letra · LRCLIB").assertDoesNotExist()
         compose.onNodeWithText("...").assertIsDisplayed()
         val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
         val controls = compose.onNodeWithTag("player-controls").fetchSemanticsNode().boundsInRoot
@@ -82,7 +86,7 @@ class PlayerBehaviorTest {
         assertEquals(header, compose.onNodeWithTag("player-header").fetchSemanticsNode().boundsInRoot)
     }
 
-    @Test fun miniPlayerSwipesRightNextAndLeftPrevious() {
+    @Test fun miniPlayerSwipesLeftNextAndRightPrevious() {
         var next = 0
         var previous = 0
         compose.setContent {
@@ -91,8 +95,9 @@ class PlayerBehaviorTest {
                     previous = { previous++ }, open = {})
             }
         }
-        compose.onNodeWithTag("mini-player").performTouchInput { swipeRight() }
         compose.onNodeWithTag("mini-player").performTouchInput { swipeLeft() }
+        compose.runOnIdle { assertEquals(1, next); assertEquals(0, previous) }
+        compose.onNodeWithTag("mini-player").performTouchInput { swipeRight() }
         compose.runOnIdle { assertEquals(1, next); assertEquals(1, previous) }
     }
 }
