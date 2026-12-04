@@ -83,7 +83,7 @@ internal fun WeeklyRecapPanel(state: AppUiState, refresh: () -> Unit) {
                     lastPlayed = state.lastPlayedByPartner[partner.spotifyId],
                     loading = state.recapLoading,
                     dark = state.darkMode,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().testTag("recap-${partner.spotifyId}"),
                 )
             }
         }
