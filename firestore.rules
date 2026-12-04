@@ -61,6 +61,22 @@ service cloud.firestore {
         && data.uris is string && data.uris.size() > 0 && data.uris.size() <= 18499
         && data.uris.matches('spotify:track:[A-Za-z0-9]{22}(\nspotify:track:[A-Za-z0-9]{22}){0,499}');
     }
+    function isValidLastPlayed(data) {
+      return data.keys().hasAll(['trackUri', 'title', 'artist', 'album', 'observedAt', 'updatedAt'])
+        && data.keys().hasOnly(['trackUri', 'title', 'artist', 'album', 'observedAt', 'updatedAt'])
+        && data.trackUri is string && data.trackUri.size() <= 128
+        && data.trackUri.matches('spotify:track:[A-Za-z0-9]{22}')
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && data.artist is string && data.artist.size() <= 200
+        && data.album is string && data.album.size() <= 200
+        && data.observedAt is timestamp
+        && recent(data.updatedAt);
+    }
+    match /lastPlayed/{accountId} {
+      allow read: if allowedGoogle() && validAccount(accountId);
+      allow create, update: if isOwner(accountId) && isValidLastPlayed(request.resource.data);
+      allow delete: if isOwner(accountId);
+    }
     match /sharedLikes/{accountId}/parts/{partId} {
       allow read: if allowedGoogle() && validAccount(accountId);
       allow create, update: if isOwner(accountId) && (

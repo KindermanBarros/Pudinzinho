@@ -154,7 +154,34 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
                         lyricsLoading = false,
                     )
                 }
-                if (state.track != null) loadLyrics()
+                if (state.track != null) {
+                    loadLyrics()
+                    syncLastPlayed(state.track)
+                }
+            }
+        }
+    }
+
+    private var lastUploadedPlayedUri: String? = null
+    private var lastRecapRefreshAtMs = 0L
+
+    private fun syncLastPlayed(track: MusicTrack) {
+        val partner = state.value.partner ?: return
+        if (container.googleAuth.session.value?.partner?.spotifyId != partner.spotifyId) return
+        if (track.uri == lastUploadedPlayedUri) return
+        lastUploadedPlayedUri = track.uri
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                container.recapCloud.uploadLastPlayed(
+                    partner.spotifyId,
+                    com.kinderman.pudinzinho.core.LastPlayedTrack(
+                        trackUri = track.uri,
+                        title = track.title,
+                        artist = track.artist,
+                        album = track.album,
+                        observedAtMs = System.currentTimeMillis(),
+                    ),
+                )
             }
         }
     }
@@ -775,8 +802,11 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun refreshWeeklyRecap() {
+    fun refreshWeeklyRecap(force: Boolean = true) {
         val partner = state.value.partner ?: return
+        val nowElapsed = android.os.SystemClock.elapsedRealtime()
+        if (!force && nowElapsed - lastRecapRefreshAtMs < 30_000L) return
+        lastRecapRefreshAtMs = nowElapsed
         refreshSharedLikes()
         if (recapJob?.isActive == true) return
         recapJob = viewModelScope.launch {
@@ -814,6 +844,15 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
                     } else {
                         try {
                             withContext(Dispatchers.IO) { container.recapCloud.sync(partner.spotifyId, now) }
+                            val lastPlayed = withContext(Dispatchers.IO) {
+                                Couple.members.mapNotNull { member ->
+                                    runCatching { container.recapCloud.fetchLastPlayed(member.spotifyId) }.getOrNull()
+                                        ?.let { member.spotifyId to it }
+                                }.toMap()
+                            }
+                            if (lastPlayed.isNotEmpty()) {
+                                mutableState.update { it.copy(lastPlayedByPartner = it.lastPlayedByPartner + lastPlayed) }
+                            }
                         } finally {
                         val recaps = withContext(Dispatchers.IO) { Couple.members.associate { member ->
                             member.spotifyId to WeeklyRecap.from(container.listeningHistory.read(member.spotifyId, now), now)
@@ -934,6 +973,8 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
 
     fun loadLyrics(refresh: Boolean = false) {
         val track = playback.value.track ?: return
+        if (!refresh && state.value.lyricsTrackUri == track.uri &&
+            (lyricsJob?.isActive == true || state.value.lyrics != null)) return
         lyricsJob?.cancel()
         lyricsJob = viewModelScope.launch {
             mutableState.update { it.copy(lyricsLoading = true, lyricsError = null, lyricsTrackUri = null) }

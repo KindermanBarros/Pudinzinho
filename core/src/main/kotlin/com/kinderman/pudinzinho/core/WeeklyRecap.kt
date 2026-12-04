@@ -10,6 +10,14 @@ data class ListeningPlay(
 
 data class ListeningRank(val name: String, val plays: Int)
 
+data class LastPlayedTrack(
+    val trackUri: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val observedAtMs: Long,
+)
+
 /** Rolling seven-day stats from observed Spotify history; duration is an estimate, not measured time. */
 data class WeeklyRecap(
     val playCount: Int,

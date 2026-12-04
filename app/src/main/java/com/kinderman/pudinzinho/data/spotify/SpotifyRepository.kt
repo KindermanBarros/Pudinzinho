@@ -1,5 +1,7 @@
 package com.kinderman.pudinzinho.data.spotify
 
+import kotlinx.coroutines.sync.withLock
+
 import android.os.SystemClock
 import com.kinderman.pudinzinho.core.Couple
 import com.kinderman.pudinzinho.core.Partner
@@ -23,6 +25,12 @@ class SpotifyRepository(
     private val elapsedRealtime: () -> Long = SystemClock::elapsedRealtime,
 ) {
     private var retryAtMs = 0L
+    private var consecutiveRateLimits = 0
+    private val concurrencyCap = kotlinx.coroutines.sync.Semaphore(2)
+    private val responseCache = LinkedHashMap<String, Pair<Long, String>>(64, 0.75f, true)
+    private val playbackMutex = kotlinx.coroutines.sync.Mutex()
+    private var lastPlaybackAtMs = Long.MIN_VALUE
+    private var cachedPlayback: WebPlayback? = null
 
     /** Spotify exposes a bounded recent history; callers retain observations across refreshes. */
     suspend fun recentListeningHistory(afterMs: Long): List<ListeningPlay> {
@@ -42,14 +50,20 @@ class SpotifyRepository(
         }
     }
 
-    suspend fun playback(): WebPlayback? {
+    suspend fun playback(force: Boolean = false): WebPlayback? = playbackMutex.withLock {
         val startedMs = elapsedRealtime()
-        return try {
+        if (!force && lastPlaybackAtMs != Long.MIN_VALUE && startedMs - lastPlaybackAtMs < 2_000L) {
+            return@withLock cachedPlayback
+        }
+        val fresh = try {
             parsePlayback(getOptional("me/player"), startedMs)
         } catch (e: HttpFailure) {
             if (e.status != 403 || !auth.hasScope("user-read-currently-playing")) throw e
             currentlyPlaying()
         }
+        lastPlaybackAtMs = elapsedRealtime()
+        cachedPlayback = fresh
+        fresh
     }
 
     suspend fun track(uri: String): MusicTrack? {
@@ -316,8 +330,26 @@ class SpotifyRepository(
     private suspend fun get(path: String, parameters: Map<String, String> = emptyMap()): JSONObject =
         getOptional(path, parameters) ?: JSONObject()
 
-    private suspend fun getOptional(path: String, parameters: Map<String, String> = emptyMap()): JSONObject? =
-        send("GET", path, parameters, null)?.let(::JSONObject)
+    private suspend fun getOptional(path: String, parameters: Map<String, String> = emptyMap()): JSONObject? {
+        val cacheable = path != "me/player" && path != "me/player/currently-playing"
+        val cacheKey = if (cacheable) "$path?${parameters.entries.sortedBy { it.key }.joinToString("&") { "${it.key}=${it.value}" }}" else null
+        if (cacheKey != null) {
+            val now = elapsedRealtime()
+            synchronized(responseCache) {
+                responseCache[cacheKey]?.let { (cachedAt, payload) ->
+                    if (now - cachedAt < 120_000L) return JSONObject(payload)
+                }
+            }
+        }
+        val text = send("GET", path, parameters, null) ?: return null
+        if (cacheKey != null) {
+            synchronized(responseCache) {
+                if (responseCache.size >= 64) responseCache.remove(responseCache.keys.first())
+                responseCache[cacheKey] = elapsedRealtime() to text
+            }
+        }
+        return JSONObject(text)
+    }
 
     private suspend fun send(
         method: String,
@@ -325,7 +357,7 @@ class SpotifyRepository(
         parameters: Map<String, String> = emptyMap(),
         body: RequestBody? = null,
     ): String? {
-        if (SystemClock.elapsedRealtime() < retryAtMs) throw HttpFailure(429)
+        if (elapsedRealtime() < retryAtMs) throw HttpFailure(429)
 
         val url = "https://api.spotify.com/v1/$path".toHttpUrl().newBuilder().apply {
             parameters.forEach { (key, value) -> addQueryParameter(key, value) }
@@ -334,6 +366,7 @@ class SpotifyRepository(
             Request.Builder().url(url).method(method, body)
                 .header("Authorization", "Bearer $token").identify().build()
         ).awaitText()
+        concurrencyCap.acquire()
         val response = try {
             try {
                 request(auth.accessToken())
@@ -343,11 +376,16 @@ class SpotifyRepository(
             }
         } catch (e: HttpFailure) {
             if (e.status == 429) {
-                retryAtMs = SystemClock.elapsedRealtime() +
-                    (e.retryAfter?.toLongOrNull() ?: 30L).coerceIn(1, 86_400) * 1000
+                val retryAfterMs = (e.retryAfter?.toLongOrNull() ?: 30L).coerceIn(1, 86_400) * 1000L
+                val backoffMs = (30_000L shl consecutiveRateLimits.coerceAtMost(4)).coerceAtMost(300_000L)
+                consecutiveRateLimits++
+                retryAtMs = elapsedRealtime() + maxOf(retryAfterMs, backoffMs)
             }
             throw e
+        } finally {
+            concurrencyCap.release()
         }
+        consecutiveRateLimits = 0
         return response.takeIf { it.isNotBlank() }
     }
 
