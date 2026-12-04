@@ -31,4 +31,10 @@ class LyricsTest {
         assertNull(Couple.identify("someone-else"))
         assertNull(Couple.other("someone-else"))
     }
+    @Test fun stripsTrailingProviderCreditsFromPlainAndSyncedLyrics() {
+        val plain = "Primeira linha\nSegunda linha\n\nLetras de: Fulano\nEnviadas por: Ciclano"
+        assertEquals("Primeira linha\nSegunda linha", stripTrailingLyricCredits(plain))
+        val synced = LrcParser.parse("[00:05.00]Primeira linha\n[00:10.00]Letras de: Fulano\n[00:12.00]Enviadas por Ciclano")
+        assertEquals(listOf("Primeira linha"), synced.map { it.text })
+    }
 }

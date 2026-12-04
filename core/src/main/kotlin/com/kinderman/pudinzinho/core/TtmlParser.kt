@@ -57,11 +57,13 @@ object TtmlParser {
             if (display.isBlank()) null else LyricLine(start, display, adjusted, end)
         }.sortedBy { it.startMs }
         var coveredUntil = 0L
+        val filtered = lines.dropLastWhile { isTrailingCredit(it.text) }
         return buildList {
-            lines.forEachIndexed { index, line ->
+            filtered.forEachIndexed { index, line ->
                 add(line)
                 coveredUntil = maxOf(coveredUntil, requireNotNull(line.endMs))
-                if (index == lines.lastIndex || coveredUntil < lines[index + 1].startMs) {
+                val nextStart = filtered.getOrNull(index + 1)?.startMs
+                if (nextStart == null || nextStart - coveredUntil >= 3_000L) {
                     add(LyricLine(coveredUntil, ""))
                 }
             }
