@@ -20,16 +20,20 @@ class MusicCatalogUiTest {
         var previous = 0
         var toggles = 0
         var next = 0
+        var sought = -1L
         compose.setContent {
             PudinzinhoTheme {
                 Surface {
                     PlayerScreen(AppUiState(partner = Couple.kinderman),
                         com.kinderman.pudinzinho.data.PlaybackState(connected = true, track = track,
-                            paused = false, canSkipNext = true, canSkipPrevious = true), 0,
-                        { toggles++ }, { previous++ }, { next++ }, {}, {}, {}, {})
+                            paused = false, canSeek = true, canSkipNext = true, canSkipPrevious = true), 0,
+                        { toggles++ }, { previous++ }, { next++ }, { sought = it }, {}, {}, {})
                 }
             }
         }
+        compose.onNodeWithTag("player-seek").assertIsDisplayed().assertIsEnabled()
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(500f) }
+        compose.runOnIdle { assertEquals(500L, sought) }
         compose.onNodeWithContentDescription("Compartilhar música e imagem").assertIsDisplayed()
         compose.onNodeWithText("Imagem da letra").assertDoesNotExist()
         compose.onNodeWithText("Música").assertDoesNotExist()
