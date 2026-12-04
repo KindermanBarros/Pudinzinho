@@ -63,7 +63,7 @@ import com.kinderman.pudinzinho.ui.memories.MemoriesScreen
 import com.kinderman.pudinzinho.ui.player.PlayerScreen
 import com.kinderman.pudinzinho.ui.settings.SettingsScreen
 import com.kinderman.pudinzinho.ui.state.PudinzinhoViewModel
-import com.kinderman.pudinzinho.ui.theme.AlbumAmbientBackground
+import com.kinderman.pudinzinho.ui.theme.ArtworkFrostBackground
 import com.kinderman.pudinzinho.ui.theme.PudinzinhoTheme
 import com.kinderman.pudinzinho.ui.theme.rememberAlbumVisuals
 import kotlinx.serialization.Serializable
@@ -115,11 +115,15 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
         backStack.add(screen)
     }
 
-    PudinzinhoTheme(state.darkMode) {
-        val visuals = rememberAlbumVisuals(playback, state.darkMode)
+    val visuals = rememberAlbumVisuals(playback, state.darkMode)
+    PudinzinhoTheme(state.darkMode, palette = visuals.palette.takeIf { visuals.artwork != null }) {
         val displayPlayback = playback.copy(cover = visuals.artwork ?: playback.cover)
-        Surface(Modifier.fillMaxSize(), color = Color.Transparent, contentColor = MaterialTheme.colorScheme.onSurface) {
-            key(state.darkMode) { AlbumAmbientBackground(visuals.palette) }
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onSurface) {
+            key(state.darkMode) {
+                if (current == Screen.Player) {
+                    ArtworkFrostBackground(visuals.artwork, state.darkMode)
+                }
+            }
             BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 val wide = maxWidth >= 840.dp
                 Row(Modifier.fillMaxSize()) {
@@ -258,7 +262,7 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                             }
                                             Screen.Playlist -> PlaylistTracksScreen(
                                                 state,
-                                                { uri -> model.play(uri); navigate(Screen.Player) },
+                                                { uri -> model.playPlaylistTrack(uri); navigate(Screen.Player) },
                                                 model::moreTracks,
                                                 model::retryTracks,
                                                 model::addToQueue,

@@ -39,7 +39,7 @@ fun QueueDraftPanel(
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var confirm by rememberSaveable { mutableStateOf(false) }
-    OutlinedCard {
+    OutlinedCard(colors = libraryCardColors()) {
         Column(Modifier.fillMaxWidth().padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Sequência editável · ${state.queueDraft.size}", Modifier.weight(1f))

@@ -181,6 +181,7 @@ fun PlayerShareActions(
     playback: PlaybackState,
     positionMs: Long,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val track = playback.track ?: return
     val context = LocalContext.current
@@ -192,6 +193,7 @@ fun PlayerShareActions(
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         val description = stringResource(if (sharing) R.string.share_preparing else R.string.share_song_image)
         IconButton(
+            modifier = Modifier.size(if (compact) 40.dp else 48.dp),
             enabled = !sharing,
             onClick = {
                 // Snapshot before asynchronous rendering; playback continues independently.
@@ -224,7 +226,7 @@ fun PlayerShareActions(
                     strokeWidth = 2.dp,
                 )
             } else {
-                Icon(Icons.Rounded.Share, description)
+                Icon(Icons.Rounded.Share, description, Modifier.size(if (compact) 18.dp else 24.dp))
             }
         }
     }

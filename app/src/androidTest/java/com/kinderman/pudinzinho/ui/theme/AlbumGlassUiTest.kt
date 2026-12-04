@@ -23,6 +23,29 @@ class AlbumGlassUiTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
     private val files = mutableListOf<File>()
 
+    @Test fun artworkFrostUsesRealCoverBehindPlayer() {
+        val container = (compose.activity.application as PudinzinhoApplication).container
+        val cover = File(compose.activity.cacheDir, "frost-reference.jpg")
+        compose.activity.assets.open("memories/art/1.jpg").use { input ->
+            cover.outputStream().use { input.copyTo(it) }
+        }
+        files += cover
+        val track = MusicTrack("spotify:track:${"c".repeat(22)}", "Frost reference", "Album artwork",
+            "Frost album", 180_000, android.net.Uri.fromFile(cover).toString())
+        compose.runOnIdle {
+            container.player.applyWebPlayback(WebPlayback(track, false, 1000, null,
+                SystemClock.elapsedRealtime()), container.player.revision)
+        }
+        compose.onNodeWithText("Frost reference").performClick()
+        compose.onNodeWithContentDescription("Capa de Frost album").assertIsDisplayed()
+        compose.waitUntil(10_000) {
+            val image = compose.onNodeWithTag("album-background").captureToImage().asAndroidBitmap()
+            val colors = (1..8).map { image.getPixel(image.width / 2, image.height * it / 10) }
+            colors.distinct().size > 4
+        }
+        capture("player-artwork-frost")
+    }
+
     @After fun cleanup() {
         compose.runOnIdle {
             (compose.activity.application as PudinzinhoApplication).container.player.clear()

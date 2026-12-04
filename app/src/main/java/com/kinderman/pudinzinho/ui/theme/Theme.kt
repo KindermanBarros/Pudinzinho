@@ -2,19 +2,25 @@ package com.kinderman.pudinzinho.ui.theme
 
 import android.app.Activity
 import android.os.Build
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.core.view.WindowCompat
 import com.kinderman.pudinzinho.R
+import com.kinderman.pudinzinho.core.AlbumPalette
 
 val Pixelify = FontFamily(Font(R.font.pixelify_regular), Font(R.font.pixelify_bold, FontWeight.Bold))
 
@@ -51,7 +57,11 @@ private val DarkColors = darkColorScheme(
 )
 
 @Composable
-fun PudinzinhoTheme(dark: Boolean = true, content: @Composable () -> Unit) {
+fun PudinzinhoTheme(
+    dark: Boolean = true,
+    palette: AlbumPalette? = null,
+    content: @Composable () -> Unit,
+) {
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
@@ -65,8 +75,14 @@ fun PudinzinhoTheme(dark: Boolean = true, content: @Composable () -> Unit) {
         }
     }
     val base = Typography()
+    val seed by animateColorAsState(Color(palette?.glow ?: 0xFF71364D.toInt()),
+        tween(1200), label = "album-theme")
+    val scheme = remember(seed, dark, palette != null) {
+        if (palette == null) { if (dark) DarkColors else LightColors }
+        else albumColorScheme(palette.copy(glow = seed.toArgb()), dark)
+    }
     MaterialTheme(
-        colorScheme = if (dark) DarkColors else LightColors,
+        colorScheme = scheme,
         typography = base.copy(
             displaySmall = base.displaySmall.copy(fontFamily = Pixelify),
             headlineLarge = base.headlineLarge.copy(fontFamily = Pixelify),

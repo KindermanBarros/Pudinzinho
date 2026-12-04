@@ -53,6 +53,7 @@ import coil.compose.AsyncImage
 import com.kinderman.pudinzinho.data.spotify.MusicCollection
 import com.kinderman.pudinzinho.data.spotify.MusicPlaylist
 import com.kinderman.pudinzinho.data.spotify.MusicTrack
+import com.kinderman.pudinzinho.ui.components.memoryFrost
 import com.kinderman.pudinzinho.ui.components.ConnectCard
 import com.kinderman.pudinzinho.ui.components.MessageBanner
 import com.kinderman.pudinzinho.ui.share.MusicSharing
@@ -203,7 +204,7 @@ private fun TrackResults(
                 key = { index, track -> "$index:${track.uri}" },
                 contentType = { _, _ -> "track_row" },
             ) { _, track ->
-                OutlinedCard(onClick = { play(track.uri) }, shape = RoundedCornerShape(20.dp)) {
+                OutlinedCard(onClick = { play(track.uri) }, shape = RoundedCornerShape(20.dp), modifier = Modifier.memoryFrost(RoundedCornerShape(20.dp)), border = androidx.compose.foundation.BorderStroke(0.dp, androidx.compose.ui.graphics.Color.Transparent), colors = libraryCardColors()) {
                     Row(
                         Modifier.fillMaxWidth().padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -290,7 +291,7 @@ fun TogetherScreen(
                 key = { it.id },
                 contentType = { "playlist_card" },
             ) { playlist ->
-                OutlinedCard(shape = RoundedCornerShape(24.dp)) {
+                OutlinedCard(shape = RoundedCornerShape(24.dp), modifier = Modifier.memoryFrost(RoundedCornerShape(24.dp)), border = androidx.compose.foundation.BorderStroke(0.dp, androidx.compose.ui.graphics.Color.Transparent), colors = libraryCardColors()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         AsyncImage(
                             playlist.imageUrl,

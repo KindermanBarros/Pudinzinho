@@ -283,6 +283,17 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         web = { container.spotify.play(uri, it) },
     )
 
+    fun playPlaylistTrack(uri: String) {
+        val snapshot = state.value
+        val playlist = snapshot.selectedPlaylist ?: return
+        val index = snapshot.searchResults.indexOfFirst { it.uri == uri }
+        if (index < 0) return
+        runPlaybackControl(
+            sdk = { container.player.playPlaylistTrack(playlist.uri, index) },
+            web = { container.spotify.playPlaylistTrack(playlist.uri, index, it) },
+        )
+    }
+
     fun playFromPosition(entry: MemoryCardEntry): Boolean {
         if (state.value.partner == null) {
             reportError(container.resources.getString(R.string.memory_connect))

@@ -58,11 +58,17 @@ class SpotifyRepository(private val auth: SpotifyAuth, private val http: OkHttpC
         startPlayback(uri, preferredDeviceId, startMs)
     }
 
-    private suspend fun startPlayback(uri: String, preferredDeviceId: String?, startMs: Long?) {
+    suspend fun playPlaylistTrack(playlistUri: String, index: Int, deviceId: String? = null) {
+        require(playlistUri.startsWith("spotify:playlist:") && index >= 0)
+        startPlayback(playlistUri, deviceId, null, index)
+    }
+
+    private suspend fun startPlayback(uri: String, preferredDeviceId: String?, startMs: Long?, index: Int? = null) {
         val payload = JSONObject().apply {
             if (uri.startsWith("spotify:track:")) put("uris", JSONArray().put(uri))
             else put("context_uri", uri)
             startMs?.let { put("position_ms", it) }
+            index?.let { put("offset", JSONObject().put("position", it)) }
         }
         val body = payload.toString().toRequestBody(JSON_MEDIA)
         val params = preferredDeviceId?.let { mapOf("device_id" to it) }.orEmpty()
