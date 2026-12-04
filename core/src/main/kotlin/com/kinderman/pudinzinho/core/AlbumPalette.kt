@@ -56,7 +56,7 @@ data class AlbumPalette(val top: Int, val bottom: Int, val glow: Int) {
                 while (luminance(result) > .07) result = mix(0xFF000000.toInt(), result, .9)
                 return result
             }
-            return if (dark) AlbumPalette(tone(dominant, .5), tone(dominant, .85), tone(secondary, .75))
+            return if (dark) AlbumPalette(tone(dominant, .36), tone(dominant, .78), tone(secondary, .65))
             else AlbumPalette(tone(dominant, .94), tone(dominant, .92), tone(secondary, .92))
         }
 
