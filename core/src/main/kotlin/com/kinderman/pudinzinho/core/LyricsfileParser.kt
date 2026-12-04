@@ -51,13 +51,15 @@ object LyricsfileParser {
             LyricLine(start, text, spans, end ?: spans.mapNotNull { it.endMs }.maxOrNull())
         }.sortedBy { it.startMs }
         require(!instrumental || (lines.isEmpty() && plain.isBlank()))
+        val filtered = lines.dropLastWhile { isTrailingCredit(it.text) }
         val timed = buildList {
             var coveredUntil = 0L
-            lines.forEachIndexed { index, line ->
+            filtered.forEachIndexed { index, line ->
                 add(line)
                 line.endMs?.let { end ->
                     coveredUntil = maxOf(coveredUntil, end)
-                    if (index == lines.lastIndex || coveredUntil < lines[index + 1].startMs) {
+                    val nextStart = filtered.getOrNull(index + 1)?.startMs
+                    if (nextStart == null || nextStart - coveredUntil >= 3_000L) {
                         add(LyricLine(coveredUntil, ""))
                     }
                 }
