@@ -20,6 +20,7 @@ import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.kinderman.pudinzinho.core.LyricLine
+import com.kinderman.pudinzinho.core.LrcParser
 import com.kinderman.pudinzinho.core.LyricsDocument
 import com.kinderman.pudinzinho.data.spotify.MusicTrack
 import com.kinderman.pudinzinho.data.spotify.PlaybackState
@@ -51,6 +52,31 @@ class PlayerBehaviorTest {
         compose.runOnIdle { assertEquals(100L, offset) }
         compose.onNodeWithContentDescription("Atrasar letra em 100 milissegundos").performClick()
         compose.runOnIdle { assertEquals(0L, offset) }
+    }
+
+    @Test fun terminalVocalMarkerShowsInstrumentalOutroAndSeeksToItsActualStart() {
+        compose.mainClock.autoAdvance = false
+        var target = -1L
+        compose.setContent {
+            PudinzinhoTheme {
+                Surface {
+                    PlayerScreen(
+                        AppUiState(lyrics = LyricsDocument("LRCLIB", "", LrcParser.parse(
+                            "[00:10.00]<00:10.00>Stay with me<00:14.00>",
+                        ))),
+                        playback.copy(connected = true, paused = true, canSeek = true),
+                        30_000, {}, {}, {}, { target = it }, {}, {}, {},
+                    )
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.onNodeWithText("Stay with me").assertIsDisplayed()
+        compose.onNodeWithText("...").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(14_000L, target) }
+        val hold = InstrumentationRegistry.getArguments().getString("screenshotHoldMs")
+            ?.toLongOrNull()?.coerceIn(0, 45_000) ?: 0
+        if (hold > 0) Thread.sleep(hold)
     }
 
     @Test fun completedLyricsKeepAccentAndUnfilledLyricsDoNot() {

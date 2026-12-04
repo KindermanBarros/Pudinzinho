@@ -57,4 +57,44 @@ class LyricFillTest {
         val paused = playing.copy(speed = 0f)
         assertEquals(5_000L, paused.audiblePositionAt(nowMs = 2_000, acousticLatencyMs = 200))
     }
+
+    @Test fun explicitVocalEndStopsTheFinalWordBeforeTheInstrumentalOutro() {
+        val parsed = LrcParser.parse("[00:10.00]<00:10.00>Stay<00:14.00>")
+        assertEquals("Stay", parsed.first().text)
+        assertEquals(true, LyricsTimeline.charProgress(parsed, 0, 12_000, 60_000) in 2f..3f)
+        assertEquals(4f, LyricsTimeline.charProgress(parsed, 0, 14_000, 60_000), 0f)
+        assertEquals(4f, LyricsTimeline.charProgress(parsed, 0, 40_000, 60_000), 0f)
+    }
+
+    @Test fun emptyWordMarkerHoldsFillDuringAnInstrumentalInsideTheLine() {
+        val parsed = LrcParser.parse("[00:10.00]<00:10.00>Stay<00:12.00><00:20.00>here<00:22.00>")
+        assertEquals("Stay here", parsed.first().text)
+        assertEquals(4f, LyricsTimeline.charProgress(parsed, 0, 16_000, 60_000), 0f)
+        assertEquals(4f, LyricsTimeline.charProgress(parsed, 0, 19_000, 60_000, -3000), 0f)
+        assertEquals(0f, LyricsTimeline.charProgress(parsed, 0, 9000, 60_000), 0f)
+    }
+
+    @Test fun finalLineLearnsNearbyCadenceInsteadOfSingingIntoTheOutro() {
+        val local = listOf(LyricLine(0, "Stay"), LyricLine(1000, "Stay"),
+            LyricLine(2000, "Stay"), LyricLine(3000, "Stay"))
+        assertEquals(4f, LyricsTimeline.charProgress(local, 3, 4000, 60_000), 0f)
+        assertEquals(4f, LyricsTimeline.charProgress(local, 3, 30_000, 60_000), 0f)
+        assertEquals(0f, LyricsTimeline.charProgress(local, 3, 2999, 60_000), 0f)
+    }
+
+    @Test fun suffixOnlyEndMarkerPreservesTheVerseAndCreatesAnExplicitOutroInterval() {
+        val parsed = LrcParser.parse("[offset:500]\n[00:10.00]Stay<00:14.00>")
+        assertEquals(listOf("Stay", ""), parsed.map { it.text })
+        assertEquals(listOf(10_500L, 14_500L), parsed.map { it.startMs })
+        assertEquals(0, LyricsTimeline.activeLine(parsed, 14_499))
+        assertEquals(1, LyricsTimeline.activeLine(parsed, 40_000))
+        assertEquals(0f, LyricsTimeline.charProgress(parsed, 0, 10_000, 60_000), 0f)
+    }
+
+    @Test fun knownAndLongInstrumentalGapsDoNotDistortLearnedVocalCadence() {
+        val local = listOf(LyricLine(0, "Stay"), LyricLine(1000, "Stay"),
+            LyricLine(2000, "Stay"), LyricLine(4000, ""),
+            LyricLine(20_000, "Stay"), LyricLine(50_000, "Stay"))
+        assertEquals(4f, LyricsTimeline.charProgress(local, 5, 51_000, 90_000), 0f)
+    }
 }

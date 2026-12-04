@@ -113,4 +113,6 @@ Os controles inferiores usam 78% de opacidade no tema escuro e 84% no claro; des
 
 O cartão PNG usa o mesmo shader de fundo em um quadro fixo, com alternativa fosca sem capa. Contribuições de letra aceitam texto e tempos LRC opcionais: adicionar, revisar e enviar ao LRCLIB. Os rascunhos persistem no aparelho; falhas de envio permitem tentar novamente.
 
+Intervalos instrumentais respeitam linhas LRC vazias e marcadores de fim do Enhanced LRC: o brilho para no fim do vocal e o intervalo aparece como `...`, inclusive no encerramento da faixa. Sem um marcador explícito, a duração cantada é estimada pela cadência das linhas anteriores; o áudio não é analisado para detectar voz.
+
 A página inicial separa o estado de sincronização, o resumo da semana e os dados de cada pessoa em cartões de largura inteira. Google e Spotify correspondentes, conectados nos dois celulares, sincronizam a semana e os IDs das curtidas pelo Firestore (`pudinzinho`, `southamerica-east1`) ao abrir, a cada 5 minutos em primeiro plano e por “Sincronizar agora”. Uma falha do Spotify permite tentar o Firebase com dados salvos. “Nossas” cruza as curtidas recebidas automaticamente; exportar/importar arquivos continua disponível. Na biblioteca, cada cartão usa a própria capa ([guia de design](.docs/DesignSystem/design_guide.md)). Sem backend próprio ou billing.
