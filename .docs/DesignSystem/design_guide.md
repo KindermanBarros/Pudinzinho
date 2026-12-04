@@ -21,6 +21,9 @@ Parent: [PROJECT_CONTEXT](../PROJECT_CONTEXT.md).
 ## Components & glass effects
 
 - **Frosted surfaces (`memoryFrost`):** Translucent white veil (`8%` dark / `60%` light), directional sheen, radial accent glow, and `1.dp` lit gradient border. Used on `MiniPlayer`, `PlayerScreen` controls, `WeeklyRecapPanel`, `SearchScreen` track cards, and `TogetherScreen` playlist cards.
-- **Weekly recap:** Frosted container with pill period badge, side-by-side partner sub-cards, highlighted hero metric tiles, numbered `#1`/`#2+` ranking rows with `×` count pills, and muted loading/empty tiles.
+- **Home cards:** Separate full-width frosted cards for cross-phone sync status, recap period/coverage, and each partner's metrics/rankings. Partner cards stack vertically so titles and timestamps have room. Sync status includes the data disclosure, cached-failure notices, likes status and manual retry.
+- **Lyric fill:** Vivid, saturated album hue for completed glyphs and past lines; neutral unfilled text and a white shine at the character boundary. Enhanced LRC timing takes precedence; fallback cadence is estimated. Use resumed VSync frames and 100 ms manual corrections.
+- **Player controls:** Surface opacity is 78% dark / 84% light before the existing frost/sheens, preserving the glass border with readable labels over bright artwork.
+- **Review captures (adb):** [Player accent/controls](Screenshots/player_accent_controls.png), [Home sync status](Screenshots/home_sync_status.png), [Separate partner cards](Screenshots/home_partner_cards.png).
 - **Mini-player gestures:** Swipe left skips to next track; swipe right returns to previous track.
 - **Player background & share export:** `ArtworkFrostBackground` renders the AGSL fluid shader + Gaussian blur (CPU frost fallback below API 33); `ArtworkFrostSnapshot` exports deterministic static frames for sharing.
