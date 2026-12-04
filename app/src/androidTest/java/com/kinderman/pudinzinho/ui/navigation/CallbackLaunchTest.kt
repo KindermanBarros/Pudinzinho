@@ -51,22 +51,21 @@ class CallbackLaunchTest {
         val context = instrumentation.targetContext
         val store = SecureStore(context)
         store.clear()
-        androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            // Simulate OS destroying MainActivity while the browser is open, then delivering the OAuth callback.
-            scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
-            scenario.recreate()
-            store.write("pending", JSONObject().put("state", "recreated-return")
-                .put("verifier", "test-verifier").put("created", System.currentTimeMillis()).toString())
-            context.startActivity(Intent(Intent.ACTION_VIEW,
-                Uri.parse("pudinzinho://callback?state=recreated-return&error=access_denied"))
-                .addCategory(Intent.CATEGORY_BROWSABLE).setPackage(context.packageName)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("Conexão Spotify cancelada.")
-                    .fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
-            }
-            compose.onNodeWithText("Conexão Spotify cancelada.").assertIsDisplayed()
-            assertNull(store.read("pending"))
+        val scenario = androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java)
+        // Simulate OS destroying MainActivity while the browser is open, then delivering the OAuth callback.
+        scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+        scenario.recreate()
+        store.write("pending", JSONObject().put("state", "recreated-return")
+            .put("verifier", "test-verifier").put("created", System.currentTimeMillis()).toString())
+        context.startActivity(Intent(Intent.ACTION_VIEW,
+            Uri.parse("pudinzinho://callback?state=recreated-return&error=access_denied"))
+            .addCategory(Intent.CATEGORY_BROWSABLE).setPackage(context.packageName)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Conexão Spotify cancelada.")
+                .fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
         }
+        compose.onNodeWithText("Conexão Spotify cancelada.").assertIsDisplayed()
+        assertNull(store.read("pending"))
     }
 }
