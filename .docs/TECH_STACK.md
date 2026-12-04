@@ -21,6 +21,10 @@ Release enables R8 optimization (`optimization { enable = true }`). No flavors a
 
 Current build and README target SDK 37.
 
+Weekly recap uses Firebase project `pudinzinho` (`841040865805`), Firebase Auth/Firestore REST through existing OkHttp, and Google login restricted to the two user-specified verified emails. Credential Manager `credentials`/`credentials-play-services-auth` 1.6.0 and `googleid` 1.2.1 selected from Google Maven metadata for the account chooser; no Firebase Android SDK. Firestore region southamerica-east1; database-only scope, billing disabled. Tokens use an isolated encrypted SecureStore namespace.
+
+Firestore rule tests use Node's test runner, `@firebase/rules-unit-testing` 6.0.0 and `firebase` 13.4.0 (npm registry confirmed), scoped to `firebase/` as development dependencies; the Firebase CLI runs the local emulator. A development-only `@grpc/grpc-js` 1.14.7 override replaces the SDK's vulnerable 1.9.16 pin (npm audit and registry verified). No production JavaScript service.
+
 Windows commands: `./gradlew.bat :app:assembleDebug`, `./gradlew.bat :app:assembleRelease`, `./gradlew.bat :app:installDebug`. Other systems use `./gradlew`. APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
 Checks: [VALIDATION](VALIDATION.md). Signing and setup details: [README](../README.md).

@@ -23,6 +23,7 @@ If a required skill is missing, report the missing capability and inspect the of
 | Situational | `agp-9-upgrade` | Changing the Android Gradle Plugin, Gradle or Kotlin plugin setup |
 | Situational | `android-profiler` | Investigating CPU, memory, jank, startup or battery |
 | Situational | `r8-analyzer` | Enabling or tuning R8 and keep rules |
+| Situational | `firestore-rules-creation` | Creating or updating Firebase database access rules for the weekly recap |
 | Situational | `navigation-3` | Adopting or extending Jetpack Navigation 3 |
 | Situational | `styles` | Compose Styles API, shared design-system components |
 | Situational | `camerax` | Camera features |

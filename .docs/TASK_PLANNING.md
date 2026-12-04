@@ -61,3 +61,4 @@ Plan every task that modifies files before you edit anything. Questions and read
 
 | Task | File | Started |
 |---|---|---|
+| Player behavior, contributions and weekly recap | [Task state](OngoingTasks/player_and_weekly_recap_task_state.md) | 2026-12-04 06:12 America/La_Paz |
