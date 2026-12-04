@@ -9,6 +9,11 @@ local.properties
 .env
 captures/
 .local/
+app/.cxx/
 
 __pycache__/
 *.pyc
+firebase/node_modules/
+firestore-debug.log
+firebase-debug.log
+.scratch/

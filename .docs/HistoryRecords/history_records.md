@@ -1,0 +1,120 @@
+﻿# History records — Pudinzinho
+
+Append-only audit log of agent modifications, oldest first. Rules: [`../HISTORY.md`](../HISTORY.md).
+
+## Set up agent documentation
+**Date:** YYYY-MM-DD · **Time:** HH:MM · America/La_Paz
+
+Created AGENTS.md, CLAUDE.md and the .docs architecture, code and git standards, project context, tech stack, validation, skills, persona, task planning and history documents from the project's sources. Recorded the modules, toolchain, checks and open questions that the project did not answer. No application code, build file or manifest was changed. Documentation checks cover unresolved placeholders, relative links and anchors, and line limits. No build or device test was run for this documentation-only change. No branch, commit or PR was created.
+
+
+## Configure Pudinzinho harness
+**Date time:** 2026-11-29 20:43 America/La_Paz
+
+Added AGENTS.md, CLAUDE.md, GEMINI.md and adapted .docs from the local harness. Preserved existing application, build and documentation changes. Documented current Gradle versions and architecture. Placeholder scan, relative-file links, line limits and git diff --check passed. Existing local anchors in TASK_PLANNING were checked against its headings. Build and runtime tests were not run because this change is documentation-only. Task is InDevReview. Jira prefix: None; physical-device matrix: Pending.
+
+## Record user-defined Git conventions
+**Date time:** 2026-11-29 21:08 America/La_Paz
+
+Updated GIT_STANDARDS.md with Feature, Bug, Docs and Infra categories, no Jira requirement for commits, and the configured global identity. Added task tracking. Diff whitespace and line-limit checks passed. Runtime tests are not required for this documentation change. InDevReview.
+
+## Remove personal identity from harness rules
+**Date time:** 2026-11-29 21:09 America/La_Paz
+
+Removed the personal Git identity from GIT_STANDARDS.md at the user's request and corrected the task scope. Global Git configuration remains unchanged. Documentation whitespace check passed; no runtime tests needed. InDevReview.
+
+## Reader parsing foundation (implementation checkpoint)
+**Date:** 2026-11-29 · **Time:** 21:47 · America/La_Paz
+
+Added BookSegmenter and EpubParser in :core, six JVM tests for segmentation, spine order and invalid archives, and the ongoing memories/audiobook implementation plan. Updated PROJECT_CONTEXT and recorded installed Android skills in SKILLS. Unit tests, lintDebug, assembleDebug, assembleDebugAndroidTest and assembleRelease passed. Full feature remains InProgress: catalog, positioned playback, native cards, SAF, reader UI, Kokoro and background audio are pending. Instrumented validation is running separately; no feature screenshots or real Spotify playback validation performed.
+
+`nInstrumented validation completed successfully: :app:connectedDebugAndroidTest on Galaxy_S24_Ultra_API_37. This validates existing app flows; new reader and memory feature integration remains pending.
+
+## Correct memory timing and retain the memory screen
+**Date:** 2026-11-29 · **Time:** 22:51 · America/La_Paz
+
+Reviewed all 60 memory timestamps against synchronized LRCLIB source lines, full excerpt continuation and recording duration using three lightweight agents. Corrected 18 starts in catalog.json, including Passenger from 131420 to 152890 ms; added regression tests and .docs/Memories/timing_audit.md. Memory taps now invoke positioned playback without navigating to Player. Core/app unit tests, lintDebug and debug/test/release builds passed. Data timing correction is InDevReview; live playback of every song is not verified. Physical device was locked during screenshot capture, so app visual verification remains pending. Did not rerun connected fixtures that clear the phone's active authorization. Skills applied: android-cli, testing-setup, spotify-api, adaptive and navigation-3. Full reader implementation remains InProgress.
+
+
+## Accept and commit memories feature
+**Date:** 2026-11-29 · **Time:** 23:02 · America/La_Paz
+
+Developer tested memories successfully and approved completion. Marked catalog/cards/playback sub-tasks Done, removed generated transcription/enrichment/audit scratch JSON and unusable lock-screen capture, and prepared the memories-only signed-off commit. Preserved original card images, offline album art, signing files and unfinished reader sources. Previous unit, lint and debug/test/release build checks passed; no production code changed during cleanup. Reader remains InProgress.
+
+Closeout validation: memory-only staging excludes BookSegmenter/EpubParser source and tests; signing material remains ignored.
+
+## Separate app release from ebook development
+**Date time:** 2026-12-03 12:07 America/La_Paz
+
+Preserved the existing commits and separated the app/Spotify/memories release at the last pre-reader implementation checkpoint. Moved the active reader plan and task tracking to the dedicated draft PR. Historical entries remain append-only. CI and device validation of the separated branches are pending.
+
+## Extend app-only music experience in PR #7
+**Date time:** 2026-12-03 13:37 America/La_Paz
+
+Added Spotify link and lyric-card image sharing, collapsed player entry, shared saved-track intersection with consented file transfer, native queue add/read and separately editable playback sequence, playlist restriction guidance, and floating lyrics with notification controls. Added API payload, pagination, snapshot and Compose interaction tests. No new dependencies, signing changes or reader files. CI Android pending; real-device Spotify, WhatsApp and overlay checks are not yet verified.
+
+## Floating lyrics polish and Spotify playback consistency
+**Date:** 2026-12-03 · **Time:** 16:23 · America/La_Paz
+
+Polished the app overlay with the existing palette/Pixelify title font, larger lyrics, compact accessible controls, expansion, draggable pudding bubble, pinch/edge resizing and persistent bounded geometry. The service shares SpotifyPlayer state and retains an SDK lease outside the Activity; guarded API fallback, reconnection cooldown and seek revisions prevent stale playback responses. Added core geometry and instrumented gesture/playback regression tests, updated README/context/task records and screenshot verification. CI run 83 on dd20347 passed unit tests, lint, debug/release builds, fixed-signature verification and all 42 Android 15 instrumented tests; seven screenshots exported, with four overlay states visually inspected. All 16 core tests also passed locally in an isolated JVM harness. Local Android CLI/device bootstrap was unavailable; real Spotify authorization/playback/reconnection and overlays over other apps still need physical-device review. PR #7 only; no ebook implementation, merge or release.
+
+## Artwork, unified sharing, compact controls and floating lyrics follow
+**Date:** 2026-12-03 · **Time:** 17:38 · America/La_Paz
+
+Fixed album covers using SDK retry/cache, downloadable image URIs, safe Web metadata enrichment and export-time resolution via Coil/track metadata. Reset bitmap opacity during card export. Unified PNG/song-link sharing behind an unlabeled icon; navigation uses icon descriptions, and collapsed player headers keep previous/play-pause/next. Full-popup timed lyrics highlight/follow the active verse with stable ranges, shared clock/offset and resize/seek support. X detaches the window without disabling the service; notification content/Show restores it, while Stop/settings deactivate it. Updated README, context, task records and screenshot verification. CI run 95 on be62490 passed unit tests, lint, debug/release builds, signature checks and 54 instrumented Android 15 tests; ten captures exported, with navigation, compact controls and full-popup follow visually inspected. Real Spotify and notification-to-overlay restoration on physical devices remain developer checks. Local Gradle bootstrap was unavailable; no ebook changes, merge or release.
+
+## SDK device recovery, album glass player and next karaoke task
+**Date:** 2026-12-03 · **Time:** 18:58 · America/La_Paz
+
+Added shared SDK/Web command routing: existing SDK readiness wins over a missing API device, silent bounded recovery handles device-404 races, explicit pause intent survives reconnection, and matching stale warnings clear on SDK readiness. Cancelled recovery follows session/lifecycle teardown. Added contrast-constrained album palettes sampled off the UI thread, ambient color transitions, visible album artwork, glass mini-player, compact 56dp transparent navigation and transparent system navigation. Player sharing/settings now live inside the collapsible card without a separate top bar. CI run 115 on d501b2a passed unit tests (including eight routing and four palette cases), lint, debug/release builds, signature checks and 55 instrumented Android 15 tests; thirteen screenshots exported and relevant warm/cool/card/navigation/mini-player captures inspected. Real Spotify and physical overlay restoration remain developer checks. After this code was pushed, recorded the user's Apple Music video as a separate ToDo task for progressive word/phrase lyrics, smooth following and interval dots in both renderers; verified word-timing availability is a pending dependency, and karaoke code is not implemented in this change. Updated task states/index, README/context and this append-only log. No ebook changes, merge or release.
+
+
+## Architecture reorganization, dependency upgrades, and code quality pass
+**Date:** 2026-12-03 · **Time:** 21:18 · America/La_Paz
+
+Reorganized `:app` into cohesive domain/feature subpackages under `data/` (`auth`, `network`, `preferences`, `spotify`, `lyrics`, `memories`) and `ui/` (`theme`, `components`, `navigation`, `state`, `home`, `memories`, `library`, `player`, `settings`, `share`, `floating`) with mirrored `src/test` and `src/androidTest` packages; moved `FloatingLyricsService`/`FloatingLyricsView` from `data/` to `ui/floating/`; extracted `PreferencesStore`, `MemoryCatalogRepository` (using `kotlinx.serialization`), `AppUiState`, `QueueDraft`, and `SettingsScreen`; modernized `app/build.gradle.kts` to AGP 9 DSL (`android {}`, `optimization { enable = true }`) and upgraded Kotlin (`2.4.21`), Compose BOM (`2026.06.00`), Navigation 3 (`1.2.2`), Lifecycle (`2.11.1`), Activity Compose (`1.13.0`), Serialization (`1.13.0`), Coroutines (`1.11.0`), and Gson (`2.15.0`); fixed Compose performance, KTX, manifest, and drawable lint issues; and updated `ARCHITECTURE.md`, `architecture_decisions.md`, `CODE_STANDARDS.md`, `PROJECT_CONTEXT.md`, `TECH_STACK.md`, and `README.md`. Local `:core:test`, `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`, `:app:assembleDebugAndroidTest`, and `:app:assembleRelease` passed; `:app:connectedDebugAndroidTest` and physical Spotify device checks were not run locally.
+
+
+## CI Node 24 action upgrade and cache refresh
+**Date:** 2026-12-03 · **Time:** 21:35 · America/La_Paz
+
+Upgraded `.github/workflows/android.yml` actions (`setup-android@v4`, `setup-gradle@v6`, `upload-artifact@v7`, `download-artifact@v8`) to native Node 24 versions, set `if-no-files-found: ignore` on `Upload reports`, and cleared stale Gradle cache on `fix/app-spotify-0.1.5` so Kotlin `2.4.21` plugin resolution succeeds in CI.
+## Preserve callback launch intent and update Gradle
+**Date:** 2026-12-03 · **Time:** 22:22 · America/La_Paz
+
+Reviewed the existing removal of setIntent from MainActivity.onNewIntent and restored scoped ActivityScenario cleanup in CallbackLaunchTest. Included the existing Gradle 9.9.3 wrapper update and TECH_STACK entry. Marked the architecture task InDevReview with CI validation pending at the developer's request. git diff --check passed; the targeted instrumented test could not start because the sandbox blocked the Gradle cache lock. Unit tests, lint, builds, device tests, screenshots and real Spotify checks were not run for this revision.
+
+## Player behavior, reviewed LRCLIB contributions and local weekly recap
+**Date:** 2026-12-04 · **Time:** 06:48 · America/La_Paz
+
+Replaced the collapsing player card with a fixed Pixelify header and bottom lyrics-overlay controls that hide after five idle seconds/downward scrolling and return on upward scrolling; wired right/left mini-player gestures to next/previous. Added timestamp-based glyph fill and shine with blank-gap placeholders, static shared-shader PNG export and bundled fonts. Added validated plain/optional-LRC drafts with add/review/explicit LRCLIB publishing, cancellation-safe proof-of-work, retries and refresh. Added account-scoped rolling listening history and side-by-side local weekly home stats with partial-history/estimated-minutes disclosure. Firebase CLI found project pudinzinho, enabled Firestore/Identity Toolkit APIs and registered the Android app; billing stays disabled, and no database/sync client was created because authentication/pairing is awaiting the user's decision. Updated README, PROJECT_CONTEXT, TECH_STACK, SKILLS and the ongoing task. Applied android-cli, testing-setup and play-policy-insights; read firestore-rules-creation guidance for the pending database work. Final checks passed: 34 core and 18 app unit tests, lintDebug, assembleDebug, assembleDebugAndroidTest, assembleRelease and 71 connected emulator tests. Captured and inspected Android CLI player and recap fixture screenshots under .local/player-update-review. Live Spotify authorization/playback, real public LRCLIB publication and two-phone Firebase sync were not exercised. Implemented player/contribution sub-tasks are InDevReview; overall task remains InProgress for database sync.
+
+## Google setup, Firestore weekly recap sync and final validation
+**Date:** 2026-12-04 · **Time:** 08:06 · America/La_Paz
+
+Added Google account setup (`AccountSetupCard`, `GoogleAuth`, `GoogleAccountPolicy`), Firestore weekly recap sync (`RecapCloudStore` with clock-skew checkpoint deferral), `firestore.rules`, emulator tests, and updated `README.md`, `.docs/PROJECT_CONTEXT.md`, `.docs/WeeklyRecap/firebase_sync.md`, `.docs/VALIDATION.md`, and `.docs/OngoingTasks/player_and_weekly_recap_task_state.md`. Passed `:core:test`, `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`, `:app:assembleDebugAndroidTest`, `:app:assembleRelease`, `RecapCloudStoreTest` (including clock-skew regression), and `:app:connectedDebugAndroidTest` (14 verified PNGs) before the final `AccountSetupUiTest` error-state test addition; pushed to `fix/app-spotify-0.1.5` for full CI verification. Live Google sign-in, Spotify authorization/playback, and two-phone production sync could not be exercised in this environment.
+
+## UI polish, per-card artwork lighting and design guide
+**Date:** 2026-12-04 · **Time:** 09:20 · America/La_Paz
+
+Refined `PlayerScreen` (two-row fixed header with dedicated song title, artist, album, no lyrics source label, floating follow pill, and frosted glass bottom controls), reversed `MiniPlayer` swipe directions in `CommonComponents.kt` (left=next, right=previous), added per-card `ArtworkAccent` lighting in `LibraryScreens.kt` and `MemoryFrost.kt`, made `SearchScreen` header compact and scroll-hiding, redesigned `WeeklyRecapPanel.kt`, fixed `NavigationSmokeTest` scroll guard, created `.docs/DesignSystem/design_guide.md`, and updated `README.md` and `.docs/PROJECT_CONTEXT.md`. Passed `:core:test`, `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`, `:app:assembleDebugAndroidTest`, `:app:assembleRelease`, and `MusicCatalogUiTest` (including `library-per-card-colors.png`); pushed to `fix/app-spotify-0.1.5` for full CI verification.
+
+## Complete lyric glow and recover cross-phone Firebase sync
+**Date:** 2026-12-04 · **Time:** 11:48 · America/La_Paz
+
+Resumed the last agy task and preserved its uncommitted work. Completed :app frame-driven lyric glow, character/accent fill, 100 ms offsets and opaque controls using the existing :core Enhanced LRC/latency work; verified speed/RTT behavior with deterministic API tests. Recap refresh now attempts cached Firebase sync despite Spotify failures and isolates peer download errors. Added authenticated, atomic URI-only shared-like snapshots with unchanged-content checks, obsolete-part deletion, cache-safe downloads and automatic Home/library refresh. Split Home sync, coverage and each partner recap into separate cards; updated disclosures/settings, README, PROJECT_CONTEXT, TECH_STACK, design guide, Firebase sync notes and task state. All required unit/lint/debug/test/release checks pass; 93/93 device tests, 8 Firestore emulator tests, 15 exported PNGs, adb player/Home screenshot inspection, permanent APK signing, doc links/line limits and whitespace checks pass. Production Firestore rules compiled in dry run and deployed to pudinzinho. Play policy audit remains advisory with existing broad-distribution erasure/declaration follow-ups. Not exercised: live Spotify/Google auth, real two-phone sync, real audio routes or public LRCLIB publishing. Skills: antigravity-cli, android-cli, testing-setup, firestore-rules-creation, play-policy-insights. Task handed over as InDevReview; no git mutations.
+
+## Prepare validated player and Firebase work for PR 7
+**Date:** 2026-12-04 · **Time:** 12:10 · America/La_Paz
+
+At the user's request to upload the changes to the existing PR, checked GIT_STANDARDS, the configured Git identity, ignored paths and PR 7's open head/base. Prepared a signed-off implementation commit and a separate documentation/evidence commit; copied the three already-inspected adb captures into .docs/DesignSystem/Screenshots and linked them from the design guide. origin/main is fully contained by the current branch; the required rebase/push and PR metadata refresh follow the documentation commit. Prior validation remains applicable: no production code changed during this publication step; 93 device tests, 8 Firestore emulator tests, unit/lint/builds and 15 exported PNG checks passed. Task stays InDevReview pending developer approval; live two-phone and playback limitations remain documented.
+
+## Respect instrumental breaks and vocal endings in lyric fill
+**Date:** 2026-12-04 · **Time:** 12:29 · America/La_Paz
+
+In response to review feedback about instrumental outros, updated :core LrcParser to retain empty Enhanced LRC word markers as explicit rests/endings, preserve text before a suffix-only timestamp and emit a blank timed row after an explicit terminal marker. LyricsTimeline now estimates unmarked line duration from nearby weighted verse cadence, excluding blank rows and long gaps, instead of using a universal singing rate. Added five core regressions plus a player UI regression for the outro interval and seek target; included an inspected adb screenshot and updated README, PROJECT_CONTEXT, design guide and task state. Validation passed: 44 core and 18 app unit tests, lint, debug/test/release builds, 94 instrumented tests and all 15 exported screenshot checks. Firestore files are unchanged and were not retested for this lyric-only correction. Exact timing for lyrics without vocal-end metadata and live Spotify/audio-route behavior remain unverified; no audio voice detection was added. Skills: android-cli and testing-setup. Task returned to InDevReview; review fix prepared for existing PR 7 under the prior upload instruction.
+
+## Prefer source word timings from Unison and LRCLIB Lyricsfile
+**Date:** 2026-12-04 · **Time:** 13:14 · America/La_Paz
+
+Added a public Spotify-track-ID Unison provider before LRCLIB, bounded payload/time/retry handling, secure TTML parsing and linked provider/curator credits in player, floating view and shared images/captions. Added safe Lyricsfile 1.0 YAML parsing with SnakeYAML 2.7 after verifying LRCLIB hasWordSync/lyricsfile in live responses; preserved explicit word/line ends and whitespace, with legacy LRC/plain fallbacks. Removed the earlier fixed/learned vocal-cadence estimates: word animation now uses source timing and line-only lyrics highlight whole verses with an explicit mode label. Updated Settings disclosure, README, PROJECT_CONTEXT, TECH_STACK, design guide, source-contract subdoc and task states; included two inspected adb captures. Validation passed: 52 core tests, 19 app unit tests, lint, debug/test/release builds including R8, 104 instrumented tests and 15 expected exported PNGs. Live payload probes parsed 102 Unison and 210 LRCLIB spans; one sampled Spotify lookup returned 404, so coverage is incomplete. Syncedlyrics was inspected for provider orchestration; no Python runtime/source was copied. No Firestore changes/tests rerun. Play policy audit completed with existing broad-distribution follow-ups; real Spotify playback, physical-phone latency and broad recording coverage remain unverified. Skills: android-cli, testing-setup, play-policy-insights. Task is InDevReview and prepared for the existing PR under prior upload authorization.

@@ -1,11 +1,15 @@
 [versions]
-agp = "8.13.2"
-kotlin = "2.2.21"
-compose = "2025.10.01"
-lifecycle = "2.9.4"
-nav3 = "1.0.0"
+agp = "9.5.3"
+kotlin = "2.4.21"
+compose = "2026.06.00"
+lifecycle = "2.11.1"
+nav3 = "1.2.2"
+credentials = "1.6.0"
 
 [libraries]
+credentials = { module = "androidx.credentials:credentials", version.ref = "credentials" }
+credentials-google = { module = "androidx.credentials:credentials-play-services-auth", version.ref = "credentials" }
+googleid = { module = "com.google.android.libraries.identity.googleid:googleid", version = "1.2.1" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "compose" }
 compose-ui = { module = "androidx.compose.ui:ui" }
 compose-tooling = { module = "androidx.compose.ui:ui-tooling" }
@@ -14,25 +18,27 @@ compose-material3 = { module = "androidx.compose.material3:material3" }
 compose-icons = { module = "androidx.compose.material:material-icons-extended" }
 compose-test = { module = "androidx.compose.ui:ui-test-junit4" }
 compose-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
-activity-compose = { module = "androidx.activity:activity-compose", version = "1.11.0" }
+activity-compose = { module = "androidx.activity:activity-compose", version = "1.13.0" }
 lifecycle-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
 lifecycle-viewmodel = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }
 nav3-ui = { module = "androidx.navigation3:navigation3-ui", version.ref = "nav3" }
 nav3-runtime = { module = "androidx.navigation3:navigation3-runtime", version.ref = "nav3" }
-serialization = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version = "1.9.0" }
-coroutines = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version = "1.10.2" }
+serialization = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version = "1.13.0" }
+coroutines = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version = "1.11.0" }
 okhttp = { module = "com.squareup.okhttp3:okhttp", version = "4.12.0" }
 mockwebserver = { module = "com.squareup.okhttp3:mockwebserver", version = "4.12.0" }
-gson = { module = "com.google.code.gson:gson", version = "2.11.0" }
+# Required at runtime by libs/spotify-app-remote-release-0.8.0.aar (GsonMapper).
+gson = { module = "com.google.code.gson:gson", version = "2.15.0" }
 coil = { module = "io.coil-kt:coil-compose", version = "2.7.0" }
 junit = { module = "junit:junit", version = "4.13.2" }
+snakeyaml = { module = "org.yaml:snakeyaml", version = "2.7" }
 androidx-junit = { module = "androidx.test.ext:junit", version = "1.3.0" }
 androidx-runner = { module = "androidx.test:runner", version = "1.7.0" }
+androidx-espresso = { module = "androidx.test.espresso:espresso-core", version = "3.7.0" }
 androidx-test-services = { module = "androidx.test.services:test-services", version = "1.6.0" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
-kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
