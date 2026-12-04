@@ -199,6 +199,28 @@ class FloatingLyricsViewTest {
         capture("floating-light")
     }
 
+    @Test fun wordByWordFillAndIdleOpacityKeepLyricsFullAlpha() {
+        show()
+        compose.runOnIdle {
+            view.render("Nossa música", "Nós duas", "Um pouquinho de nós", true, charProgress = 5f)
+            val lyrics = descendants(view).filterIsInstance<TextView>()
+                .first { it.text.contains("Um pouquinho") }
+            val spanned = lyrics.text as Spanned
+            val colorSpans = spanned.getSpans(0, spanned.length, ForegroundColorSpan::class.java)
+            assertEquals(1, colorSpans.size)
+            assertEquals(0, spanned.getSpanStart(colorSpans.first()))
+            assertEquals(5, spanned.getSpanEnd(colorSpans.first()))
+
+            view.setIdleForTest(true)
+            assertEquals(0.2f, view.currentChromeAlphaForTest(), 0.01f)
+            assertEquals(1f, lyrics.alpha, 0.01f)
+            assertEquals(51, view.background?.alpha)
+
+            gesture(40f, 40f, 40f, 40f)
+            assertEquals(1f, lyrics.alpha, 0.01f)
+        }
+    }
+
     private fun action(description: String) = descendants(view)
         .first { it.contentDescription?.toString() == description }
 
