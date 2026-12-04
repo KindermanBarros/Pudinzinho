@@ -118,8 +118,6 @@ fun PlayerScreen(
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             Text("A nossa música", style = MaterialTheme.typography.headlineLarge)
             Text("Escolha uma música em Descobrir ou abra sua playlist no Spotify.")
-            playback.error?.let { Text(it) }
-            state.playbackApiError?.let { Text(it) }
             if (state.partner != null) {
                 Button(onClick = reconnect, enabled = !playback.connecting) {
                     Text(if (playback.connecting) "Conectando…" else "Conectar reprodução")
@@ -258,12 +256,8 @@ fun PlayerScreen(
                                 style = MaterialTheme.typography.labelSmall)
                         }
                         if (!canControl) {
-                            MessageBanner(playback.error ?: stringResource(R.string.player_disconnected),
+                            MessageBanner(stringResource(R.string.player_disconnected),
                                 stringResource(R.string.player_connect), reconnect)
-                        } else {
-                            (playback.error ?: state.playbackApiError)?.let {
-                                Text(it, color = MaterialTheme.colorScheme.error)
-                            }
                         }
                         TrackControls(playback, positionMs, toggle, previous, next, seek,
                             canControl, canSeek, canSkipNext, canSkipPrevious, showMetadata = false)
