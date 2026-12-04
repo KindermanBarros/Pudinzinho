@@ -2,13 +2,28 @@ package com.kinderman.pudinzinho.core
 
 import kotlin.math.roundToLong
 
-data class LyricWordSpan(val startMs: Long, val charStart: Int, val charEnd: Int)
-data class LyricLine(val startMs: Long, val text: String, val spans: List<LyricWordSpan> = emptyList())
+data class LyricWordSpan(val startMs: Long, val charStart: Int, val charEnd: Int, val endMs: Long? = null)
+data class LyricLine(
+    val startMs: Long,
+    val text: String,
+    val spans: List<LyricWordSpan> = emptyList(),
+    val endMs: Long? = null,
+) {
+    val hasWordTiming: Boolean get() = spans.any { it.charEnd > it.charStart }
+}
+
+data class LyricsCredit(
+    val providerName: String,
+    val providerUrl: String,
+    val contributorName: String,
+    val contributorUrl: String,
+)
 data class LyricsDocument(
     val source: String,
     val plainText: String,
     val lines: List<LyricLine> = emptyList(),
     val instrumental: Boolean = false,
+    val credit: LyricsCredit? = null,
 )
 
 object LrcParser {
@@ -91,14 +106,14 @@ object LyricsTimeline {
         offsetMs: Long = 0,
     ): Float {
         val start = lines.getOrNull(index)?.startMs ?: return 0f
-        val end = lines.getOrNull(index + 1)?.startMs ?: durationMs.coerceAtLeast(start)
+        val end = lines[index].endMs ?: lines.getOrNull(index + 1)?.startMs ?: durationMs.coerceAtLeast(start)
         val position = positionMs + offsetMs
         if (position < start) return 0f
         if (end <= start) return 1f
         return ((position - start).toDouble() / (end - start)).toFloat().coerceIn(0f, 1f)
     }
 
-    /** Character-level progress using Enhanced LRC word spans when present, else vocal-cadence weighting. */
+    /** Source word timing drives letter fill; line-only lyrics highlight at the line timestamp. */
     fun charProgress(
         lines: List<LyricLine>,
         index: Int,
@@ -109,7 +124,7 @@ object LyricsTimeline {
         val line = lines.getOrNull(index) ?: return 0f
         val display = line.text.ifBlank { "..." }
         val start = line.startMs
-        val end = lines.getOrNull(index + 1)?.startMs ?: durationMs.coerceAtLeast(start)
+        val end = line.endMs ?: lines.getOrNull(index + 1)?.startMs ?: durationMs.coerceAtLeast(start)
         val position = positionMs + offsetMs
         if (position < start) return 0f
         if (end <= start) return display.length.toFloat()
@@ -120,30 +135,35 @@ object LyricsTimeline {
         if (line.spans.isNotEmpty()) {
             return spanCharProgress(display, line.spans, position, end)
         }
-        val weights = FloatArray(display.length) { charWeight(display[it]) }
-        val totalWeight = weights.sum().coerceAtLeast(1f)
-        val maxVocalMs = estimatedVocalDuration(lines, index, totalWeight)
-        val sungEnd = minOf(end, start + maxVocalMs)
-        if (position >= sungEnd) return display.length.toFloat()
-        val fraction = ((position - start).toDouble() / (sungEnd - start).coerceAtLeast(1L)).toFloat().coerceIn(0f, 1f)
-        return weightedCharIndex(weights, totalWeight * fraction)
+        return display.length.toFloat()
     }
 
     private fun spanCharProgress(display: String, spans: List<LyricWordSpan>, position: Long, lineEnd: Long): Float {
         if (position < spans.first().startMs) return 0f
+        var completed = 0f
         for (i in spans.indices) {
             val span = spans[i]
+            if (position < span.startMs) return completed
+            if (span.endMs != null) {
+                val end = minOf(span.endMs, lineEnd)
+                if (position < end && end > span.startMs) {
+                    val fraction = (position - span.startMs).toFloat() / (end - span.startMs)
+                    return span.charStart + (span.charEnd - span.charStart) * fraction
+                }
+                completed = span.charEnd.toFloat()
+                continue
+            }
             val spanText = display.substring(span.charStart.coerceIn(0, display.length), span.charEnd.coerceIn(0, display.length))
             val weights = FloatArray(spanText.length) { charWeight(spanText[it]) }
             val totalWeight = weights.sum().coerceAtLeast(1f)
-            val nextStart = spans.getOrNull(i + 1)?.startMs ?: minOf(lineEnd, span.startMs + (700L + (totalWeight * 145f).roundToLong()).coerceAtLeast(900L))
+            val nextStart = spans.getOrNull(i + 1)?.startMs ?: lineEnd
             if (position < nextStart || i == spans.lastIndex) {
                 if (position >= nextStart) return display.length.toFloat()
                 val frac = ((position - span.startMs).toDouble() / (nextStart - span.startMs).coerceAtLeast(1L)).toFloat().coerceIn(0f, 1f)
                 return (span.charStart + weightedCharIndex(weights, totalWeight * frac)).coerceIn(0f, display.length.toFloat())
             }
         }
-        return display.length.toFloat()
+        return if (spans.last().endMs != null) completed else display.length.toFloat()
     }
 
     private fun weightedCharIndex(weights: FloatArray, targetWeight: Float): Float {
@@ -156,28 +176,6 @@ object LyricsTimeline {
             acc += w
         }
         return weights.size.toFloat()
-    }
-
-    /**
-     * Estimates unmarked vocal duration from nearby verses, excluding explicit rests and long gaps.
-     * ponytail: line-only LRC cannot identify the exact vocal end; nearby cadence is still an estimate.
-     */
-    private fun estimatedVocalDuration(lines: List<LyricLine>, index: Int, weight: Float): Long {
-        val rates = (maxOf(0, index - 8) until index).mapNotNull { previous ->
-            val line = lines[previous]
-            val next = lines[previous + 1]
-            if (line.text.isBlank()) return@mapNotNull null
-            val markedEnd = line.spans.lastOrNull()?.takeIf { it.charStart == it.charEnd }?.startMs
-            if (markedEnd == null && next.text.isBlank()) return@mapNotNull null
-            val duration = (markedEnd ?: next.startMs) - line.startMs
-            if (duration !in 250L..10_000L) return@mapNotNull null
-            val previousWeight = line.text.sumOf { charWeight(it).toDouble() }
-            duration / previousWeight.coerceAtLeast(1.0)
-        }.sorted()
-        if (rates.isEmpty()) return (900L + (weight * 145f).roundToLong()).coerceAtLeast(1800L)
-        val middle = rates.size / 2
-        val rate = if (rates.size % 2 == 0) (rates[middle - 1] + rates[middle]) / 2 else rates[middle]
-        return (weight * rate).roundToLong().coerceAtLeast(250L)
     }
 
     private fun charWeight(c: Char): Float = when {

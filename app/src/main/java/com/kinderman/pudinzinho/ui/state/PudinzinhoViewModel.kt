@@ -71,6 +71,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     private var lyricsJob: Job? = null
     private var sessionJob: Job? = null
     private var loadedPlaylists = false
+    private var cachedSavedTracks: Pair<String, List<MusicTrack>>? = null
     private var queueJob: Job? = null
     private var likesTransferJob: Job? = null
     private var contributionJob: Job? = null
@@ -444,13 +445,30 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun showSharedLikes(shared: Boolean) {
+    fun showSharedLikes(shared: Boolean, forceRefresh: Boolean = false) {
         if (!shared) {
             mutableState.update { it.copy(sharedLikes = false) }
             loadCollection(MusicCollection.Saved)
             return
         }
         val partner = state.value.partner ?: return
+        val cached = cachedSavedTracks?.takeIf { !forceRefresh && it.first == partner.spotifyId }?.second
+        val localMine = container.sharedLikes.read(partner.spotifyId)
+        if (cached != null && localMine != null) {
+            val other = Couple.other(partner.spotifyId)?.let { container.sharedLikes.read(it.spotifyId) }
+            mutableState.update {
+                it.copy(
+                    collection = MusicCollection.Saved,
+                    sharedLikes = true,
+                    searching = false,
+                    searchResults = if (other == null) emptyList() else cached.filter { track -> track.uri in other },
+                    nextCursor = null,
+                    catalogError = if (other == null) container.resources.getString(R.string.likes_awaiting_cloud) else null,
+                    selectedPlaylist = null,
+                )
+            }
+            return
+        }
         searchJob?.cancel()
         mutableState.update {
             it.copy(
@@ -467,6 +485,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
             try {
                 val mine = container.spotify.allSavedTracks()
                 if (state.value.partner != partner) return@launch
+                cachedSavedTracks = partner.spotifyId to mine
                 container.sharedLikes.save(partner.spotifyId, mine.map { it.uri })
                 val cloudError = try {
                     if (container.googleAuth.session.value?.partner == partner) {
@@ -643,7 +662,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
 
     fun retryTracks() {
         val current = state.value
-        if (current.sharedLikes) showSharedLikes(true)
+        if (current.sharedLikes) showSharedLikes(true, forceRefresh = true)
         else loadCollection(current.collection, current.catalogQuery, current.selectedPlaylist)
     }
 

@@ -45,8 +45,9 @@ class LyricFillTest {
         assertEquals(true, atAmo > 6f && atAmo < 9f)
     }
 
-    @Test fun vocalCadenceFinishesShortPhraseBeforeLongInstrumentalGap() {
+    @Test fun lineOnlyFallbackUsesTheLineTimestampWithoutInventingWordTiming() {
         val gapped = listOf(LyricLine(0, "Eu te amo"), LyricLine(10_000, "Next"))
+        assertEquals("Eu te amo".length.toFloat(), LyricsTimeline.charProgress(gapped, 0, 0, 20_000), 0f)
         assertEquals("Eu te amo".length.toFloat(), LyricsTimeline.charProgress(gapped, 0, 4_000, 20_000), 0.01f)
     }
 
@@ -74,10 +75,11 @@ class LyricFillTest {
         assertEquals(0f, LyricsTimeline.charProgress(parsed, 0, 9000, 60_000), 0f)
     }
 
-    @Test fun finalLineLearnsNearbyCadenceInsteadOfSingingIntoTheOutro() {
+    @Test fun lineOnlyFinalVerseDoesNotAnimateLettersThroughTheOutro() {
         val local = listOf(LyricLine(0, "Stay"), LyricLine(1000, "Stay"),
             LyricLine(2000, "Stay"), LyricLine(3000, "Stay"))
         assertEquals(4f, LyricsTimeline.charProgress(local, 3, 4000, 60_000), 0f)
+        assertEquals(4f, LyricsTimeline.charProgress(local, 3, 3000, 60_000), 0f)
         assertEquals(4f, LyricsTimeline.charProgress(local, 3, 30_000, 60_000), 0f)
         assertEquals(0f, LyricsTimeline.charProgress(local, 3, 2999, 60_000), 0f)
     }

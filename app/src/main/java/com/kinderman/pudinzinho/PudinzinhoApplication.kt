@@ -11,6 +11,7 @@ import com.kinderman.pudinzinho.data.auth.GoogleAuth
 import com.kinderman.pudinzinho.data.lyrics.LrclibProvider
 import com.kinderman.pudinzinho.data.lyrics.LyricsOvhProvider
 import com.kinderman.pudinzinho.data.lyrics.LyricsRepository
+import com.kinderman.pudinzinho.data.lyrics.UnisonProvider
 import com.kinderman.pudinzinho.data.lyrics.LyricsPublisher
 import com.kinderman.pudinzinho.data.memories.MemoryCatalogRepository
 import com.kinderman.pudinzinho.data.preferences.PreferencesStore
@@ -39,7 +40,7 @@ class AppContainer(application: Application) {
     val googleAuth = GoogleAuth(SecureStore(application, "firebase_session"), http,
         resources.getString(R.string.firebase_api_key), resources.getString(R.string.google_web_client_id))
     val spotify = SpotifyRepository(auth, http)
-    val lyrics = LyricsRepository(listOf(LrclibProvider(http), LyricsOvhProvider(http)))
+    val lyrics = LyricsRepository(listOf(UnisonProvider(http), LrclibProvider(http), LyricsOvhProvider(http)))
     val lyricsPublisher = LyricsPublisher(http)
     val artwork = AlbumArtworkRepository(
         trackArtwork = { uri -> spotify.track(uri)?.imageUrl },

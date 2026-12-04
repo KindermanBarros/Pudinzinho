@@ -22,6 +22,16 @@ class HttpTest {
         assertEquals("response", client.newCall(Request.Builder().url(server.url("/")).build()).awaitText())
     }
 
+    @Test fun boundedReadsAcceptTheLimitAndRejectLargerBodies() = runBlocking {
+        server.enqueue(MockResponse().setBody("1234"))
+        assertEquals("1234", client.newCall(Request.Builder().url(server.url("/")).build()).awaitText(4))
+        server.enqueue(MockResponse().setBody("12345"))
+        try {
+            client.newCall(Request.Builder().url(server.url("/")).build()).awaitText(4)
+            fail("Expected bounded response failure")
+        } catch (_: IOException) { }
+    }
+
     @Test fun preservesRateLimitStatusAndRetryAfter() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(429).addHeader("Retry-After", "30"))
         try {

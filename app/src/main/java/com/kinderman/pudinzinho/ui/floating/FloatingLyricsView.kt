@@ -8,6 +8,9 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.text.Spannable
 import android.text.Spanned
+import android.text.SpannableString
+import android.text.method.LinkMovementMethod
+import android.text.style.URLSpan
 import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
@@ -26,6 +29,7 @@ import androidx.core.view.doOnLayout
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.toArgb
 import com.kinderman.pudinzinho.R
+import com.kinderman.pudinzinho.core.LyricsCredit
 import com.kinderman.pudinzinho.data.preferences.PreferencesStore
 import kotlin.math.abs
 
@@ -78,6 +82,12 @@ internal class FloatingLyricsView(
         isFillViewport = true
         addView(verse, LayoutParams(-1, -2))
     }
+    private val credits = label(10f, muted).apply {
+        tag = "lyrics-credit"
+        movementMethod = LinkMovementMethod.getInstance()
+        setLinkTextColor(primary)
+        visibility = GONE
+    }
     private val mode = control("♪", R.string.floating_full, onMode)
     private val expand = control("⤢", R.string.floating_expand, onExpand)
     private val bubble = ImageView(context).apply {
@@ -127,6 +137,7 @@ internal class FloatingLyricsView(
         header.addView(control("×", R.string.floating_hide, onClose))
         column.addView(header)
         column.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        column.addView(credits, LinearLayout.LayoutParams(-1, -2))
         val footer = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
         footer.addView(
             label(10f, muted).apply { setText(R.string.floating_gesture_hint) },
@@ -230,9 +241,19 @@ internal class FloatingLyricsView(
         lyrics: CharSequence,
         resetScroll: Boolean,
         highlightedRange: IntRange? = null,
+        credit: LyricsCredit? = null,
     ) {
         heading.text = title
         detail.text = subtitle
+        credits.visibility = if (credit == null) GONE else VISIBLE
+        credits.text = credit?.let {
+            val provider = context.getString(R.string.lyrics_from_provider, it.providerName)
+            val contributor = context.getString(R.string.lyrics_submitted_by, it.contributorName)
+            SpannableString("$provider · $contributor").apply {
+                setSpan(URLSpan(it.providerUrl), 0, provider.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(URLSpan(it.contributorUrl), provider.length + 3, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        } ?: ""
         val changed = !TextUtils.equals(verse.text, lyrics)
         val range = highlightedRange?.takeIf { it.first >= 0 && it.last < lyrics.length && !it.isEmpty() }
         val activeChanged = range != activeRange

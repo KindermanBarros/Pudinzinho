@@ -474,7 +474,13 @@ private fun LyricsPanel(
                 )
             }
             else -> {
-
+                Text(
+                    stringResource(if (document.lines.any { it.hasWordTiming })
+                        R.string.lyrics_word_timing else R.string.lyrics_line_timing),
+                    modifier = Modifier.testTag("lyrics-timing-mode"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.weight(1f).testTag("lyrics-list"),
@@ -493,7 +499,8 @@ private fun LyricsPanel(
                             text = line.text.ifBlank { "..." },
                             charProgress = progress,
                             accent = accent,
-                            isPastLine = index < active,
+                            isPastLine = line.endMs?.let { positionMs + state.lyricOffsetMs >= it }
+                                ?: (index < active),
                             modifier = Modifier.fillMaxWidth()
                                 .clickable(enabled = canSeek) {
                                     val targetMs = (line.startMs - state.lyricOffsetMs)
@@ -502,6 +509,9 @@ private fun LyricsPanel(
                                     onLyricClick(targetMs)
                                 }.padding(vertical = 4.dp),
                         )
+                    }
+                    document.credit?.let { credit ->
+                        item(key = "lyrics-credit") { LyricsCredits(credit) }
                     }
                 }
             }

@@ -111,4 +111,10 @@
     <string name="home_likes_pending">Curtidas aguardando sincronização</string>
     <string name="home_sync_refresh">Sincronizar agora</string>
     <string name="likes_sync_settings">Com Google e Spotify conectados, as curtidas são compartilhadas automaticamente pelo Firebase entre os dois celulares. Apenas os identificadores das músicas são enviados. Os arquivos abaixo continuam disponíveis para transferência manual. Apagar deste aparelho limpa apenas a cópia local; ela pode voltar na próxima sincronização.</string>
+    <string name="lyrics_from_provider">Letras de %1$s</string>
+    <string name="lyrics_submitted_by">Enviadas por %1$s</string>
+    <string name="lyrics_word_timing">Por palavra</string>
+    <string name="lyrics_line_timing">Por verso</string>
+    <string name="lyrics_credit_export">Letras de %1$s · %2$s\n%3$s\n%4$s</string>
+    <string name="lyrics_lookup_disclosure">Para buscar letras, o app consulta Unison com o ID Spotify da faixa. Como alternativa, consulta LRCLIB e lyrics.ovh com os dados da música.</string>
 </resources>
