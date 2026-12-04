@@ -273,7 +273,7 @@ private fun GlassSeekBar(trackUri: String, positionMs: Long, durationMs: Long,
     val ink = MaterialTheme.colorScheme.onSurface
     Column(modifier.fillMaxWidth()) {
         Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxWidth().height(8.dp)) {
+            Canvas(Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(6.dp)) {
                 val radius = CornerRadius(size.height / 2)
                 drawRoundRect(Brush.verticalGradient(listOf(ink.copy(alpha = .28f),
                     ink.copy(alpha = .10f))), cornerRadius = radius)
@@ -281,6 +281,10 @@ private fun GlassSeekBar(trackUri: String, positionMs: Long, durationMs: Long,
                     size = Size(size.width * (value / end), size.height), cornerRadius = radius)
                 drawLine(ink.copy(alpha = .28f), Offset(4.dp.toPx(), 1.dp.toPx()),
                     Offset(size.width - 4.dp.toPx(), 1.dp.toPx()), strokeWidth = 1.dp.toPx())
+                val knobRadius = 4.dp.toPx()
+                drawCircle(ink.copy(alpha = if (enabled) .9f else .35f), knobRadius,
+                    Offset((size.width * value / end).coerceIn(knobRadius, size.width - knobRadius),
+                        size.height / 2))
             }
             Slider(value = value, onValueChange = { dragging = true; scrubber = it },
                 onValueChangeFinished = { if (dragging) seek(scrubber.toLong()); dragging = false },
@@ -289,7 +293,8 @@ private fun GlassSeekBar(trackUri: String, positionMs: Long, durationMs: Long,
                     .semantics { contentDescription = "Posição da música" },
                 colors = SliderDefaults.colors(activeTrackColor = Color.Transparent,
                     inactiveTrackColor = Color.Transparent, disabledActiveTrackColor = Color.Transparent,
-                    disabledInactiveTrackColor = Color.Transparent, thumbColor = ink,
+                    disabledInactiveTrackColor = Color.Transparent, thumbColor = Color.Transparent,
+                    disabledThumbColor = Color.Transparent,
                     activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent))
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
