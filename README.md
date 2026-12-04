@@ -25,7 +25,7 @@ A lista local personaliza a experiência e rejeita outros perfis no cliente. Nã
 
 ## Abrir e executar
 
-1. Abra a raiz no Android Studio com JDK 17 e Android SDK 36. Android mínimo: 8.0 (API 26).
+1. Abra a raiz no Android Studio com JDK 17 e Android SDK 37. Android mínimo: 8.0 (API 26).
 2. Copie `local.properties.example` para `local.properties`, preservando `sdk.dir` caso o Android Studio já o tenha criado.
 3. Preencha `SPOTIFY_CLIENT_ID` com o Client ID da aplicação Spotify. Também pode usar a variável de ambiente ou `-PSPOTIFY_CLIENT_ID=...`.
 4. No Spotify Developer Dashboard configure:
@@ -73,8 +73,8 @@ Não configurar Client Secret, senhas das contas ou tokens Spotify. O app usa PK
 ## Organização
 
 - `core/`: modelos das duas contas, PKCE, parser LRC e relógio/timeline, com testes JVM.
-- `app/.../data/`: autenticação, sessão, Web API, SDK e provedores de letras.
-- `app/.../ui/`: Compose, Navigation 3, temas e ViewModel.
+- `app/.../data/`: subpacotes `auth/`, `network/`, `preferences/`, `spotify/`, `lyrics/` e `memories/`.
+- `app/.../ui/`: subpacotes `theme/`, `components/`, `navigation/`, `state/`, `home/`, `memories/`, `library/`, `player/`, `settings/`, `share/` e `floating/`.
 - `app/src/main/assets/memories/`: 60 cartões originais.
 - `docs/plan.md`: fluxo, requisitos e sequência de entregas.
 
