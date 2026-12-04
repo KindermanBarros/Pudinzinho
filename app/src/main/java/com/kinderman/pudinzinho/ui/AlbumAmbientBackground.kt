@@ -87,9 +87,9 @@ internal fun AlbumAmbientBackground(palette: AlbumPalette, modifier: Modifier = 
     val glow by animateColorAsState(Color(palette.glow), tween(1000), label = "album-glow")
     Canvas(modifier.fillMaxSize().testTag("album-background")) {
         drawRect(Brush.verticalGradient(listOf(top, bottom)))
-        drawRect(Brush.radialGradient(listOf(glow.copy(alpha = .7f), Color.Transparent),
+        drawRect(Brush.radialGradient(listOf(glow.copy(alpha = .18f), Color.Transparent),
             center = Offset(size.width * .85f, size.height * .15f), radius = size.maxDimension * .8f))
-        drawRect(Brush.radialGradient(listOf(glow.copy(alpha = .4f), Color.Transparent),
+        drawRect(Brush.radialGradient(listOf(glow.copy(alpha = .30f), Color.Transparent),
             center = Offset(size.width * .1f, size.height * .85f), radius = size.maxDimension * .65f))
     }
 }

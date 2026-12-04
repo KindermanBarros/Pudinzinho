@@ -192,7 +192,8 @@ private fun PlayerCardHeader(
                     IconButton(onClick = previous, enabled = canPrevious) {
                         Icon(Icons.Rounded.SkipPrevious, stringResource(R.string.media_previous))
                     }
-                    IconButton(onClick = toggle, enabled = canControl) {
+                    IconButton(onClick = toggle, enabled = canControl, modifier = Modifier
+                        .clip(RoundedCornerShape(50)).background(ink.copy(alpha = .10f))) {
                         Icon(if (playback.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
                             stringResource(if (playback.paused) R.string.media_play else R.string.media_pause))
                     }
@@ -249,7 +250,11 @@ private fun TrackControls(playback: PlaybackState, positionMs: Long, toggle: () 
         GlassSeekBar(track.uri, positionMs, track.durationMs, canSeek, seek)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = previous, enabled = canSkipPrevious) { Icon(Icons.Rounded.SkipPrevious, "Música anterior") }
-            FilledIconButton(onClick = toggle, enabled = canControl, modifier = Modifier.padding(horizontal = 20.dp).size(56.dp)) {
+            FilledIconButton(onClick = toggle, enabled = canControl,
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .12f),
+                    contentColor = MaterialTheme.colorScheme.onSurface),
+                modifier = Modifier.padding(horizontal = 20.dp).size(56.dp)) {
                 Icon(if (playback.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, if (playback.paused) "Reproduzir" else "Pausar")
             }
             IconButton(onClick = next, enabled = canSkipNext) { Icon(Icons.Rounded.SkipNext, "Próxima música") }
