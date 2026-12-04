@@ -72,10 +72,10 @@ fun MiniPlayer(
 ) {
     val sheen = MaterialTheme.colorScheme.onSurface
     Surface(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).memoryFrost(RoundedCornerShape(24.dp), tint),
         shape = RoundedCornerShape(24.dp),
-        color = tint.copy(alpha = .4f),
-        border = BorderStroke(1.dp, sheen.copy(alpha = .12f)),
+        color = Color.Transparent,
+        border = null,
         tonalElevation = 0.dp,
     ) {
         Row(

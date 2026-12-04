@@ -302,6 +302,13 @@ class SpotifyPlayer(private val context: Context) {
         remote?.playerApi?.play(uri)?.setErrorCallback(::report)
     }
 
+    fun playPlaylistTrack(playlistUri: String, index: Int) {
+        require(playlistUri.startsWith("spotify:playlist:") && index >= 0)
+        pendingSeek = null
+        playRequest++
+        remote?.playerApi?.skipToIndex(playlistUri, index)?.setErrorCallback(::report)
+    }
+
     /** App Remote confirms the requested track before seeking; newer play requests supersede it. */
     fun playFromPosition(uri: String, startMs: Long) {
         require(SPOTIFY_TRACK_URI_REGEX.matches(uri) && startMs >= 0)
