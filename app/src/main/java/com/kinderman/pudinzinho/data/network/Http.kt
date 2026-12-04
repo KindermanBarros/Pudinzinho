@@ -19,7 +19,8 @@ class HttpFailure(val status: Int, val retryAfter: String? = null) : IOException
     }
 )
 
-suspend fun Call.awaitText(): String = suspendCancellableCoroutine { continuation ->
+suspend fun Call.awaitText(maxBytes: Int? = null): String = suspendCancellableCoroutine { continuation ->
+    require(maxBytes == null || maxBytes in 1..16_777_216)
     continuation.invokeOnCancellation { cancel() }
     enqueue(object : Callback {
         override fun onFailure(call: Call, e: IOException) {
@@ -30,7 +31,13 @@ suspend fun Call.awaitText(): String = suspendCancellableCoroutine { continuatio
             val result = try {
                 Result.success(response.use {
                     if (!it.isSuccessful) throw HttpFailure(it.code, it.header("Retry-After"))
-                    it.body?.string().orEmpty()
+                    val body = it.body
+                    if (body == null) "" else if (maxBytes == null) body.string() else {
+                        val source = body.source()
+                        source.request(maxBytes.toLong() + 1)
+                        if (source.buffer.size > maxBytes) throw IOException("Response exceeds size limit")
+                        source.readUtf8()
+                    }
                 })
             } catch (error: Exception) {
                 // Body reads can fail after onResponse; propagate instead of leaving the coroutine suspended.

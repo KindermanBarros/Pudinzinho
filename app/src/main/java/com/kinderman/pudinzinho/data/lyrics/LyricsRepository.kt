@@ -2,11 +2,14 @@ package com.kinderman.pudinzinho.data.lyrics
 
 import com.kinderman.pudinzinho.core.LrcParser
 import com.kinderman.pudinzinho.core.LyricsDocument
+import com.kinderman.pudinzinho.core.LyricsfileParser
 import com.kinderman.pudinzinho.data.network.HttpFailure
 import com.kinderman.pudinzinho.data.network.awaitText
 import com.kinderman.pudinzinho.data.network.identify
 import com.kinderman.pudinzinho.data.spotify.MusicTrack
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -28,12 +31,23 @@ class LrclibProvider(private val http: OkHttpClient) : LyricsProvider {
             .addQueryParameter("duration", (track.durationMs / 1000.0).toString())
             .build()
         val data = try {
-            JSONObject(http.newCall(Request.Builder().url(url).identify().build()).awaitText())
+            JSONObject(http.newCall(Request.Builder().url(url).identify().build()).awaitText(maxBytes = 2 * 1024 * 1024))
         } catch (e: HttpFailure) {
             if (e.status == 404) return null
             throw e
         }
         val instrumental = data.optBoolean("instrumental")
+        if (data.optBoolean("hasWordSync")) {
+            val yaml = data.optString("lyricsfile").takeUnless { it.isBlank() || it == "null" }
+            if (yaml != null) {
+                val rich = withContext(Dispatchers.Default) {
+                    try { LyricsfileParser.parse(yaml, name) }
+                    catch (error: CancellationException) { throw error }
+                    catch (_: Exception) { null }
+                }
+                if (rich != null && rich.lines.any { it.hasWordTiming }) return rich
+            }
+        }
         val plain = data.optString("plainLyrics", "").takeUnless { it == "null" }.orEmpty()
         val timed = data.optString("syncedLyrics", "").takeUnless { it == "null" }.orEmpty()
         val lines = LrcParser.parse(timed)

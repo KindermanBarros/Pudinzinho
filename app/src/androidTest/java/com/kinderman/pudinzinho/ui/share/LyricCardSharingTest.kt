@@ -13,6 +13,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LyricCardSharingTest {
+    @Test fun unisonCreditsRemainInTheImageAndSharedLinks() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val track = MusicTrack("spotify:track:${"a".repeat(22)}", "Song", "Artist", "Album", 60_000)
+        val credit = com.kinderman.pudinzinho.core.LyricsCredit("Unison",
+            "https://unison.betterlyrics.org/song/abcDEF123_-", "Curator",
+            "https://unison.betterlyrics.org/curator/key-123")
+        val repository = AlbumArtworkRepository({ null }, { null })
+        val plain = LyricCardSharing.export(context, track, null, "Our song", repository)
+        val credited = LyricCardSharing.export(context, track, null, "Our song", repository, credit)
+        fun height(uri: android.net.Uri): Int {
+            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri).use { BitmapFactory.decodeStream(it, null, options) }
+            return options.outHeight
+        }
+        assertTrue(height(credited) > height(plain))
+        val caption = LyricCardSharing.imageIntent(track, credited, credit).getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+        assertTrue(caption.contains(credit.providerUrl) && caption.contains(credit.contributorUrl))
+    }
     @Test fun staticShareFrostUsesArtworkAndHasADefaultWithoutCover() = runBlocking {
         val cover = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).apply {
             eraseColor(Color.RED)

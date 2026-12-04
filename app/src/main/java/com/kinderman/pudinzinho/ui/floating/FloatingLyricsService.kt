@@ -247,6 +247,7 @@ class FloatingLyricsService : Service() {
             content,
             track?.uri != lastRenderedUri || !fullLyrics,
             if (fullLyrics && doc?.instrumental != true) fullText?.ranges?.getOrNull(active) else null,
+            doc?.credit,
         )
         lastRenderedUri = track?.uri
     }
