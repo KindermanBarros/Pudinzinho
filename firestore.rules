@@ -1,0 +1,67 @@
+rules_version = '2';
+// Shared recap observations only; no emails, tokens, profiles or private settings are stored here.
+// recaps/{spotifyId}: updatedAt (timestamp, required, current server time).
+// recaps/{spotifyId}/plays/{sha256}: trackUri (1..128), title (1..200),
+// artistsJson (JSON string, 2..6000), durationMs (int, 0..86400000),
+// playedAt (timestamp, immutable, within the last seven days on writes),
+// recordedAt (timestamp, current server time on every create/update).
+// Ownership is derived exclusively from verified Google token email and document path.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() { return request.auth != null; }
+    function allowedGoogle() {
+      return isAuthenticated()
+        && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email in ['lyndsaym49@gmail.com', 'kindbarros@gmail.com'];
+    }
+    function isOwner(accountId) {
+      return allowedGoogle() && (
+        (accountId == '31owpvi6woahif2uq4jcpu6q2r5m' && request.auth.token.email == 'kindbarros@gmail.com')
+        || (accountId == 'lyndsay000' && request.auth.token.email == 'lyndsaym49@gmail.com'));
+    }
+    function validAccount(accountId) {
+      return accountId in ['31owpvi6woahif2uq4jcpu6q2r5m', 'lyndsay000'];
+    }
+    function recent(time) {
+      return time is timestamp && time >= request.time - duration.value(5, 'm')
+        && time <= request.time + duration.value(5, 'm');
+    }
+    function isValidRecap(data) {
+      return data.keys().hasAll(['updatedAt']) && data.keys().hasOnly(['updatedAt'])
+        && recent(data.updatedAt);
+    }
+    function isValidPlay(data) {
+      return data.keys().hasAll(['trackUri', 'title', 'artistsJson', 'durationMs', 'playedAt', 'recordedAt'])
+        && data.keys().hasOnly(['trackUri', 'title', 'artistsJson', 'durationMs', 'playedAt', 'recordedAt'])
+        && data.trackUri is string && data.trackUri.size() <= 128
+        && data.trackUri.matches('spotify:track:[A-Za-z0-9]{22}')
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && data.artistsJson is string && data.artistsJson.size() >= 2 && data.artistsJson.size() <= 6000
+        && data.durationMs is int && data.durationMs >= 0 && data.durationMs <= 86400000
+        && data.playedAt is timestamp
+        && data.playedAt >= request.time - duration.value(7, 'd') - duration.value(5, 'm')
+        && data.playedAt <= request.time + duration.value(5, 'm')
+        && recent(data.recordedAt);
+    }
+    match /recaps/{accountId} {
+      allow read: if allowedGoogle() && validAccount(accountId);
+      allow create, update: if isOwner(accountId) && isValidRecap(request.resource.data);
+      allow delete: if isOwner(accountId);
+      match /plays/{playId} {
+        allow read: if allowedGoogle() && validAccount(accountId)
+          && exists(/databases/$(database)/documents/recaps/$(accountId));
+        allow create: if isOwner(accountId) && playId.matches('[a-f0-9]{64}')
+          && existsAfter(/databases/$(database)/documents/recaps/$(accountId))
+          && isValidPlay(request.resource.data);
+        allow update: if isOwner(accountId) && playId.matches('[a-f0-9]{64}')
+          && existsAfter(/databases/$(database)/documents/recaps/$(accountId))
+          && isValidPlay(request.resource.data)
+          && request.resource.data.trackUri == resource.data.trackUri
+          && request.resource.data.playedAt == resource.data.playedAt;
+        allow delete: if isOwner(accountId);
+      }
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}
