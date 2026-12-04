@@ -19,12 +19,16 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowInsets
 import android.view.WindowManager
+import androidx.compose.material3.ColorScheme
 import com.kinderman.pudinzinho.PudinzinhoApplication
 import com.kinderman.pudinzinho.R
 import com.kinderman.pudinzinho.core.LyricsDocument
 import com.kinderman.pudinzinho.core.LyricsTimeline
 import com.kinderman.pudinzinho.core.OverlayBounds
 import com.kinderman.pudinzinho.core.TimedLyricsText
+import com.kinderman.pudinzinho.core.AlbumPalette
+import com.kinderman.pudinzinho.ui.theme.albumColorScheme
+import com.kinderman.pudinzinho.ui.theme.bitmapAlbumPalette
 import com.kinderman.pudinzinho.data.network.HttpFailure
 import com.kinderman.pudinzinho.data.spotify.MusicTrack
 import kotlinx.coroutines.CancellationException
@@ -38,6 +42,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -48,6 +54,7 @@ class FloatingLyricsService : Service() {
     private val windows get() = requireNotNull(getSystemService(WindowManager::class.java))
     private val notifications get() = requireNotNull(getSystemService(NotificationManager::class.java))
     private var panel: FloatingLyricsView? = null
+    private var albumColors: ColorScheme? = null
     private var params: WindowManager.LayoutParams? = null
     private var bounds = OverlayBounds(0, 0, 1, 1)
     private var compactBounds = bounds
@@ -106,6 +113,24 @@ class FloatingLyricsService : Service() {
                 }
             }
             scope.launch { poll() }
+            scope.launch {
+                container.player.state.map { it.track to it.cover }.distinctUntilChanged()
+                    .collectLatest { (track, cover) ->
+                        val dark = container.preferences.darkMode
+                        val fallback = AlbumPalette.fromPixels(intArrayOf(), dark)
+                        val palette = try {
+                            val bitmap = if (track == null) null else container.artwork.load(track, cover)
+                            bitmap?.let { bitmapAlbumPalette(it, dark) } ?: fallback
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            fallback
+                        }
+                        albumColors = albumColorScheme(palette, dark)
+                        panel?.setAlbumColors(requireNotNull(albumColors))
+                        render()
+                    }
+            }
             scope.launch {
                 while (isActive) {
                     if (!authorized() || container.auth.state.value.partner?.spotifyId != partnerId) {
@@ -314,6 +339,7 @@ class FloatingLyricsService : Service() {
             windows.addView(root, layout)
             panelAttached = true
             panel = root
+            albumColors?.let(root::setAlbumColors)
             params = layout
             updateMode()
             render()

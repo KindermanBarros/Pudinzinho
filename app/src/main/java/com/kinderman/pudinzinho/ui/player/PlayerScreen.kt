@@ -88,6 +88,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import com.kinderman.pudinzinho.R
 import com.kinderman.pudinzinho.core.LyricsTimeline
@@ -135,6 +136,7 @@ fun PlayerScreen(
 
     val listState = rememberSaveable(track.uri, saver = LazyListState.Saver) { LazyListState() }
     val plainScrollState = rememberSaveable(track.uri, saver = ScrollState.Saver) { ScrollState(0) }
+    var following by rememberSaveable(track.uri) { mutableStateOf(true) }
     val document = state.lyrics
     val hasScrollableLyrics = document != null && !document.instrumental &&
         (document.lines.isNotEmpty() || document.plainText.isNotBlank())
@@ -198,36 +200,9 @@ fun PlayerScreen(
             openSettings = openSettings,
             canSeek = canSeek,
             seek = seek,
-        )
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp)) {
-            if (maxWidth >= 840.dp) {
-                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-                    if (!collapsed) {
-                        Column(Modifier.width(320.dp).fillMaxHeight().verticalScroll(rememberScrollState())) {
-                            TrackControls(
-                                playback = playback,
-                                positionMs = positionMs,
-                                toggle = toggle,
-                                previous = previous,
-                                next = next,
-                                seek = seek,
-                                canControl = canControl,
-                                canSeek = canSeek,
-                                canSkipNext = canSkipNext,
-                                canSkipPrevious = canSkipPrevious,
-                                largeCover = true,
-                                showMetadata = false,
-                            )
-                            OffsetControls(state.lyricOffsetMs, adjustOffset)
-                        }
-                    }
-                    LyricsPanel(
-                        state, positionMs, track.uri, track.durationMs, canSeek, onLyricClick,
-                        retryLyrics, listState, plainScrollState, Modifier.weight(1f),
-                    )
-                }
-            } else {
-                Column(Modifier.fillMaxSize().nestedScroll(collapseScrollConnection)) {
+            following = following,
+            follow = { following = true },
+            expandedContent = {
                     AnimatedVisibility(
                         visible = !collapsed,
                         enter = expandVertically() + fadeIn(),
@@ -259,9 +234,40 @@ fun PlayerScreen(
                             OffsetControls(state.lyricOffsetMs, adjustOffset)
                         }
                     }
+            },
+        )
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp)) {
+            if (maxWidth >= 840.dp) {
+                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                    if (!collapsed) {
+                        Column(Modifier.width(320.dp).fillMaxHeight().verticalScroll(rememberScrollState())) {
+                            TrackControls(
+                                playback = playback,
+                                positionMs = positionMs,
+                                toggle = toggle,
+                                previous = previous,
+                                next = next,
+                                seek = seek,
+                                canControl = canControl,
+                                canSeek = canSeek,
+                                canSkipNext = canSkipNext,
+                                canSkipPrevious = canSkipPrevious,
+                                largeCover = true,
+                                showMetadata = false,
+                            )
+                            OffsetControls(state.lyricOffsetMs, adjustOffset)
+                        }
+                    }
                     LyricsPanel(
                         state, positionMs, track.uri, track.durationMs, canSeek, onLyricClick,
-                        retryLyrics, listState, plainScrollState, Modifier.weight(1f),
+                        retryLyrics, listState, plainScrollState, following, { following = it }, Modifier.weight(1f),
+                    )
+                }
+            } else {
+                Column(Modifier.fillMaxSize().nestedScroll(collapseScrollConnection)) {
+                    LyricsPanel(
+                        state, positionMs, track.uri, track.durationMs, canSeek, onLyricClick,
+                        retryLyrics, listState, plainScrollState, following, { following = it }, Modifier.weight(1f),
                     )
                 }
             }
@@ -285,6 +291,9 @@ private fun PlayerCardHeader(
     openSettings: () -> Unit,
     canSeek: Boolean,
     seek: (Long) -> Unit,
+    following: Boolean,
+    follow: () -> Unit,
+    expandedContent: @Composable () -> Unit,
 ) {
     val track = playback.track ?: return
     val ink = MaterialTheme.colorScheme.onSurface
@@ -343,18 +352,39 @@ private fun PlayerCardHeader(
             if (collapsed) {
                 GlassSeekBar(track.uri, positionMs, track.durationMs, canSeek, seek, Modifier.padding(horizontal = 16.dp))
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = expand) {
-                    Icon(
-                        if (collapsed) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
-                        stringResource(if (collapsed) R.string.media_expand else R.string.media_collapse),
-                    )
+            val actionSize = if (collapsed) 48.dp else 40.dp
+            val glyphSize = if (collapsed) 24.dp else 18.dp
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.material3.LocalMinimumInteractiveComponentSize provides actionSize,
+            ) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = expand, modifier = Modifier.size(actionSize)) {
+                        Icon(if (collapsed) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
+                            stringResource(if (collapsed) R.string.media_expand else R.string.media_collapse),
+                            Modifier.size(glyphSize))
+                    }
+                    if (collapsed) {
+                        state.lyrics?.takeUnless { it.instrumental }?.let {
+                            Text("Letra · ${it.source}", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (state.lyrics?.lines?.isNotEmpty() == true && !following) {
+                        IconButton(onClick = follow, modifier = Modifier.size(actionSize)
+                            .semantics { contentDescription = "Acompanhar música" }) {
+                            Text("𝄞", fontSize = if (collapsed) 26.sp else 22.sp)
+                        }
+                    }
+                    PlayerShareActions(state, playback, positionMs, compact = !collapsed)
+                    IconButton(onClick = openSettings, modifier = Modifier.size(actionSize)) {
+                        Icon(Icons.Rounded.Settings, stringResource(R.string.player_settings),
+                            Modifier.size(glyphSize))
+                    }
                 }
-                Spacer(Modifier.weight(1f))
-                PlayerShareActions(state, playback, positionMs)
-                IconButton(onClick = openSettings) {
-                    Icon(Icons.Rounded.Settings, stringResource(R.string.player_settings))
-                }
+            }
+            Box(Modifier.padding(horizontal = 16.dp).testTag("player-expanded-content")) {
+                expandedContent()
             }
         }
     }
@@ -520,15 +550,17 @@ private fun LyricsPanel(
     retry: () -> Unit,
     listState: LazyListState,
     plainScrollState: ScrollState,
+    following: Boolean,
+    setFollowing: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val document = state.lyrics
     val dragged by listState.interactionSource.collectIsDraggedAsState()
-    var following by rememberSaveable(trackUri) { mutableStateOf(true) }
+
     val active = remember(document, positionMs, state.lyricOffsetMs) {
         LyricsTimeline.activeLine(document?.lines.orEmpty(), positionMs, state.lyricOffsetMs)
     }
-    LaunchedEffect(dragged) { if (dragged) following = false }
+    LaunchedEffect(dragged) { if (dragged) setFollowing(false) }
     LaunchedEffect(active, following, trackUri) {
         if (following && active >= 0) {
             val viewport = listState.layoutInfo.viewportEndOffset - listState.layoutInfo.viewportStartOffset
@@ -549,7 +581,7 @@ private fun LyricsPanel(
             }
             document.instrumental -> Text("Uma música sem palavras também diz muito. ♡", Modifier.padding(vertical = 24.dp))
             document.lines.isEmpty() -> {
-                Text("Letra · ${document.source}", style = MaterialTheme.typography.labelSmall)
+
                 Text(
                     document.plainText,
                     Modifier.weight(1f).verticalScroll(plainScrollState).padding(vertical = 24.dp),
@@ -557,10 +589,7 @@ private fun LyricsPanel(
                 )
             }
             else -> {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Letra · ${document.source}", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
-                    if (!following) TextButton(onClick = { following = true }) { Text("Acompanhar música") }
-                }
+
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.weight(1f).testTag("lyrics-list"),
@@ -587,7 +616,7 @@ private fun LyricsPanel(
                                 .clickable(enabled = canSeek) {
                                     val targetMs = (line.startMs - state.lyricOffsetMs)
                                         .coerceIn(0L, trackDurationMs.coerceAtLeast(0L))
-                                    following = true
+                                    setFollowing(true)
                                     onLyricClick(targetMs)
                                 }
                                 .padding(vertical = 4.dp),

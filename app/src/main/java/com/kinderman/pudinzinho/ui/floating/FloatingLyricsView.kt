@@ -15,6 +15,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -22,6 +23,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.graphics.toColorInt
 import androidx.core.view.doOnLayout
+import androidx.compose.material3.ColorScheme
+import androidx.compose.ui.graphics.toArgb
 import com.kinderman.pudinzinho.R
 import com.kinderman.pudinzinho.data.preferences.PreferencesStore
 import kotlin.math.abs
@@ -51,11 +54,11 @@ internal class FloatingLyricsView(
     )
 
     private val dark = PreferencesStore(context).darkMode
-    private val primary = (if (dark) "#F2ADC6" else "#A43D63").toColorInt()
-    private val ink = (if (dark) "#F7E7ED" else "#34242C").toColorInt()
-    private val muted = (if (dark) "#D8BEC9" else "#78616B").toColorInt()
-    private val surface = (if (dark) "#21191F" else "#FFF8F6").toColorInt()
-    private val variant = (if (dark) "#3C2C35" else "#F3E5E8").toColorInt()
+    private var primary = (if (dark) "#F2ADC6" else "#A43D63").toColorInt()
+    private var ink = (if (dark) "#F7E7ED" else "#34242C").toColorInt()
+    private var muted = (if (dark) "#D8BEC9" else "#78616B").toColorInt()
+    private var surface = (if (dark) "#21191F" else "#FFF8F6").toColorInt()
+    private var variant = (if (dark) "#3C2C35" else "#F3E5E8").toColorInt()
     private val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val heading = label(15f, primary).apply {
         typeface = resources.getFont(R.font.pixelify_regular)
@@ -165,6 +168,33 @@ internal class FloatingLyricsView(
             isFocusable = true
             setOnClickListener { action() }
         }
+
+    fun setAlbumColors(colors: ColorScheme) {
+        val replacements = mapOf(primary to colors.primary.toArgb(),
+            ink to colors.onSurface.toArgb(), muted to colors.onSurfaceVariant.toArgb())
+        primary = colors.primary.toArgb()
+        ink = colors.onSurface.toArgb()
+        muted = colors.onSurfaceVariant.toArgb()
+        surface = colors.surface.toArgb()
+        variant = colors.surfaceVariant.toArgb()
+        fun recolor(group: ViewGroup) {
+            for (i in 0 until group.childCount) {
+                val child = group.getChildAt(i)
+                if (child is TextView) {
+                    replacements[child.currentTextColor]?.let(child::setTextColor)
+                    (child.background as? RippleDrawable)?.setColor(
+                        ColorStateList.valueOf(primary and 0x00FFFFFF or 0x33000000))
+                }
+                if (child is ViewGroup) recolor(child)
+            }
+        }
+        recolor(column)
+        bubble.background = rounded(variant, dp(32).toFloat())
+        background = rounded(if (minimized) variant else surface,
+            dp(if (minimized) 32 else 24).toFloat())
+        activeRange = null
+        invalidate()
+    }
 
     fun setMode(minimized: Boolean, expanded: Boolean, full: Boolean) {
         this.minimized = minimized
