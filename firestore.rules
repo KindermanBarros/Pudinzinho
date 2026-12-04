@@ -6,6 +6,9 @@ rules_version = '2';
 // playedAt (timestamp, immutable, within the last seven days on writes),
 // recordedAt (timestamp, current server time on every create/update).
 // Ownership is derived exclusively from verified Google token email and document path.
+// sharedLikes/{spotifyId}/parts/manifest: revision (1..64), count (0..100), updatedAt.
+// sharedLikes/{spotifyId}/parts/000..099: revision (1..64), uris (1..500 URI lines,
+// at most 18499 chars). Manifest and changed parts are committed atomically.
 service cloud.firestore {
   match /databases/{database}/documents {
     function isAuthenticated() { return request.auth != null; }
@@ -43,6 +46,27 @@ service cloud.firestore {
         && data.playedAt >= request.time - duration.value(7, 'd') - duration.value(5, 'm')
         && data.playedAt <= request.time + duration.value(5, 'm')
         && recent(data.recordedAt);
+    }
+    function isValidLikesManifest(data) {
+      return data.keys().hasAll(['revision', 'count', 'updatedAt'])
+        && data.keys().hasOnly(['revision', 'count', 'updatedAt'])
+        && data.revision is string && data.revision.size() > 0 && data.revision.size() <= 64
+        && data.count is int && data.count >= 0 && data.count <= 100
+        && recent(data.updatedAt);
+    }
+    function isValidLikesPart(data) {
+      return data.keys().hasAll(['revision', 'uris'])
+        && data.keys().hasOnly(['revision', 'uris'])
+        && data.revision is string && data.revision.size() > 0 && data.revision.size() <= 64
+        && data.uris is string && data.uris.size() > 0 && data.uris.size() <= 18499
+        && data.uris.matches('spotify:track:[A-Za-z0-9]{22}(\nspotify:track:[A-Za-z0-9]{22}){0,499}');
+    }
+    match /sharedLikes/{accountId}/parts/{partId} {
+      allow read: if allowedGoogle() && validAccount(accountId);
+      allow create, update: if isOwner(accountId) && (
+        (partId == 'manifest' && isValidLikesManifest(request.resource.data))
+        || (partId.matches('0[0-9]{2}') && isValidLikesPart(request.resource.data)));
+      allow delete: if isOwner(accountId);
     }
     match /recaps/{accountId} {
       allow read: if allowedGoogle() && validAccount(accountId);

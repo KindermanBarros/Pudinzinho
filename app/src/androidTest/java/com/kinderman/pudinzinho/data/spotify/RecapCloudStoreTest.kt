@@ -101,6 +101,20 @@ class RecapCloudStoreTest {
         assertTrue(requests.isEmpty())
     }
 
+    @Test fun peerDownloadFailureStillUploadsOwnCachedHistory() = runBlocking {
+        history.merge(own, listOf(play), now)
+        replies += 404 to ""
+        replies += 503 to ""
+        replies += 200 to "{}"
+        replies += 200 to "[]"
+        try { cloud.sync(own, now); fail() }
+        catch (error: HttpFailure) { assertEquals(503, error.status) }
+        val commit = requests.single { it.url.encodedPath.endsWith(":commit") }
+        assertEquals(2, body(commit).getJSONArray("writes").length())
+        assertEquals(listOf(play), history.read(own, now))
+        assertTrue(replies.isEmpty())
+    }
+
     @Test fun paginationUsesTimestampAndDocumentNameToKeepEqualTimeObservations() = runBlocking {
         val documents = (0 until 500).map { index -> document(own, play.copy(
             trackUri = "spotify:track:${index.toString(36).padStart(22, '0')}",
