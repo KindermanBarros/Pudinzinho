@@ -181,7 +181,7 @@ class FloatingLyricsService : Service() {
                     }
                     container.player.applyWebPlayback(fresh, revision)
                     status = if (fresh?.track == null) R.string.floating_no_track else R.string.floating_searching_lyrics
-                    nextWebAtMs = SystemClock.elapsedRealtime() + 5_000
+                    nextWebAtMs = SystemClock.elapsedRealtime() + 8_000
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {

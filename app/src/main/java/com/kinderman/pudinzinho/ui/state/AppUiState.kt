@@ -43,6 +43,7 @@ data class AppUiState(
     val contribution: LyricsContributionState? = null,
     val weeklyRecaps: Map<String, WeeklyRecap> = emptyMap(),
     val recapSyncTimes: Map<String, Long> = emptyMap(),
+    val lastPlayedByPartner: Map<String, com.kinderman.pudinzinho.core.LastPlayedTrack> = emptyMap(),
     val recapLoading: Boolean = false,
     val recapError: String? = null,
     val likesSyncLoading: Boolean = false,
