@@ -7,9 +7,9 @@
 
 AppContainer supplies repositories and player to PudinzinhoViewModel; StateFlow supplies UI state. SpotifyCallbackActivity receives authentication callbacks. OkHttp handles HTTP and App Remote connects to Spotify. ViewModel jobs manage session, search, lyrics and playback updates.
 
-MemoryCardEntry in :core validates the 60 bundled entries; app MemoryCatalog parses assets/memories/catalog.json. MemoriesScreen renders native glass cards and local album artwork. SpotifyRepository sends positioned play in one Web API request; SpotifyPlayer waits for App Remote track confirmation before seeking. [Catalog provenance](Memories/memory_catalog.md).
+MemoryCardEntry in :core validates the 60 bundled entries; app MemoryCatalog parses assets/memories/catalog.json using kotlinx.serialization and MemoryCatalogRepository caches it off the main thread. MemoriesScreen renders native glass cards and local album artwork. SpotifyRepository sends positioned play in one Web API request; SpotifyPlayer waits for App Remote track confirmation before seeking. [Catalog provenance](Memories/memory_catalog.md).
 
-Place screens and state in app's ui package, integrations in data, and platform-independent logic in core. Mirror production packages in src/test or src/androidTest.
+Place screens, state, sharing, and floating overlay in app's ui subpackages, integrations and PreferencesStore in data subpackages, and platform-independent logic in core. Mirror production packages in src/test or src/androidTest.
 
 Spotify requires configured Client ID and authorization; offline memories remain available without it. Confirmed physical-device matrix: Pending. Minimum SDK is not proof of device compatibility.
 

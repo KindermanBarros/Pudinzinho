@@ -16,3 +16,11 @@ Append-only record of changes to [`../ARCHITECTURE.md`](../ARCHITECTURE.md), old
 **Modification:** Recorded app/core boundaries, Compose StateFlow and manual dependency container.
 
 **Reason:** Establish the harness baseline without a migration.
+
+
+## Reorganize :app into feature/domain subpackages
+**Date:** 2026-12-03 · **Time:** 21:18 · America/La_Paz
+
+**Modification:** Reorganized `:app` into cohesive subpackages under `data/` (`auth`, `network`, `preferences`, `spotify`, `lyrics`, `memories`) and `ui/` (`theme`, `components`, `navigation`, `state`, `home`, `memories`, `library`, `player`, `settings`, `share`, `floating`), moved `FloatingLyricsService`/`FloatingLyricsView` from `data/` to `ui/floating/`, extracted `PreferencesStore`, `MemoryCatalogRepository`, `AppUiState`, `QueueDraft`, and `SettingsScreen`, and mirrored all unit and instrumented test packages.
+
+**Reason:** Improve maintainability, separate UI/service presentation from data repositories, and eliminate god-file coupling.

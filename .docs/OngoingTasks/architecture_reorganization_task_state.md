@@ -1,0 +1,47 @@
+# Architecture reorganization and modernization - InDevReview
+
+- Date time: 2026-12-03 21:18 America/La_Paz
+- Task objective: Reorganize `:app` into clean domain/feature subpackages under `data/` and `ui/` with mirrored tests, upgrade compatible stable dependencies and AGP 9 DSL, fix lint/Compose performance/ANR issues, and update documentation to match.
+- Open questions: None.
+- Shared dependencies and references:
+    - D1. Existing `:app` and `:core` modules, Spotify App Remote `0.8.0` AAR (requires `gson` at runtime), AndroidX/Compose BOM, Navigation 3, Lifecycle, Coroutines, Kotlinx Serialization, OkHttp `4.12.0`, Coil `2.7.0`.
+- Sub-tasks:
+    - 1 Create task-state plan and update gitignore - InDevReview
+        - Create this task-state file, register it in `TASK_PLANNING.md`, and add `app/.cxx/` to `.gitignore`.
+        - Dependencies: None.
+        - Technology and module changes: None.
+        - Definition of done:
+            - [x] Task-state file created and linked; `.gitignore` updated.
+    - 2 Upgrade dependencies and modernize build - InDevReview
+        - Record confirmed dependency upgrades in `TECH_STACK.md`, update `gradle/libs.versions.toml` and `app/build.gradle.kts` (AGP 9 `android {}` DSL, `optimization { enable = true }`, BOM-managed `compose-test`), and verify compilation.
+        - Dependencies: See D1.
+        - Technology and module changes: Updated Kotlin `2.4.21`, Compose BOM `2026.06.00`, Lifecycle `2.11.1`, Navigation 3 `1.2.2`, Activity Compose `1.13.0`, Serialization `1.13.0`, Coroutines `1.11.0`, Gson `2.15.0` (kept for Spotify App Remote AAR).
+        - Definition of done:
+            - [x] `:core:test`, `:app:compileDebugKotlin`, `:app:compileDebugUnitTestKotlin`, and `:app:compileDebugAndroidTestKotlin` pass.
+    - 3 Reorganize data and UI subpackages - InDevReview
+        - Reorganize `data/` (`auth`, `network`, `preferences`, `spotify`, `lyrics`, `memories`) and `ui/` (`theme`, `components`, `home`, `memories`, `library`, `player`, `share`, `settings`, `floating`, `state`, `navigation`) with mirrored `src/test` and `src/androidTest` packages; extract `PreferencesStore`, `MemoryCatalogRepository`, `AppUiState`, and `QueueDraft`.
+        - Dependencies: See D1.
+        - Technology and module changes: Internal package reorganization in `:app` and `AndroidManifest.xml` service path update.
+        - Definition of done:
+            - [x] All unit tests and `androidTest` compilation pass with mirrored packages.
+    - 4 Fix lint, resources, and Compose performance - InDevReview
+        - Remove unused `ic_pudinzinho.xml`, move `amorzinho.png` to `drawable-nodpi`, resize vector icons to `96dp`, add `data_extraction_rules.xml` & `fullBackupContent="false"`, add `adjustResize` & `imePadding`, apply KTX idioms, and optimize `AlbumAmbientBackground`, `GlassSeekBar`, and lazy layouts.
+        - Dependencies: None.
+        - Technology and module changes: Resource/manifest/UI refinements.
+        - Definition of done:
+            - [x] `:app:lintDebug` has 0 errors and all targeted warnings resolved.
+    - 5 Run unit tests, lint, and builds - InDevReview
+        - Run `:core:test :app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease`.
+        - Dependencies: Sub-tasks 1–4.
+        - Technology and module changes: None.
+        - Definition of done:
+            - [x] All local Gradle checks pass.
+    - 6 Update docs and append history - InDevReview
+        - Update `ARCHITECTURE.md`, `architecture_decisions.md`, `CODE_STANDARDS.md`, `PROJECT_CONTEXT.md`, `TECH_STACK.md`, `README.md`, and append to `history_records.md`.
+        - Dependencies: Sub-tasks 1–5.
+        - Technology and module changes: Documentation updates.
+        - Definition of done:
+            - [x] All docs updated within line limits and task marked `InDevReview`.
+
+- Validation: `:core:test`, `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`, `:app:assembleDebugAndroidTest`, and `:app:assembleRelease` all passed locally.
+- Not run locally: `:app:connectedDebugAndroidTest` (emulator UI tests) and physical Spotify device checks (deferred to CI / developer device review).
