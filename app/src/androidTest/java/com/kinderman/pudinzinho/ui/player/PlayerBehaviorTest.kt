@@ -6,6 +6,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
@@ -32,6 +37,45 @@ class PlayerBehaviorTest {
     private val playback = PlaybackState(track = MusicTrack(
         "spotify:track:test", "Fixed song", "Artist", "Album", 180_000,
     ))
+
+    @Test fun offsetButtonsAdjustByOneHundredMilliseconds() {
+        var offset = 0L
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            PudinzinhoTheme {
+                PlayerScreen(AppUiState(), playback, 0, {}, {}, {}, {},
+                    { offset += it }, {}, {})
+            }
+        }
+        compose.onNodeWithContentDescription("Adiantar letra em 100 milissegundos").performClick()
+        compose.runOnIdle { assertEquals(100L, offset) }
+        compose.onNodeWithContentDescription("Atrasar letra em 100 milissegundos").performClick()
+        compose.runOnIdle { assertEquals(0L, offset) }
+    }
+
+    @Test fun completedLyricsKeepAccentAndUnfilledLyricsDoNot() {
+        compose.setContent {
+            PudinzinhoTheme {
+                androidx.compose.foundation.layout.Column {
+                    FillingLyricText("Our song", 0f, Modifier.testTag("unfilled"), Color.Magenta)
+                    FillingLyricText("Our song", 8f, Modifier.testTag("filled"), Color.Magenta)
+                    FillingLyricText("Our song", 0f, Modifier.testTag("past"), Color.Magenta, true)
+                }
+            }
+        }
+        fun accentPixels(tag: String): Int {
+            val pixels = compose.onNodeWithTag(tag).captureToImage().toPixelMap()
+            return (0 until pixels.height).sumOf { y ->
+                (0 until pixels.width).count { x ->
+                    val c = pixels[x, y]
+                    c.red > .9f && c.blue > .9f && c.green < .1f && c.alpha > .9f
+                }
+            }
+        }
+        assertEquals(0, accentPixels("unfilled"))
+        assertTrue(accentPixels("filled") > 0)
+        assertTrue(accentPixels("past") > 0)
+    }
 
     @Test fun blankIntervalsRemainVisibleAndControlsStayAtBottom() {
         compose.mainClock.autoAdvance = false

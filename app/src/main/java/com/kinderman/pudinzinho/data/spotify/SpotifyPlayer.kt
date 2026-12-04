@@ -73,6 +73,7 @@ class SpotifyPlayer(private val context: Context) {
     private var playRequest = 0L
     private var pendingSeek: PendingSeek? = null
     private val refreshPolicy = PlaybackRefreshPolicy()
+    private var lastKnownPlaybackSpeed = 1f
 
     fun connect(showAuthView: Boolean = false) {
         if (remote?.isConnected == true) return
@@ -186,6 +187,8 @@ class SpotifyPlayer(private val context: Context) {
             )
         }
         val changed = previous.track?.uri != track?.uri
+        if (changed) lastKnownPlaybackSpeed = 1f
+        if (!player.isPaused && player.playbackSpeed > 0f) lastKnownPlaybackSpeed = player.playbackSpeed
         playerStateReady = true
         mutableState.value = PlaybackState(
             connected = true,
@@ -293,6 +296,7 @@ class SpotifyPlayer(private val context: Context) {
         disconnect()
         coverCache.evictAll()
         nextConnectAtMs = 0L
+        lastKnownPlaybackSpeed = 1f
         mutableState.value = PlaybackState()
     }
 
@@ -388,7 +392,7 @@ class SpotifyPlayer(private val context: Context) {
                     anchor = current.anchor.copy(
                         positionMs = clamped,
                         observedAtMs = SystemClock.elapsedRealtime(),
-                        speed = if (playing) 1f else 0f,
+                        speed = if (playing) lastKnownPlaybackSpeed else 0f,
                     ),
                 )
             }

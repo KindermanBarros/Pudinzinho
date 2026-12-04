@@ -20,9 +20,15 @@ import com.kinderman.pudinzinho.ui.theme.Pixelify
 
 /** Fills glyphs in reading order, continuing across wraps without restarting each visual row. */
 @Composable
-internal fun FillingLyricText(text: String, progress: Float, modifier: Modifier = Modifier) {
+internal fun FillingLyricText(
+    text: String,
+    charProgress: Float,
+    modifier: Modifier = Modifier,
+    accent: Color = MaterialTheme.colorScheme.primary,
+    isPastLine: Boolean = false,
+) {
     val base = MaterialTheme.colorScheme.onSurfaceVariant
-    val fill = MaterialTheme.colorScheme.primary
+    val fill = accent
     var layout by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
     Text(
         text = text,
@@ -34,10 +40,22 @@ internal fun FillingLyricText(text: String, progress: Float, modifier: Modifier 
             val widths = (0 until measured.lineCount).map {
                 (measured.getLineRight(it) - measured.getLineLeft(it)).coerceAtLeast(0f)
             }
-            var remaining = widths.sum() * progress.coerceIn(0f, 1f)
+            val characters = if (isPastLine) text.length.toFloat()
+                else charProgress.coerceIn(0f, text.length.toFloat())
             widths.forEachIndexed { row, width ->
-                val filled = remaining.coerceIn(0f, width)
                 val left = measured.getLineLeft(row)
+                val start = measured.getLineStart(row)
+                val end = measured.getLineEnd(row, visibleEnd = true)
+                val index = characters.toInt().coerceIn(start, end)
+                val filled = when {
+                    characters <= start -> 0f
+                    characters >= end -> width
+                    else -> {
+                        val glyph = measured.getBoundingBox(index.coerceAtMost(text.lastIndex))
+                        (glyph.left - left + glyph.width * (characters - index))
+                            .coerceIn(0f, width)
+                    }
+                }
                 val edge = left + filled
                 val top = measured.getLineTop(row)
                 val bottom = measured.getLineBottom(row)
@@ -54,7 +72,6 @@ internal fun FillingLyricText(text: String, progress: Float, modifier: Modifier 
                         ))
                     }
                 }
-                remaining -= width
             }
         },
         style = MaterialTheme.typography.headlineSmall.copy(

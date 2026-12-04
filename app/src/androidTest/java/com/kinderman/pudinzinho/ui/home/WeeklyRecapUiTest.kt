@@ -5,6 +5,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollTo
+import org.junit.Assert.assertTrue
 import androidx.test.platform.app.InstrumentationRegistry
 import com.kinderman.pudinzinho.core.Couple
 import com.kinderman.pudinzinho.core.ListeningPlay
@@ -34,9 +37,15 @@ class WeeklyRecapUiTest {
                 }
             }
         }
-        compose.onNodeWithText("Nossa semana em música ♡").assertIsDisplayed()
-        compose.onNodeWithText("1 reprodução").assertIsDisplayed()
-        compose.onNodeWithText("2 reproduções").assertIsDisplayed()
+        compose.onNodeWithTag("home-sync-card").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Nossa semana em música ♡").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("1 reprodução").performScrollTo().assertIsDisplayed()
+        val first = compose.onNodeWithTag("recap-${Couple.kinderman.spotifyId}")
+            .fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithText("2 reproduções").performScrollTo().assertIsDisplayed()
+        val second = compose.onNodeWithTag("recap-${Couple.lyndsay.spotifyId}")
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue(first.width > 300f && second.width == first.width)
         val hold = InstrumentationRegistry.getArguments().getString("screenshotHoldMs")
             ?.toLongOrNull()?.coerceIn(0, 45_000) ?: 0
         if (hold > 0) Thread.sleep(hold)

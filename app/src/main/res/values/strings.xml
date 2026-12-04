@@ -89,7 +89,7 @@
     <string name="google_sign_in">Entrar com Google</string>
     <string name="google_sign_out">Desconectar Google</string>
     <string name="google_allowed_accounts">Use lyndsaym49@gmail.com ou kindbarros@gmail.com para sincronizar nossa semana.</string>
-    <string name="google_sync_disclosure">Ao entrar, o app sincroniza automaticamente os títulos, artistas e horários das reproduções dos últimos 7 dias para comparar a semana de vocês. Desconectar Google interrompe a sincronização.</string>
+    <string name="google_sync_disclosure">Ao entrar, o app compartilha entre as duas contas os títulos, artistas e horários das reproduções dos últimos 7 dias e os identificadores das músicas curtidas. Os dados são enviados ao Firebase. Desconectar Google interrompe a sincronização.</string>
     <string name="google_not_allowed">Esta conta não tem acesso. Use lyndsaym49@gmail.com ou kindbarros@gmail.com.</string>
     <string name="google_sign_in_failed">Não foi possível entrar com Google. Tente novamente.</string>
     <string name="google_no_account">Adicione uma das contas Google permitidas ao aparelho e tente novamente.</string>
@@ -99,4 +99,16 @@
     <string name="setup_spotify_connected">Conectada como %1$s</string>
     <string name="setup_spotify_refresh">Atualizar acesso ao Spotify</string>
     <string name="setup_spotify_logout">Desconectar Spotify</string>
+    <string name="lyrics_delay_100">Atrasar letra em 100 milissegundos</string>
+    <string name="lyrics_advance_100">Adiantar letra em 100 milissegundos</string>
+    <string name="recap_spotify_failed">Não foi possível buscar as reproduções no Spotify. A sincronização do Firebase foi tentada com os registros salvos.</string>
+    <string name="likes_cloud_failed">Não foi possível sincronizar as curtidas. Os dados salvos foram mantidos.</string>
+    <string name="likes_awaiting_cloud">Aguardando as curtidas da outra conta. Abra o app nos dois celulares com Google e Spotify conectados.</string>
+    <string name="home_sync_title">Sincronização dos celulares</string>
+    <string name="home_sync_ready">Google conectado. A semana e as curtidas são sincronizadas ao abrir o app e a cada cinco minutos enquanto ele está aberto.</string>
+    <string name="home_sync_google_required">Conecte a conta Google nos dois celulares para compartilhar a semana e as curtidas.</string>
+    <string name="home_likes_synced">Curtidas sincronizadas</string>
+    <string name="home_likes_pending">Curtidas aguardando sincronização</string>
+    <string name="home_sync_refresh">Sincronizar agora</string>
+    <string name="likes_sync_settings">Com Google e Spotify conectados, as curtidas são compartilhadas automaticamente pelo Firebase entre os dois celulares. Apenas os identificadores das músicas são enviados. Os arquivos abaixo continuam disponíveis para transferência manual. Apagar deste aparelho limpa apenas a cópia local; ela pode voltar na próxima sincronização.</string>
 </resources>

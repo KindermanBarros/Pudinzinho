@@ -53,6 +53,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import android.os.SystemClock
+import androidx.core.graphics.ColorUtils
+import androidx.compose.ui.graphics.toArgb
+import com.kinderman.pudinzinho.core.AudioPipelineProfile
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -102,6 +111,7 @@ fun PlayerScreen(
     onLyricClick: (Long) -> Unit = seek,
     openSettings: () -> Unit = {},
     addLyrics: () -> Unit = {},
+    audioProfile: AudioPipelineProfile = AudioPipelineProfile(),
 ) {
     val track = playback.track
     if (track == null) {
@@ -122,6 +132,20 @@ fun PlayerScreen(
     val canSeek = if (playback.connected) playback.canSeek else (state.canControlWebPlayback && state.canWebSeek)
     val canSkipNext = if (playback.connected) playback.canSkipNext else (state.canControlWebPlayback && state.canWebSkipNext)
     val canSkipPrevious = if (playback.connected) playback.canSkipPrevious else (state.canControlWebPlayback && state.canWebSkipPrevious)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var lyricPosition by remember(track.uri) { mutableLongStateOf(positionMs) }
+    LaunchedEffect(playback.anchor, playback.paused, playback.connected, audioProfile, positionMs, lifecycle) {
+        val latency = if (playback.connected) audioProfile.acousticLatencyMs else 0L
+        fun currentPosition() = if (playback.anchor.durationMs > 0) {
+            playback.anchor.audiblePositionAt(SystemClock.elapsedRealtime(), latency)
+        } else positionMs
+        lyricPosition = currentPosition()
+        if (!playback.paused && playback.anchor.speed > 0f) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (true) withFrameNanos { lyricPosition = currentPosition() }
+            }
+        }
+    }
 
     val listState = rememberSaveable(track.uri, saver = LazyListState.Saver) { LazyListState() }
     val plainScrollState = rememberSaveable(track.uri, saver = ScrollState.Saver) { ScrollState(0) }
@@ -194,7 +218,7 @@ fun PlayerScreen(
                 },
         ) {
             LyricsPanel(
-                state, positionMs, track.uri, track.durationMs, canSeek, onLyricClick,
+                state, lyricPosition, track.uri, track.durationMs, canSeek, onLyricClick,
                 retryLyrics, listState, plainScrollState, following, { following = it },
                 Modifier.fillMaxSize().padding(horizontal = 24.dp),
             )
@@ -219,7 +243,8 @@ fun PlayerScreen(
             ) {
                 Surface(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
-                        .background(MaterialTheme.colorScheme.surface.copy(alpha = .28f), controlsShape)
+                        .background(MaterialTheme.colorScheme.surface.copy(
+                            alpha = if (state.darkMode) .78f else .84f), controlsShape)
                         .memoryFrost(controlsShape, MaterialTheme.colorScheme.primary)
                         .testTag("player-controls"),
                     color = Color.Transparent,
@@ -389,9 +414,9 @@ private fun GlassSeekBar(
 @Composable
 private fun OffsetControls(offsetMs: Long, adjust: (Long) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-        IconButton(onClick = { adjust(-250) }) { Icon(Icons.Rounded.Remove, "Atrasar letra em 250 milissegundos") }
+        IconButton(onClick = { adjust(-100) }) { Icon(Icons.Rounded.Remove, stringResource(R.string.lyrics_delay_100)) }
         Text("Ajuste da letra: ${String.format(LocalLocale.current.platformLocale, "%+.2f", offsetMs / 1000.0)} s", style = MaterialTheme.typography.labelMedium)
-        IconButton(onClick = { adjust(250) }) { Icon(Icons.Rounded.Add, "Adiantar letra em 250 milissegundos") }
+        IconButton(onClick = { adjust(100) }) { Icon(Icons.Rounded.Add, stringResource(R.string.lyrics_advance_100)) }
     }
 }
 
@@ -411,6 +436,7 @@ private fun LyricsPanel(
     modifier: Modifier = Modifier,
 ) {
     val document = state.lyrics
+    val accent = rememberLyricAccent(state.darkMode)
     val dragged by listState.interactionSource.collectIsDraggedAsState()
 
     val active = remember(document, positionMs, state.lyricOffsetMs) {
@@ -460,12 +486,14 @@ private fun LyricsPanel(
                         key = { index, line -> "$index:${line.startMs}" },
                         contentType = { _, _ -> "lyric_line" },
                     ) { index, line ->
-                        val progress = LyricsTimeline.lineProgress(
+                        val progress = LyricsTimeline.charProgress(
                             document.lines, index, positionMs, trackDurationMs, state.lyricOffsetMs,
                         )
                         FillingLyricText(
                             text = line.text.ifBlank { "..." },
-                            progress = progress,
+                            charProgress = progress,
+                            accent = accent,
+                            isPastLine = index < active,
                             modifier = Modifier.fillMaxWidth()
                                 .clickable(enabled = canSeek) {
                                     val targetMs = (line.startMs - state.lyricOffsetMs)
@@ -482,3 +510,17 @@ private fun LyricsPanel(
 }
 
 private fun formatTime(ms: Long): String = String.format(Locale.ROOT, "%d:%02d", ms / 60_000, (ms / 1000) % 60)
+
+/** Saturates the album hue so completed lyrics remain distinct from neutral text. */
+@Composable
+internal fun rememberLyricAccent(dark: Boolean): Color {
+    val primary = MaterialTheme.colorScheme.primary
+    return remember(primary, dark) {
+        val hsl = FloatArray(3)
+        ColorUtils.colorToHSL(primary.toArgb(), hsl)
+        if (hsl[1] < .1f) hsl[0] = 330f
+        hsl[1] = hsl[1].coerceAtLeast(.75f)
+        hsl[2] = if (dark) .72f else .36f
+        Color(ColorUtils.HSLToColor(hsl))
+    }
+}

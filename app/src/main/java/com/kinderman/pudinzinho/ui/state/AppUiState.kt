@@ -45,5 +45,8 @@ data class AppUiState(
     val recapSyncTimes: Map<String, Long> = emptyMap(),
     val recapLoading: Boolean = false,
     val recapError: String? = null,
+    val likesSyncLoading: Boolean = false,
+    val likesSyncError: String? = null,
+    val likesCloudSynced: Boolean = false,
     val darkMode: Boolean = true,
 )

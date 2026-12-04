@@ -5,6 +5,81 @@ import { doc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, collection, query, 
 import assert from 'node:assert/strict';
 
 let environment;
+const likesPart = (db, owner, id = '000') => doc(db, `sharedLikes/${owner}/parts/${id}`);
+const likesData = () => ({ revision: 'a'.repeat(36), uris: `spotify:track:${'a'.repeat(22)}` });
+
+test('shared likes allow both verified readers and only the owner writer with strict schemas', async () => {
+  const first = account('kindbarros@gmail.com');
+  const second = account('lyndsaym49@gmail.com');
+  await assertSucceeds(setDoc(likesPart(first, kinderman), likesData()));
+  await assertSucceeds(getDoc(likesPart(second, kinderman)));
+  await assertSucceeds(getDocs(collection(second, `sharedLikes/${kinderman}/parts`)));
+  await assertSucceeds(setDoc(likesPart(first, kinderman, 'manifest'), {
+    revision: 'a'.repeat(36), count: 1, updatedAt: serverTimestamp(),
+  }));
+  await assertFails(setDoc(likesPart(second, kinderman), likesData()));
+  await assertFails(deleteDoc(likesPart(second, kinderman)));
+  for (const db of [environment.unauthenticatedContext().firestore(), account('other@gmail.com'),
+    account('kindbarros@gmail.com', false), account('kindbarros@gmail.com', true, 'password')]) {
+    await assertFails(getDocs(collection(db, `sharedLikes/${kinderman}/parts`)));
+    await assertFails(setDoc(likesPart(db, kinderman), likesData()));
+  }
+  for (const patch of [{ uris: 'invalid' }, { uris: 'x'.repeat(18500) }, { revision: 42 },
+    { revision: 'x'.repeat(65) }, { admin: true }, { uris: 12 }]) {
+    await assertFails(setDoc(likesPart(first, kinderman, '001'), { ...likesData(), ...patch }));
+    await assertFails(updateDoc(likesPart(first, kinderman), patch));
+  }
+  await assertFails(setDoc(likesPart(first, kinderman, '100'), likesData()));
+  await assertFails(setDoc(likesPart(first, kinderman), { revision: 'a'.repeat(36) }));
+  for (const count of [-1, 101, '1']) await assertFails(setDoc(likesPart(first, kinderman, 'manifest'), {
+    revision: 'a'.repeat(36), count, updatedAt: serverTimestamp(),
+  }));
+  await assertSucceeds(deleteDoc(likesPart(first, kinderman)));
+});
+
+test('two phones can exchange atomic shared-like REST snapshots and observe removals', async () => {
+  const root = 'projects/demo-pudinzinho/databases/(default)/documents';
+  const base = `http://127.0.0.1:8088/v1/${root}`;
+  const headers = email => {
+    const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const now = Math.floor(Date.now() / 1000);
+    return { 'content-type': 'application/json', authorization: `Bearer ${encode({ alg: 'none', typ: 'JWT' })}.${encode({
+      aud: 'demo-pudinzinho', iss: 'https://securetoken.google.com/demo-pudinzinho',
+      sub: email, user_id: email, iat: now, exp: now + 3600, auth_time: now,
+      email, email_verified: true, firebase: { sign_in_provider: 'google.com', identities: {} },
+    })}.` };
+  };
+  const text = stringValue => ({ stringValue });
+  const publish = async (id, email, uris, revision) => {
+    const part = `${root}/sharedLikes/${id}/parts/000`;
+    const writes = uris.length ? [{ update: { name: part, fields: {
+      revision: text(revision), uris: text(uris.join('\n')),
+    } } }] : [{ delete: part }];
+    writes.push({ update: { name: `${root}/sharedLikes/${id}/parts/manifest`, fields: {
+      revision: text(revision), count: { integerValue: uris.length ? '1' : '0' },
+    } }, updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }] });
+    const result = await fetch(`${base}:commit`, { method: 'POST', headers: headers(email), body: JSON.stringify({ writes }) });
+    assert.equal(result.status, 200, await result.text());
+  };
+  const a = `spotify:track:${'a'.repeat(22)}`;
+  const b = `spotify:track:${'b'.repeat(22)}`;
+  await publish(kinderman, 'kindbarros@gmail.com', [a, b], 'first');
+  await publish(lyndsay, 'lyndsaym49@gmail.com', [b], 'second');
+  for (const [reader, owner] of [['kindbarros@gmail.com', lyndsay], ['lyndsaym49@gmail.com', kinderman]]) {
+    const response = await fetch(`${base}/sharedLikes/${owner}:runQuery`, {
+      method: 'POST', headers: headers(reader), body: JSON.stringify({ structuredQuery: {
+        from: [{ collectionId: 'parts' }], limit: 101,
+      } }),
+    });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).filter(row => row.document).length, 2);
+  }
+  await publish(kinderman, 'kindbarros@gmail.com', [], 'removed');
+  const response = await fetch(`${base}/sharedLikes/${kinderman}/parts/manifest`, { headers: headers('lyndsaym49@gmail.com') });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).fields.count.integerValue, '0');
+  assert.equal((await fetch(`${base}/sharedLikes/${kinderman}/parts/000`, { headers: headers('lyndsaym49@gmail.com') })).status, 404);
+});
 const kinderman = '31owpvi6woahif2uq4jcpu6q2r5m';
 const lyndsay = 'lyndsay000';
 const play = () => ({

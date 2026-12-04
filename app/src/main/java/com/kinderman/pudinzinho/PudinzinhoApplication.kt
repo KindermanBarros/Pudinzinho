@@ -15,6 +15,7 @@ import com.kinderman.pudinzinho.data.lyrics.LyricsPublisher
 import com.kinderman.pudinzinho.data.memories.MemoryCatalogRepository
 import com.kinderman.pudinzinho.data.preferences.PreferencesStore
 import com.kinderman.pudinzinho.data.spotify.AlbumArtworkRepository
+import com.kinderman.pudinzinho.data.spotify.AudioOutputMonitor
 import com.kinderman.pudinzinho.data.spotify.SharedLikesStore
 import com.kinderman.pudinzinho.data.spotify.ListeningHistoryStore
 import com.kinderman.pudinzinho.data.spotify.RecapCloudStore
@@ -54,8 +55,11 @@ class AppContainer(application: Application) {
         },
     )
     val player = SpotifyPlayer(application)
+    val audioOutput = AudioOutputMonitor(application)
     val memories = MemoryCatalogRepository(application)
     val sharedLikes = SharedLikesStore(preferences.raw)
+    val sharedLikesCloud = com.kinderman.pudinzinho.data.spotify.SharedLikesCloudStore(
+        googleAuth, http, sharedLikes, resources.getString(R.string.firebase_project_id))
     val listeningHistory = ListeningHistoryStore(preferences.raw)
     val recapCloud = RecapCloudStore(googleAuth, http, listeningHistory, preferences.raw,
         resources.getString(R.string.firebase_project_id))
