@@ -1,9 +1,19 @@
 package com.kinderman.pudinzinho.ui.floating
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.text.Spannable
@@ -101,6 +111,13 @@ internal class FloatingLyricsView(
     private var minimized = false
     private var showingFullLyrics = false
     private var activeRange: IntRange? = null
+    private var activeFilledEnd: Int = -1
+    private var chromeAlpha = 1f
+    private var idleAnimator: ValueAnimator? = null
+    private val idleTimeoutMs = 5_000L
+    private val idleRunnable = Runnable { animateChromeAlpha(0.2f) }
+    private lateinit var headerRow: LinearLayout
+    private lateinit var footerRow: LinearLayout
     private var edges = 0
     private var moving = false
     private var scaling = false
@@ -122,33 +139,34 @@ internal class FloatingLyricsView(
 
     init {
         elevation = dp(8).toFloat()
-        background = rounded(surface, dp(24).toFloat())
+        background = frostedPanel(dp(24).toFloat())
         clipToOutline = true
         setPadding(dp(10), dp(8), dp(10), dp(8))
-        val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+        headerRow = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
         val titles = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(10), 0, dp(4), 0)
             addView(heading)
             addView(detail)
         }
-        header.addView(titles, LinearLayout.LayoutParams(0, dp(52), 1f))
-        header.addView(control("−", R.string.floating_minimize, onMinimize))
-        header.addView(control("×", R.string.floating_hide, onClose))
-        column.addView(header)
+        headerRow.addView(titles, LinearLayout.LayoutParams(0, dp(52), 1f))
+        headerRow.addView(control("−", R.string.floating_minimize, onMinimize))
+        headerRow.addView(control("×", R.string.floating_hide, onClose))
+        column.addView(headerRow)
         column.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         column.addView(credits, LinearLayout.LayoutParams(-1, -2))
-        val footer = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-        footer.addView(
+        footerRow = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+        footerRow.addView(
             label(10f, muted).apply { setText(R.string.floating_gesture_hint) },
             LinearLayout.LayoutParams(0, -2, 1f),
         )
-        footer.addView(mode)
-        footer.addView(expand)
-        column.addView(footer)
+        footerRow.addView(mode)
+        footerRow.addView(expand)
+        column.addView(footerRow)
         addView(column, LayoutParams(-1, -1))
         addView(bubble, LayoutParams(-1, -1))
         bubble.visibility = GONE
+        scheduleIdleFade()
     }
 
     private fun label(size: Float, color: Int) = TextView(context).apply {
@@ -201,9 +219,10 @@ internal class FloatingLyricsView(
         }
         recolor(column)
         bubble.background = rounded(variant, dp(32).toFloat())
-        background = rounded(if (minimized) variant else surface,
-            dp(if (minimized) 32 else 24).toFloat())
+        background = if (minimized) rounded(variant, dp(32).toFloat()) else frostedPanel(dp(24).toFloat())
+        applyChromeAlpha(chromeAlpha)
         activeRange = null
+        activeFilledEnd = -1
         invalidate()
     }
 
@@ -218,7 +237,14 @@ internal class FloatingLyricsView(
             if (minimized) 0 else dp(10),
             if (minimized) 0 else dp(8),
         )
-        background = rounded(if (minimized) variant else surface, dp(if (minimized) 32 else 24).toFloat())
+        background = if (minimized) rounded(variant, dp(32).toFloat()) else frostedPanel(dp(24).toFloat())
+        if (minimized) {
+            removeCallbacks(idleRunnable)
+            applyChromeAlpha(1f)
+        } else {
+            applyChromeAlpha(chromeAlpha)
+            scheduleIdleFade()
+        }
         verse.textSize = if (expanded) 30f else 24f
         verse.setTextColor(if (full) ink else primary)
         expand.text = if (expanded) "⤡" else "⤢"
@@ -242,6 +268,7 @@ internal class FloatingLyricsView(
         resetScroll: Boolean,
         highlightedRange: IntRange? = null,
         credit: LyricsCredit? = null,
+        charProgress: Float? = null,
     ) {
         heading.text = title
         detail.text = subtitle
@@ -256,8 +283,16 @@ internal class FloatingLyricsView(
         } ?: ""
         val changed = !TextUtils.equals(verse.text, lyrics)
         val range = highlightedRange?.takeIf { it.first >= 0 && it.last < lyrics.length && !it.isEmpty() }
-        val activeChanged = range != activeRange
-        verse.setTextColor(if (range != null) muted else if (showingFullLyrics) ink else primary)
+        val filledEnd = when {
+            range != null && charProgress != null ->
+                (range.first + charProgress.toInt()).coerceIn(range.first, range.last + 1)
+            range != null -> range.last + 1
+            charProgress != null -> charProgress.toInt().coerceIn(0, lyrics.length)
+            else -> -1
+        }
+        val activeChanged = range != activeRange || filledEnd != activeFilledEnd
+        val hasAccentFill = range != null || filledEnd >= 0
+        verse.setTextColor(if (hasAccentFill) muted else if (showingFullLyrics) ink else primary)
         if (changed) {
             verse.setText(lyrics, TextView.BufferType.SPANNABLE)
             if (resetScroll) scroll.scrollTo(0, 0)
@@ -266,11 +301,21 @@ internal class FloatingLyricsView(
             val text = verse.text as? Spannable
             text?.getSpans(0, text.length, ForegroundColorSpan::class.java)?.forEach { text.removeSpan(it) }
             text?.getSpans(0, text.length, StyleSpan::class.java)?.forEach { text.removeSpan(it) }
-            range?.let {
-                text?.setSpan(ForegroundColorSpan(primary), it.first, it.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                text?.setSpan(StyleSpan(Typeface.BOLD), it.first, it.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (range != null) {
+                if (range.first > 0) {
+                    text?.setSpan(ForegroundColorSpan(primary), 0, range.first, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                val end = filledEnd.coerceIn(range.first, range.last + 1)
+                if (end > range.first) {
+                    text?.setSpan(ForegroundColorSpan(primary), range.first, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    text?.setSpan(StyleSpan(Typeface.BOLD), range.first, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            } else if (filledEnd > 0) {
+                text?.setSpan(ForegroundColorSpan(primary), 0, filledEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                text?.setSpan(StyleSpan(Typeface.BOLD), 0, filledEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
             activeRange = range
+            activeFilledEnd = filledEnd
             followActiveVerse()
         }
     }
@@ -295,7 +340,10 @@ internal class FloatingLyricsView(
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (!minimized) scaleDetector.onTouchEvent(event)
+        if (!minimized) {
+            wakeFromIdle()
+            scaleDetector.onTouchEvent(event)
+        }
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             downX = event.rawX
             downY = event.rawY
@@ -347,5 +395,129 @@ internal class FloatingLyricsView(
         return super.dispatchTouchEvent(event)
     }
 
+    override fun onDetachedFromWindow() {
+        removeCallbacks(idleRunnable)
+        idleAnimator?.cancel()
+        super.onDetachedFromWindow()
+    }
+
+    internal fun setIdleForTest(idle: Boolean) {
+        removeCallbacks(idleRunnable)
+        idleAnimator?.cancel()
+        applyChromeAlpha(if (idle) 0.2f else 1f)
+    }
+
+    internal fun currentChromeAlphaForTest(): Float = chromeAlpha
+
+    private fun wakeFromIdle() {
+        removeCallbacks(idleRunnable)
+        if (chromeAlpha < 1f) animateChromeAlpha(1f)
+        scheduleIdleFade()
+    }
+
+    private fun scheduleIdleFade() {
+        removeCallbacks(idleRunnable)
+        if (!minimized) postDelayed(idleRunnable, idleTimeoutMs)
+    }
+
+    private fun animateChromeAlpha(target: Float) {
+        idleAnimator?.cancel()
+        idleAnimator = ValueAnimator.ofFloat(chromeAlpha, target).apply {
+            duration = 280L
+            addUpdateListener { applyChromeAlpha(it.animatedValue as Float) }
+            start()
+        }
+    }
+
+    private fun applyChromeAlpha(alpha: Float) {
+        chromeAlpha = alpha.coerceIn(0.2f, 1f)
+        if (!minimized) {
+            background?.alpha = (chromeAlpha * 255).toInt()
+            headerRow.alpha = chromeAlpha
+            footerRow.alpha = chromeAlpha
+            credits.alpha = chromeAlpha
+            verse.alpha = 1f
+            scroll.alpha = 1f
+        }
+    }
+
+    private fun frostedPanel(radius: Float): Drawable =
+        FrostedPanelDrawable(surface, variant, primary, radius, dp(1).toFloat(), dark)
+
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    private class FrostedPanelDrawable(
+        private val surfaceColor: Int,
+        private val variantColor: Int,
+        private val accentColor: Int,
+        private val radius: Float,
+        private val borderWidth: Float,
+        private val dark: Boolean,
+    ) : Drawable() {
+        private var currentAlpha = 255
+        private val rect = RectF()
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = borderWidth
+        }
+
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            if (b.isEmpty) return
+            rect.set(b)
+            val w = rect.width()
+            val h = rect.height()
+            fillPaint.shader = LinearGradient(
+                0f, 0f, w, h,
+                surfaceColor, variantColor, Shader.TileMode.CLAMP,
+            )
+            fillPaint.alpha = currentAlpha
+            canvas.drawRoundRect(rect, radius, radius, fillPaint)
+
+            val glowColor = (accentColor and 0x00FFFFFF) or (if (dark) 0x38000000 else 0x26000000)
+            glowPaint.shader = RadialGradient(
+                w * 0.22f, h * 0.16f, maxOf(w, h) * 0.85f,
+                glowColor, Color.TRANSPARENT, Shader.TileMode.CLAMP,
+            )
+            glowPaint.alpha = currentAlpha
+            canvas.drawRoundRect(rect, radius, radius, glowPaint)
+
+            val sheenTop = if (dark) 0x14FFFFFF else 0x55FFFFFF
+            sheenPaint.shader = LinearGradient(
+                0f, 0f, w * 0.6f, h * 0.55f,
+                sheenTop, Color.TRANSPARENT, Shader.TileMode.CLAMP,
+            )
+            sheenPaint.alpha = currentAlpha
+            canvas.drawRoundRect(rect, radius, radius, sheenPaint)
+
+            val half = borderWidth * 0.5f
+            rect.inset(half, half)
+            val borderStart = (accentColor and 0x00FFFFFF) or 0x66000000
+            val borderEnd = if (dark) 0x22FFFFFF else 0x44FFFFFF
+            borderPaint.shader = LinearGradient(
+                0f, 0f, w, h, borderStart, borderEnd, Shader.TileMode.CLAMP,
+            )
+            borderPaint.alpha = currentAlpha
+            canvas.drawRoundRect(rect, radius, radius, borderPaint)
+        }
+
+        override fun setAlpha(alpha: Int) {
+            currentAlpha = alpha.coerceIn(0, 255)
+            invalidateSelf()
+        }
+
+        override fun getAlpha(): Int = currentAlpha
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            fillPaint.colorFilter = colorFilter
+            glowPaint.colorFilter = colorFilter
+            sheenPaint.colorFilter = colorFilter
+            borderPaint.colorFilter = colorFilter
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
 }

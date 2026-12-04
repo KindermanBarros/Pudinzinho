@@ -113,6 +113,7 @@ class FloatingLyricsService : Service() {
                 }
             }
             scope.launch { poll() }
+            scope.launch { tickLyrics() }
             scope.launch {
                 container.player.state.map { it.track to it.cover }.distinctUntilChanged()
                     .collectLatest { (track, cover) ->
@@ -152,6 +153,19 @@ class FloatingLyricsService : Service() {
     private fun authorized() = Settings.canDrawOverlays(this) && notifications.areNotificationsEnabled() &&
         (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
         container.auth.state.value.partner != null
+
+    private suspend fun tickLyrics() {
+        while (currentCoroutineContext().isActive) {
+            val current = container.player.state.value
+            val hasTimed = document?.lines?.isNotEmpty() == true && document?.instrumental != true
+            if (!minimized && !hidden && !current.paused && hasTimed) {
+                render()
+                delay(40L)
+            } else {
+                delay(250L)
+            }
+        }
+    }
 
     private suspend fun poll() {
         var nextWebAtMs = 0L
@@ -241,6 +255,9 @@ class FloatingLyricsService : Service() {
         val title = track?.title ?: getString(R.string.floating_title)
         val artist = track?.artist.orEmpty()
         val subtitle = if (track != null && current.paused) getString(R.string.floating_paused, artist) else artist
+        val charProgress = if (doc != null && active in doc.lines.indices && doc.instrumental != true) {
+            LyricsTimeline.charProgress(doc.lines, active, position, offset)
+        } else null
         panel?.render(
             title,
             subtitle,
@@ -248,6 +265,7 @@ class FloatingLyricsService : Service() {
             track?.uri != lastRenderedUri || !fullLyrics,
             if (fullLyrics && doc?.instrumental != true) fullText?.ranges?.getOrNull(active) else null,
             doc?.credit,
+            charProgress,
         )
         lastRenderedUri = track?.uri
     }
