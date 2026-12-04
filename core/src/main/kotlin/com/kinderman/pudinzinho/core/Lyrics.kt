@@ -2,6 +2,17 @@ package com.kinderman.pudinzinho.core
 
 import kotlin.math.roundToLong
 
+private val trailingCreditRegex = Regex(
+    "^\\s*(?:letras?\\s+de|enviadas?\\s+por|enviado\\s+por|composta\\s+por|lyrics?\\s+by|submitted\\s+by|provided\\s+by|paroles\\s+de)\\b.*$",
+    RegexOption.IGNORE_CASE,
+)
+
+internal fun isTrailingCredit(text: String): Boolean =
+    text.isNotBlank() && trailingCreditRegex.matches(text.trim())
+
+fun stripTrailingLyricCredits(plain: String): String =
+    plain.lines().dropLastWhile { it.isBlank() || isTrailingCredit(it) }.joinToString("\n")
+
 data class LyricWordSpan(val startMs: Long, val charStart: Int, val charEnd: Int, val endMs: Long? = null)
 data class LyricLine(
     val startMs: Long,
@@ -48,7 +59,7 @@ object LrcParser {
                 if (endMarker == null) sequenceOf(line)
                 else sequenceOf(line, LyricLine(endMarker.startMs, ""))
             }
-        }.sortedBy { it.startMs }.distinct().toList()
+        }.sortedBy { it.startMs }.distinct().toList().dropLastWhile { isTrailingCredit(it.text) }
     }
 
     private fun parseWordSpans(body: String, offsetMs: Long, lineStartMs: Long): Pair<String, List<LyricWordSpan>> {
