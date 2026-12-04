@@ -1,5 +1,11 @@
 package com.kinderman.pudinzinho.ui.library
 
+import android.graphics.drawable.Drawable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +19,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -37,7 +44,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,8 +55,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.kinderman.pudinzinho.data.spotify.MusicCollection
@@ -58,6 +75,7 @@ import com.kinderman.pudinzinho.ui.components.ConnectCard
 import com.kinderman.pudinzinho.ui.components.MessageBanner
 import com.kinderman.pudinzinho.ui.share.MusicSharing
 import com.kinderman.pudinzinho.ui.state.AppUiState
+import com.kinderman.pudinzinho.ui.theme.rememberArtworkAccent
 
 @Composable
 fun SearchScreen(
@@ -77,40 +95,89 @@ fun SearchScreen(
     playSequence: () -> Unit = {},
 ) {
     var query by rememberSaveable { mutableStateOf("") }
+    val listState = rememberSaveable(state.collection, state.sharedLikes, saver = LazyListState.Saver) { LazyListState() }
+    var headerVisible by rememberSaveable { mutableStateOf(true) }
+    LaunchedEffect(state.collection, state.sharedLikes) { headerVisible = true }
+    val showHeader = headerVisible || (state.collection == MusicCollection.Search && state.searchResults.isEmpty())
+    val density = LocalDensity.current
+    val scrollConnection = remember(listState, density) {
+        var delta = 0f
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput) {
+                    val y = available.y
+                    if ((y < 0f && delta > 0f) || (y > 0f && delta < 0f)) delta = 0f
+                    delta += y
+                    val hideThreshold = with(density) { 20.dp.toPx() }
+                    val showThreshold = with(density) { 12.dp.toPx() }
+                    if (delta < -hideThreshold && (listState.canScrollForward || listState.firstVisibleItemIndex > 0)) {
+                        headerVisible = false
+                    } else if (delta > showThreshold) {
+                        headerVisible = true
+                    }
+                }
+                return Offset.Zero
+            }
+        }
+    }
     Column(
-        Modifier.fillMaxSize().imePadding().padding(horizontal = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxSize().imePadding().nestedScroll(scrollConnection).padding(horizontal = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("A nossa trilha", style = MaterialTheme.typography.headlineLarge)
-        Text("Encontre aquela que faz lembrar da gente.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (state.partner == null) {
+            Text("A nossa trilha", style = MaterialTheme.typography.titleLarge)
+            Text("Encontre aquela que faz lembrar da gente.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             ConnectCard(login)
             return@Column
         }
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        AnimatedVisibility(
+            visible = showHeader,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut(),
         ) {
-            (listOf(MusicCollection.Saved) + MusicCollection.entries.filter {
-                it != MusicCollection.Playlist && it != MusicCollection.Saved
-            }).forEach { source ->
-                FilterChip(
-                    selected = state.collection == source,
-                    onClick = { browse(source) },
-                    label = { Text(source.label) },
-                )
-            }
-        }
-        if (state.collection == MusicCollection.Saved) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = !state.sharedLikes, onClick = { shared(false) }, label = { Text("Minhas") })
-                FilterChip(selected = state.sharedLikes, onClick = { shared(true) }, label = { Text("Nossas") })
-            }
-            if (state.sharedLikes) {
-                Text(
-                    "Curtidas em comum com a outra conta. Atualize o arquivo compartilhado em Configurações quando necessário.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("A nossa trilha", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            if (state.collection == MusicCollection.Top) "Seu top dos últimos seis meses"
+                            else "Encontre aquela que faz lembrar da gente.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (state.collection != MusicCollection.Search) {
+                        TextButton(onClick = retry, enabled = !state.searching) { Text("Atualizar") }
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    (listOf(MusicCollection.Saved) + MusicCollection.entries.filter {
+                        it != MusicCollection.Playlist && it != MusicCollection.Saved
+                    }).forEach { source ->
+                        FilterChip(
+                            selected = state.collection == source,
+                            onClick = { browse(source) },
+                            label = { Text(source.label) },
+                        )
+                    }
+                }
+                if (state.collection == MusicCollection.Saved) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = !state.sharedLikes, onClick = { shared(false) }, label = { Text("Minhas") })
+                        FilterChip(selected = state.sharedLikes, onClick = { shared(true) }, label = { Text("Nossas") })
+                    }
+                    if (state.sharedLikes) {
+                        Text(
+                            "Curtidas em comum com a outra conta. Atualize o arquivo compartilhado em Configurações quando necessário.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
             }
         }
         if (state.collection == MusicCollection.Queue) {
@@ -132,17 +199,8 @@ fun SearchScreen(
             Button(onClick = { search(query) }, enabled = query.isNotBlank() && !state.searching) {
                 Text("Buscar músicas")
             }
-        } else {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (state.collection == MusicCollection.Top) "Seu top dos últimos seis meses" else state.collection.label,
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                TextButton(onClick = retry, enabled = !state.searching) { Text("Atualizar") }
-            }
         }
-        TrackResults(state, play, more, retry, Modifier.weight(1f), addQueue, addSequence)
+        TrackResults(state, play, more, retry, Modifier.weight(1f), addQueue, addSequence, listState)
     }
 }
 
@@ -182,9 +240,11 @@ private fun TrackResults(
     modifier: Modifier,
     addQueue: (MusicTrack) -> Unit,
     addSequence: (MusicTrack) -> Unit,
+    listState: LazyListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() },
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val dark = MaterialTheme.colorScheme.background.luminance() < .5f
     Column(modifier) {
         if (state.searching) LinearProgressIndicator(Modifier.fillMaxWidth())
         state.catalogError?.let { MessageBanner(it, "Tentar novamente", retry) }
@@ -198,52 +258,26 @@ private fun TrackResults(
                 Modifier.padding(vertical = 12.dp),
             )
         }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.testTag("track-results-list"),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(bottom = 24.dp),
+        ) {
             itemsIndexed(
                 items = state.searchResults,
                 key = { index, track -> "$index:${track.uri}" },
                 contentType = { _, _ -> "track_row" },
-            ) { _, track ->
-                OutlinedCard(onClick = { play(track.uri) }, shape = RoundedCornerShape(20.dp), modifier = Modifier.memoryFrost(RoundedCornerShape(20.dp)), border = androidx.compose.foundation.BorderStroke(0.dp, androidx.compose.ui.graphics.Color.Transparent), colors = libraryCardColors()) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        AsyncImage(
-                            track.imageUrl,
-                            "Capa de ${track.album}",
-                            Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)),
-                        )
-                        Column(Modifier.weight(1f)) {
-                            Text(track.title, style = MaterialTheme.typography.titleMedium)
-                            Text(track.artist, style = MaterialTheme.typography.bodySmall)
-                        }
-                        Box {
-                            var expanded by remember { mutableStateOf(false) }
-                            IconButton(onClick = { expanded = true }) {
-                                Icon(Icons.Rounded.MoreVert, "Opções de ${track.title}")
-                            }
-                            DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-                                DropdownMenuItem(
-                                    text = { Text("Adicionar à fila do Spotify") },
-                                    onClick = { expanded = false; addQueue(track) },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Adicionar à sequência editável") },
-                                    onClick = { expanded = false; addSequence(track) },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Compartilhar música") },
-                                    onClick = {
-                                        expanded = false
-                                        MusicSharing.shareTrack(context, track, scope)
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
+            ) { index, track ->
+                TrackCard(
+                    track = track,
+                    dark = dark,
+                    onPlay = { play(track.uri) },
+                    onAddQueue = { addQueue(track) },
+                    onAddSequence = { addSequence(track) },
+                    onShare = { MusicSharing.shareTrack(context, track, scope) },
+                    modifier = Modifier.testTag("track-card-$index"),
+                )
             }
             if (state.nextCursor != null) {
                 item(key = "load_more", contentType = "load_more") {
@@ -291,13 +325,17 @@ fun TogetherScreen(
                 key = { it.id },
                 contentType = { "playlist_card" },
             ) { playlist ->
-                OutlinedCard(shape = RoundedCornerShape(24.dp), modifier = Modifier.memoryFrost(RoundedCornerShape(24.dp)), border = androidx.compose.foundation.BorderStroke(0.dp, androidx.compose.ui.graphics.Color.Transparent), colors = libraryCardColors()) {
+                val dark = MaterialTheme.colorScheme.background.luminance() < .5f
+                var coverDrawable by remember(playlist.imageUrl) { mutableStateOf<Drawable?>(null) }
+                val accent = rememberArtworkAccent(playlist.imageUrl, coverDrawable, dark)
+                OutlinedCard(shape = RoundedCornerShape(24.dp), modifier = Modifier.memoryFrost(RoundedCornerShape(24.dp), accent = accent), border = androidx.compose.foundation.BorderStroke(0.dp, androidx.compose.ui.graphics.Color.Transparent), colors = libraryCardColors()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         AsyncImage(
-                            playlist.imageUrl,
-                            "Capa de ${playlist.name}",
-                            Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)),
+                            model = playlist.imageUrl,
+                            contentDescription = "Capa de ${playlist.name}",
+                            modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)),
                             contentScale = ContentScale.Crop,
+                            onSuccess = { coverDrawable = it.result.drawable },
                         )
                         Text(playlist.name, style = MaterialTheme.typography.titleMedium)
                         Text(
@@ -312,6 +350,71 @@ fun TogetherScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackCard(
+    track: MusicTrack,
+    dark: Boolean,
+    onPlay: () -> Unit,
+    onAddQueue: () -> Unit,
+    onAddSequence: () -> Unit,
+    onShare: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var coverDrawable by remember(track.imageUrl) { mutableStateOf<Drawable?>(null) }
+    val accent = rememberArtworkAccent(track.imageUrl, coverDrawable, dark)
+    OutlinedCard(
+        onClick = onPlay,
+        shape = RoundedCornerShape(20.dp),
+        modifier = modifier.memoryFrost(RoundedCornerShape(20.dp), accent = accent),
+        border = androidx.compose.foundation.BorderStroke(0.dp, androidx.compose.ui.graphics.Color.Transparent),
+        colors = libraryCardColors(),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            AsyncImage(
+                model = track.imageUrl,
+                contentDescription = "Capa de ${track.album}",
+                modifier = Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)),
+                contentScale = ContentScale.Crop,
+                onSuccess = { coverDrawable = it.result.drawable },
+            )
+            Column(Modifier.weight(1f)) {
+                Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    track.artist,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Box {
+                var expanded by remember { mutableStateOf(false) }
+                IconButton(onClick = { expanded = true }) {
+                    Icon(Icons.Rounded.MoreVert, "Opções de ${track.title}")
+                }
+                DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Adicionar à fila do Spotify") },
+                        onClick = { expanded = false; onAddQueue() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Adicionar à sequência editável") },
+                        onClick = { expanded = false; onAddSequence() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Compartilhar música") },
+                        onClick = { expanded = false; onShare() },
+                    )
                 }
             }
         }

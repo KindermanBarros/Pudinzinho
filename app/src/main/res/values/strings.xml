@@ -44,7 +44,6 @@
     <string name="album_art">Capa de %1$s</string>
     <string name="player_settings">Configurações</string>
     <string name="dismiss">Fechar</string>
-    <string name="lyrics_source">Letra · %1$s</string>
     <string name="lyrics_follow">Acompanhar</string>
     <string name="player_device">Tocando em %1$s</string>
     <string name="player_disconnected">Reprodução desconectada</string>
@@ -80,7 +79,6 @@
     <string name="recap_empty">Ainda sem reproduções registradas nesta semana.</string>
     <string name="recap_tracks">Mais ouvidas</string>
     <string name="recap_artists">Artistas da semana</string>
-    <string name="recap_rank">%1$d. %2$s · %3$d×</string>
     <string name="recap_updated">Atualizado em %1$s</string>
     <string name="recap_coverage">Resumo do histórico disponível, acumulado ao abrir o app. O Spotify retorna até 50 reproduções recentes por consulta; períodos entre consultas podem ficar incompletos. Minutos estimados pela duração das faixas.</string>
     <string name="recap_refresh">Atualizar semana</string>

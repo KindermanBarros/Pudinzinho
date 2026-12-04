@@ -97,8 +97,8 @@ fun MiniPlayer(
                         onDragStart = { distance = 0f },
                         onDragCancel = { distance = 0f },
                         onDragEnd = {
-                            if (distance > 56.dp.toPx() && canSkipNext) onNext()
-                            else if (distance < -56.dp.toPx() && canSkipPrevious) onPrevious()
+                            if (distance < -56.dp.toPx() && canSkipNext) onNext()
+                            else if (distance > 56.dp.toPx() && canSkipPrevious) onPrevious()
                         },
                     ) { change, amount -> change.consume(); distance += amount }
                 }
