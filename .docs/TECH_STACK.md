@@ -31,6 +31,10 @@ Windows commands: `./gradlew.bat :app:assembleDebug`, `./gradlew.bat :app:assemb
 
 Checks: [VALIDATION](VALIDATION.md). Signing and setup details: [README](../README.md).
 
+Unison rich lyrics reuse OkHttp and Spotify track IDs with no API key: https://unison.betterlyrics.org/lyrics (contract https://docs.betterlyrics.org/unison). TTML is parsed off the UI thread with existing Java/Android XML DOM APIs, bounded input and rejected DTD/entities. Supplied syllable start/end times replace word estimates; LRCLIB/lyrics.ovh remain fallbacks. Unison HTTP/TTML adds no library or Python runtime; linked Unison/submitter attribution is included in lyric views and exports. The YAML dependency is recorded below.
+
+LRCLIB word sync uses its `hasWordSync`/`lyricsfile` response and Lyricsfile 1.0 YAML (https://github.com/tranxuanthang/lyricsfile/blob/main/SPECIFICATION.md). Selected `org.yaml:snakeyaml:2.7` for :core (Maven Central latest/release metadata verified 2026-12-04), with SafeConstructor and duplicate-key, alias, depth and size limits; no custom-object loading. This is the only new library for rich-lyrics integration; missing/invalid YAML falls back to existing LRC/plain data.
+
 Music sharing uses Android Sharesheet/FileProvider and Canvas; floating lyrics use WindowManager TYPE_APPLICATION_OVERLAY and a special-use foreground service with notification controls. No new third-party dependencies.
 
 Player fluid artwork uses platform AGSL RuntimeShader (API 33+) followed by RenderEffect Gaussian blur; API 26-32 uses the same moving-layer/twist/Gaussian pipeline on a small CPU buffer. Native APIs only, no new dependencies. Material roles use the existing album extraction and AndroidX ColorUtils.
