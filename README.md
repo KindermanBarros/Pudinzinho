@@ -21,7 +21,7 @@ O primeiro Pudinzinho foi criado por Kinderman; o segundo, pela Lyndsay. Este é
 | Kinderman | `31owpvi6woahif2uq4jcpu6q2r5m` |
 | Lyndsay | `lyndsay000` |
 
-A lista local personaliza a experiência e rejeita outros perfis no cliente. Não substitui autorização de backend; o serviço compartilhado será implementado em uma próxima etapa. Nenhuma senha, token ou Client Secret é incluído no código.
+A lista local personaliza a experiência e rejeita outros perfis no cliente. A sincronização entre os dois aparelhos usa login Google (Credential Manager + Firebase Auth REST) restrito a `kindbarros@gmail.com` e `lyndsaym49@gmail.com` com correspondência obrigatória à conta Spotify, gravando apenas no Firestore (`pudinzinho`, `southamerica-east1`, billing desativado). Nenhuma senha, token ou Client Secret é incluído no código.
 
 ## Abrir e executar
 
@@ -108,3 +108,9 @@ O X fecha apenas a janela flutuante. O modo permanece ativo e a notificação pe
 Se a API não encontrar um dispositivo, os comandos compatíveis tentam a conexão do SDK antes de mostrar erro. A recuperação automática é silenciosa; a autorização do Spotify só abre pela ação explícita de conectar.
 
 O fundo do player usa cópias da própria capa, distorcidas e desfocadas, com movimento lento, transição entre álbuns e contraste para leitura. Sem capa, usa um fundo neutro. A capa permanece no card de letras; compartilhar/configurações ficam nesse card, e a barra superior sai da tela do player. Mini-player e navegação compacta usam vidro translúcido sobre o mesmo fundo.
+
+Os controles inferiores desaparecem após 5 segundos sem interação ou ao rolar a letra para baixo; voltam somente ao rolar para cima. As linhas se preenchem até o próximo tempo, com brilho na borda; pausas marcadas no LRC aparecem como `...`. A última linha termina na duração da faixa. O mini-player avança ao deslizar para a direita e volta à faixa anterior ao deslizar para a esquerda.
+
+O cartão PNG usa o mesmo shader de fundo em um quadro fixo, com alternativa fosca sem capa. Contribuições de letra aceitam texto e tempos LRC opcionais: adicionar, revisar e enviar ao LRCLIB. Os rascunhos persistem no aparelho; falhas de envio permitem tentar novamente.
+
+A página inicial mostra o resumo dos últimos 7 dias, com músicas, artistas, reproduções e minutos estimados lado a lado. O app acumula o histórico recente disponível ao abrir e enquanto está em primeiro plano; o Spotify retorna até 50 reproduções por consulta, portanto o histórico pode ser parcial. O login Google (`firebase_config.xml`) habilita a sincronização de 7 dias no Firestore (`pudinzinho`, `southamerica-east1`) sem backend próprio ou billing.
