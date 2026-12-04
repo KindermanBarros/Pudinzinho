@@ -2,12 +2,16 @@ package com.kinderman.pudinzinho.ui.state
 
 import com.kinderman.pudinzinho.core.LyricsDocument
 import com.kinderman.pudinzinho.core.Partner
+import com.kinderman.pudinzinho.core.WeeklyRecap
 import com.kinderman.pudinzinho.data.spotify.MusicCollection
 import com.kinderman.pudinzinho.data.spotify.MusicPlaylist
 import com.kinderman.pudinzinho.data.spotify.MusicTrack
 
 data class AppUiState(
     val partner: Partner? = null,
+    val googleEmail: String? = null,
+    val googleBusy: Boolean = false,
+    val googleError: String? = null,
     val restoring: Boolean = true,
     val busy: Boolean = false,
     val error: String? = null,
@@ -36,5 +40,10 @@ data class AppUiState(
     val lyricsLoading: Boolean = false,
     val lyricsError: String? = null,
     val lyricOffsetMs: Long = 0,
+    val contribution: LyricsContributionState? = null,
+    val weeklyRecaps: Map<String, WeeklyRecap> = emptyMap(),
+    val recapSyncTimes: Map<String, Long> = emptyMap(),
+    val recapLoading: Boolean = false,
+    val recapError: String? = null,
     val darkMode: Boolean = true,
 )

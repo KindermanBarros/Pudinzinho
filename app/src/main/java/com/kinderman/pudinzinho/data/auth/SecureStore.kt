@@ -17,8 +17,8 @@ import javax.crypto.spec.GCMParameterSpec
  * Uses synchronous commit=true so OAuth state and session clears are immediately visible across activities.
  */
 @SuppressLint("ApplySharedPref")
-class SecureStore(context: Context) {
-    private val preferences = context.getSharedPreferences("spotify_session", Context.MODE_PRIVATE)
+class SecureStore(context: Context, namespace: String = "spotify_session") {
+    private val preferences = context.getSharedPreferences(namespace, Context.MODE_PRIVATE)
     private val alias = "pudinzinho.session.v1"
 
     private fun key(): SecretKey {

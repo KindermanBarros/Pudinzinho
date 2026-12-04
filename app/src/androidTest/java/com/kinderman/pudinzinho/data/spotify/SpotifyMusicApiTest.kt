@@ -21,6 +21,16 @@ import org.junit.Before
 import org.junit.Test
 
 class SpotifyMusicApiTest {
+    @Test fun weeklyHistoryRetainsTimestampsAndIndividualArtists() = runBlocking {
+        responses += 200 to """{"items":[{"track":$track,"played_at":"2026-12-04T10:00:00Z"}],"next":null}"""
+        val plays = api.recentListeningHistory(0)
+        assertEquals(1, plays.size)
+        assertEquals("Nossa música", plays.single().title)
+        assertEquals(listOf("Artista"), plays.single().artists)
+        assertEquals(java.time.Instant.parse("2026-12-04T10:00:00Z").toEpochMilli(), plays.single().playedAtMs)
+        assertEquals("50", requests.last().url.queryParameter("limit"))
+    }
+
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val store = SecureStore(context)
     private val requests = mutableListOf<Request>()

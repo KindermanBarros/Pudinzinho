@@ -61,6 +61,7 @@ import com.kinderman.pudinzinho.ui.library.SearchScreen
 import com.kinderman.pudinzinho.ui.library.TogetherScreen
 import com.kinderman.pudinzinho.ui.memories.MemoriesScreen
 import com.kinderman.pudinzinho.ui.player.PlayerScreen
+import com.kinderman.pudinzinho.ui.player.LyricsContributionDialog
 import com.kinderman.pudinzinho.ui.settings.SettingsScreen
 import com.kinderman.pudinzinho.ui.state.PudinzinhoViewModel
 import com.kinderman.pudinzinho.ui.theme.ArtworkFrostBackground
@@ -181,6 +182,12 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                         model::togglePlayback,
                                         playback.connected || state.canControlWebPlayback,
                                         tint = Color(visuals.palette.glow),
+                                        next = model::next,
+                                        previous = model::previous,
+                                        canSkipNext = if (playback.connected) playback.canSkipNext
+                                            else state.canControlWebPlayback && state.canWebSkipNext,
+                                        canSkipPrevious = if (playback.connected) playback.canSkipPrevious
+                                            else state.canControlWebPlayback && state.canWebSkipPrevious,
                                     ) { navigate(Screen.Player) }
                                 }
                                 if (!wide) {
@@ -233,6 +240,10 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                                 { navigate(Screen.Memories) },
                                                 { navigate(Screen.Search) },
                                                 { navigate(Screen.Player) },
+                                                refreshRecap = model::refreshWeeklyRecap,
+                                                googleLogin = { model.signInGoogle(context) },
+                                                googleLogout = { model.signOutGoogle(context) },
+                                                spotifyLogout = model::logout,
                                             )
                                             Screen.Search -> SearchScreen(
                                                 state,
@@ -284,7 +295,13 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                                     model::reconnect,
                                                     model::seekToLyric,
                                                     openSettings = { navigate(Screen.Settings) },
+                                                    addLyrics = model::beginLyricsContribution,
                                                 )
+                                                state.contribution?.let {
+                                                    LyricsContributionDialog(it, model::editLyricsContribution,
+                                                        model::reviewLyricsContribution, model::submitLyricsContribution,
+                                                        model::closeLyricsContribution)
+                                                }
                                             }
                                             Screen.Settings -> SettingsScreen(
                                                 state,
@@ -296,6 +313,8 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                                 model::clearSharedLikes,
                                                 model::exportSharedLikes,
                                                 model::importSharedLikes,
+                                                googleLogin = { model.signInGoogle(context) },
+                                                googleLogout = { model.signOutGoogle(context) },
                                             )
                                         }
                                     }

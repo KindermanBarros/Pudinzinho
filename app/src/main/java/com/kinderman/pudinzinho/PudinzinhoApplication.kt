@@ -7,13 +7,17 @@ import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.kinderman.pudinzinho.data.auth.SecureStore
 import com.kinderman.pudinzinho.data.auth.SpotifyAuth
+import com.kinderman.pudinzinho.data.auth.GoogleAuth
 import com.kinderman.pudinzinho.data.lyrics.LrclibProvider
 import com.kinderman.pudinzinho.data.lyrics.LyricsOvhProvider
 import com.kinderman.pudinzinho.data.lyrics.LyricsRepository
+import com.kinderman.pudinzinho.data.lyrics.LyricsPublisher
 import com.kinderman.pudinzinho.data.memories.MemoryCatalogRepository
 import com.kinderman.pudinzinho.data.preferences.PreferencesStore
 import com.kinderman.pudinzinho.data.spotify.AlbumArtworkRepository
 import com.kinderman.pudinzinho.data.spotify.SharedLikesStore
+import com.kinderman.pudinzinho.data.spotify.ListeningHistoryStore
+import com.kinderman.pudinzinho.data.spotify.RecapCloudStore
 import com.kinderman.pudinzinho.data.spotify.SpotifyPlayer
 import com.kinderman.pudinzinho.data.spotify.SpotifyRepository
 import okhttp3.OkHttpClient
@@ -31,8 +35,11 @@ class AppContainer(application: Application) {
         .build()
     val preferences = PreferencesStore(application)
     val auth = SpotifyAuth(SecureStore(application), http)
+    val googleAuth = GoogleAuth(SecureStore(application, "firebase_session"), http,
+        resources.getString(R.string.firebase_api_key), resources.getString(R.string.google_web_client_id))
     val spotify = SpotifyRepository(auth, http)
     val lyrics = LyricsRepository(listOf(LrclibProvider(http), LyricsOvhProvider(http)))
+    val lyricsPublisher = LyricsPublisher(http)
     val artwork = AlbumArtworkRepository(
         trackArtwork = { uri -> spotify.track(uri)?.imageUrl },
         fetch = { url ->
@@ -49,4 +56,7 @@ class AppContainer(application: Application) {
     val player = SpotifyPlayer(application)
     val memories = MemoryCatalogRepository(application)
     val sharedLikes = SharedLikesStore(preferences.raw)
+    val listeningHistory = ListeningHistoryStore(preferences.raw)
+    val recapCloud = RecapCloudStore(googleAuth, http, listeningHistory, preferences.raw,
+        resources.getString(R.string.firebase_project_id))
 }

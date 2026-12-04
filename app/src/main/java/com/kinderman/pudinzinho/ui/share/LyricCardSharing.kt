@@ -8,10 +8,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
-import android.graphics.Typeface
 import android.net.Uri
 import android.text.Layout
 import android.text.StaticLayout
@@ -40,6 +38,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withTranslation
 import com.kinderman.pudinzinho.PudinzinhoApplication
@@ -49,6 +48,7 @@ import com.kinderman.pudinzinho.data.spotify.AlbumArtworkRepository
 import com.kinderman.pudinzinho.data.spotify.MusicTrack
 import com.kinderman.pudinzinho.data.spotify.PlaybackState
 import com.kinderman.pudinzinho.ui.state.AppUiState
+import com.kinderman.pudinzinho.ui.theme.artworkFrostSnapshot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -71,7 +71,7 @@ object LyricCardSharing {
             val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
                 textSize = 46f
-                typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+                typeface = ResourcesCompat.getFont(context, R.font.pixelify_regular)
             }
             fun layout(text: String, paint: TextPaint, w: Int) =
                 StaticLayout.Builder.obtain(text, 0, text.length, paint, w)
@@ -79,7 +79,10 @@ object LyricCardSharing {
                     .setLineSpacing(12f, 1f)
                     .build()
 
-            val titlePaint = TextPaint(textPaint).apply { textSize = 48f; typeface = Typeface.DEFAULT_BOLD }
+            val titlePaint = TextPaint(textPaint).apply {
+                textSize = 48f
+                typeface = ResourcesCompat.getFont(context, R.font.pixelify_bold)
+            }
             val artistPaint = TextPaint(textPaint).apply { textSize = 35f; color = Color.rgb(230, 191, 211) }
             val title = layout(track.title.take(200), titlePaint, 670)
             val artist = layout(track.artist.take(200), artistPaint, 670)
@@ -89,16 +92,9 @@ object LyricCardSharing {
             val bitmap = createBitmap(width, height)
             val canvas = Canvas(bitmap)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-            canvas.drawColor(Color.rgb(32, 20, 35))
-            paint.shader = RadialGradient(
-                160f,
-                0f,
-                920f,
-                intArrayOf(Color.rgb(117, 55, 90), Color.rgb(32, 20, 35)),
-                null,
-                Shader.TileMode.CLAMP,
-            )
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+            val frost = artworkFrostSnapshot(artwork, width, height)
+            try { canvas.drawBitmap(frost, 0f, 0f, paint) }
+            finally { frost.recycle() }
             paint.shader = LinearGradient(
                 0f,
                 0f,

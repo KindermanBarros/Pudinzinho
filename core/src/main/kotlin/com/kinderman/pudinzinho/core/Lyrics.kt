@@ -41,6 +41,22 @@ data class PlaybackAnchor(
 }
 
 object LyricsTimeline {
+    /** Timestamp-based fill, with the track end closing the final line. */
+    fun lineProgress(
+        lines: List<LyricLine>,
+        index: Int,
+        positionMs: Long,
+        durationMs: Long,
+        offsetMs: Long = 0,
+    ): Float {
+        val start = lines.getOrNull(index)?.startMs ?: return 0f
+        val end = lines.getOrNull(index + 1)?.startMs ?: durationMs.coerceAtLeast(start)
+        val position = positionMs + offsetMs
+        if (position < start) return 0f
+        if (end <= start) return 1f
+        return ((position - start).toDouble() / (end - start)).toFloat().coerceIn(0f, 1f)
+    }
+
     /** Positive offset advances the highlight relative to the audio. */
     fun activeLine(lines: List<LyricLine>, positionMs: Long, offsetMs: Long = 0): Int {
         val target = positionMs + offsetMs

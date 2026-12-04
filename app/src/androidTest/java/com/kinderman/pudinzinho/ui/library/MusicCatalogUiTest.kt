@@ -20,7 +20,7 @@ import org.junit.Test
 class MusicCatalogUiTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun collapsedPlayerKeepsMediaControlsAndOneUnlabeledShareAction() {
+    @Test fun bottomPlayerKeepsMediaControlsAndOneUnlabeledShareAction() {
         val track = MusicTrack("spotify:track:abc", "Nossa música", "Nós duas", "Álbum", 1000)
         var previous = 0
         var toggles = 0
@@ -117,7 +117,7 @@ class MusicCatalogUiTest {
         compose.onNodeWithText("Ouvir").assertExists()
     }
 
-    @Test fun playerCollapsesToSongTitleOnScrollDownAndExpandsBackAtTop() {
+    @Test fun playerKeepsFixedSongHeaderAndSeeksWithOffset() {
         val track = MusicTrack("spotify:track:abc", "Nossa música favorita", "Artista", "Álbum", 180_000)
         val lines = (1..30).map { com.kinderman.pudinzinho.core.LyricLine(it * 5_000L, "Verso número $it da nossa canção") }
         val lyrics = com.kinderman.pudinzinho.core.LyricsDocument("LRCLIB", lines.joinToString("\n") { it.text }, lines)
@@ -137,8 +137,7 @@ class MusicCatalogUiTest {
         }
         compose.onNodeWithText("Nossa música favorita").assertIsDisplayed()
         compose.onNodeWithText("Abrir no Spotify").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Mostrar controles").performClick()
-        compose.onNodeWithText("Abrir no Spotify").assertIsDisplayed()
+        compose.onNodeWithTag("player-header").assertIsDisplayed()
 
         compose.onNodeWithTag("lyrics-list").performScrollToIndex(1)
         compose.onNodeWithText("Verso número 2 da nossa canção").performClick()
@@ -149,7 +148,6 @@ class MusicCatalogUiTest {
         compose.onNodeWithText("Nossa música favorita").assertIsDisplayed()
         compose.onNodeWithText("Abrir no Spotify").assertDoesNotExist()
 
-        compose.onNodeWithContentDescription("Mostrar controles").performClick()
-        compose.onNodeWithText("Abrir no Spotify").assertIsDisplayed()
+        compose.onNodeWithTag("player-header").assertIsDisplayed()
     }
 }

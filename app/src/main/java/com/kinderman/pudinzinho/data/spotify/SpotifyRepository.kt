@@ -3,6 +3,7 @@ package com.kinderman.pudinzinho.data.spotify
 import android.os.SystemClock
 import com.kinderman.pudinzinho.core.Couple
 import com.kinderman.pudinzinho.core.Partner
+import com.kinderman.pudinzinho.core.ListeningPlay
 import com.kinderman.pudinzinho.data.auth.SpotifyAuth
 import com.kinderman.pudinzinho.data.network.HttpFailure
 import com.kinderman.pudinzinho.data.network.awaitText
@@ -18,6 +19,24 @@ import org.json.JSONObject
 
 class SpotifyRepository(private val auth: SpotifyAuth, private val http: OkHttpClient) {
     private var retryAtMs = 0L
+
+    /** Spotify exposes a bounded recent history; callers retain observations across refreshes. */
+    suspend fun recentListeningHistory(afterMs: Long): List<ListeningPlay> {
+        val items = get("me/player/recently-played", mapOf(
+            "limit" to "50", "after" to afterMs.coerceAtLeast(0).toString(),
+        )).optJSONArray("items") ?: return emptyList()
+        return (0 until items.length()).mapNotNull { index ->
+            val item = items.optJSONObject(index) ?: return@mapNotNull null
+            val rawTrack = item.optJSONObject("track") ?: return@mapNotNull null
+            val track = parseTrack(rawTrack) ?: return@mapNotNull null
+            val playedAt = runCatching { java.time.Instant.parse(item.getString("played_at")).toEpochMilli() }
+                .getOrNull() ?: return@mapNotNull null
+            val artists = rawTrack.optJSONArray("artists")
+            ListeningPlay(track.uri, track.title, (0 until (artists?.length() ?: 0)).mapNotNull {
+                artists?.optJSONObject(it)?.optString("name")?.takeIf(String::isNotBlank)
+            }, playedAt, track.durationMs)
+        }
+    }
 
     suspend fun playback(): WebPlayback? = try {
         parsePlayback(getOptional("me/player"))

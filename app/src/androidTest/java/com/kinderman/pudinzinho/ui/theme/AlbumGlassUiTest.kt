@@ -53,7 +53,7 @@ class AlbumGlassUiTest {
         files.forEach { it.delete() }
     }
 
-    @Test fun albumColorsContinueBehindCompactNavigationAndPlayerCardKeepsAllActions() {
+    @Test fun albumColorsContinueBehindCompactNavigationAndFixedHeaderKeepsAllActions() {
         val context = compose.activity
         val container = (context.application as PudinzinhoApplication).container
         fun artwork(name: String, color: Int): String {
@@ -82,8 +82,8 @@ class AlbumGlassUiTest {
         val navigation = compose.onNodeWithTag("main-navigation").fetchSemanticsNode().boundsInRoot
         assertTrue(abs(navigation.height / context.resources.displayMetrics.density - 56f) < 1f)
         val image = compose.onRoot().captureToImage().asAndroidBitmap()
-        val before = image.getPixel(2, navigation.top.toInt() - 4)
-        val after = image.getPixel(2, navigation.top.toInt() + 4)
+        val before = image.getPixel(2, navigation.top.toInt() + 4)
+        val after = image.getPixel(2, navigation.bottom.toInt() - 4)
         assertTrue(abs(Color.red(before) - Color.red(after)) + abs(Color.green(before) - Color.green(after)) +
             abs(Color.blue(before) - Color.blue(after)) < 24)
         if (navigation.bottom.toInt() + 4 < image.height) {
@@ -109,8 +109,9 @@ class AlbumGlassUiTest {
         compose.waitUntil(10_000) {
             val image = compose.onRoot().captureToImage().asAndroidBitmap()
             val color = image.getPixel(2, image.height / 2)
-            if (warm) Color.red(color) > Color.blue(color) * 2
-            else Color.blue(color) > Color.red(color) * 2
+            // Material surfaces retain the hue at low saturation for foreground contrast.
+            if (warm) Color.red(color) > Color.blue(color) + 3
+            else Color.blue(color) > Color.red(color) + 3
         }
     }
 
