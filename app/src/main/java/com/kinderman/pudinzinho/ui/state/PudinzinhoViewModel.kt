@@ -259,9 +259,9 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         if (!synced.hasToken && state.value.partner != null) {
             logout()
         } else if (state.value.partner != null) {
-            container.player.acquire(this)
             refreshWebPlayback(force = true)
         }
+        container.player.acquire(this)
         playbackRefreshJob?.cancel()
         playbackRefreshJob = viewModelScope.launch {
             while (true) {
