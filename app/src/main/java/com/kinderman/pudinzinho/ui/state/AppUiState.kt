@@ -1,0 +1,40 @@
+package com.kinderman.pudinzinho.ui.state
+
+import com.kinderman.pudinzinho.core.LyricsDocument
+import com.kinderman.pudinzinho.core.Partner
+import com.kinderman.pudinzinho.data.spotify.MusicCollection
+import com.kinderman.pudinzinho.data.spotify.MusicPlaylist
+import com.kinderman.pudinzinho.data.spotify.MusicTrack
+
+data class AppUiState(
+    val partner: Partner? = null,
+    val restoring: Boolean = true,
+    val busy: Boolean = false,
+    val error: String? = null,
+    val searchResults: List<MusicTrack> = emptyList(),
+    val searching: Boolean = false,
+    val collection: MusicCollection = MusicCollection.Saved,
+    val sharedLikes: Boolean = false,
+    val transferringLikes: Boolean = false,
+    val queueDraft: List<MusicTrack> = emptyList(),
+    val catalogQuery: String = "",
+    val nextCursor: String? = null,
+    val catalogError: String? = null,
+    val selectedPlaylist: MusicPlaylist? = null,
+    val needsMusicAuthorization: Boolean = false,
+    val playbackDevice: String? = null,
+    val playbackDeviceId: String? = null,
+    val canControlWebPlayback: Boolean = false,
+    val canWebSeek: Boolean = false,
+    val canWebSkipNext: Boolean = false,
+    val canWebSkipPrevious: Boolean = false,
+    val playbackApiError: String? = null,
+    val playlists: List<MusicPlaylist> = emptyList(),
+    val loadingPlaylists: Boolean = false,
+    val lyrics: LyricsDocument? = null,
+    val lyricsTrackUri: String? = null,
+    val lyricsLoading: Boolean = false,
+    val lyricsError: String? = null,
+    val lyricOffsetMs: Long = 0,
+    val darkMode: Boolean = true,
+)

@@ -1,0 +1,101 @@
+package com.kinderman.pudinzinho.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import com.kinderman.pudinzinho.data.spotify.PlaybackState
+import com.kinderman.pudinzinho.ui.theme.AlbumArtwork
+
+@Composable
+fun ActionCard(title: String, subtitle: String, icon: ImageVector, onClick: () -> Unit) {
+    OutlinedCard(onClick = onClick, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
+        Row(
+            Modifier.padding(20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+fun MessageBanner(text: String, action: String, onAction: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = onAction) { Text(action) }
+        }
+    }
+}
+
+@Composable
+fun ConnectCard(login: () -> Unit) {
+    ActionCard("Conectar Spotify", "Entre com sua conta para continuar.", Icons.Rounded.MusicNote, login)
+}
+
+@Composable
+fun MiniPlayer(
+    state: PlaybackState,
+    toggle: () -> Unit,
+    canControl: Boolean = state.connected,
+    tint: Color = MaterialTheme.colorScheme.primaryContainer,
+    open: () -> Unit,
+) {
+    val sheen = MaterialTheme.colorScheme.onSurface
+    Surface(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(24.dp),
+        color = tint.copy(alpha = .4f),
+        border = BorderStroke(1.dp, sheen.copy(alpha = .12f)),
+        tonalElevation = 0.dp,
+    ) {
+        Row(
+            Modifier
+                .background(Brush.linearGradient(listOf(sheen.copy(alpha = .07f), sheen.copy(alpha = .015f))))
+                .clickable(onClick = open)
+                .padding(start = 12.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AlbumArtwork(state, size = 36.dp)
+            Column(Modifier.weight(1f).padding(12.dp)) {
+                Text(state.track?.title.orEmpty(), maxLines = 1, style = MaterialTheme.typography.titleSmall)
+                Text(state.track?.artist.orEmpty(), maxLines = 1, style = MaterialTheme.typography.bodySmall)
+            }
+            IconButton(onClick = toggle, enabled = canControl) {
+                Icon(
+                    if (state.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                    if (state.paused) "Reproduzir" else "Pausar",
+                )
+            }
+        }
+    }
+}
