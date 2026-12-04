@@ -9,7 +9,8 @@ Main language: Kotlin. Base guides: [Kotlin coding conventions](https://kotlinla
 - UpperCamelCase for types and for composables that return Unit; lowerCamelCase for functions, properties and locals; UPPER_SNAKE_CASE for constants.
 - Kotlin file names match their main declaration. Source paths match packages under the existing `src/main/java/` (or `kotlin/`) roots.
 - Private mutable Flow backing properties use `_state` / `_effect`; expose read-only flows.
-- Keep the naming of existing feature packages. If they break Android's lowercase convention, don't rename them in unrelated work.
+- Keep the feature/domain subpackage organization under `data/` and `ui/`, and mirror production packages in `src/test` and `src/androidTest`.
+- Prefer AndroidX KTX extensions (`toUri()`, `toColorInt()`, `SharedPreferences.edit { ... }`, `createBitmap`, `scale`, `withTranslation`) and `kotlinx.serialization` for bundled JSON models.
 
 ## Formatting and linting
 
