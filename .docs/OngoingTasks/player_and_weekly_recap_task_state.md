@@ -1,6 +1,6 @@
 # Player behavior, lyrics contributions and weekly recap - InDevReview
 
-- Date time: 2026-12-04 08:06 America/La_Paz
+- Date time: 2026-12-04 09:20 America/La_Paz
 - Task objective: Fixed player header, bottom auto-hiding controls, timed lyric fill, frosted sharing, mini-player gestures, reviewed LRCLIB contributions and a weekly couple recap.
 - Open questions: None. User selected Google login during setup, restricted to verified lyndsaym49@gmail.com and kindbarros@gmail.com; database only, no backend or Blaze activation.
 - Shared dependencies and references: D1. Existing Compose, coroutines, JUnit4 and AndroidX instrumented tests: UI and validation; confirmed in TECH_STACK and VALIDATION. D2. Existing LyricsTimeline, artworkFrostTexture and SpotifyRepository: reuse timing, frost and Spotify integration. D3. LRCLIB publishing contract: confirmed https://lrclib.net/docs.md and linked LRCGET challenge solver; SHA-256 proof of work and single-use publishing token. D4. Firebase project pudinzinho (841040865805): Google provider enabled, Android app registered (1:841040865805:android:2eb6f33ab8609a32ad4344), default Firestore database created in southamerica-east1 with deletion protection. Rules deployed and unauthenticated production reads verified 403. Billing disabled; no backend or Functions.
