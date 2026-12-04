@@ -68,10 +68,10 @@ internal suspend fun bitmapAlbumPalette(bitmap: Bitmap, dark: Boolean): AlbumPal
     withContext(Dispatchers.Default) {
         val software = if (bitmap.config == Bitmap.Config.HARDWARE)
             requireNotNull(bitmap.copy(Bitmap.Config.ARGB_8888, false)) else bitmap
-        val sample = Bitmap.createScaledBitmap(software, 32, 32, true)
+        val sample = Bitmap.createScaledBitmap(software, 64, 64, true)
         try {
-            val pixels = IntArray(32 * 32)
-            sample.getPixels(pixels, 0, 32, 0, 0, 32, 32)
+            val pixels = IntArray(64 * 64)
+            sample.getPixels(pixels, 0, 64, 0, 0, 64, 64)
             AlbumPalette.fromPixels(pixels, dark)
         } finally {
             if (sample !== software) sample.recycle()

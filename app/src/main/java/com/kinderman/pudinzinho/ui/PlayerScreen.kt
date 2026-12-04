@@ -8,6 +8,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
@@ -31,6 +32,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -121,7 +128,7 @@ fun PlayerScreen(state: AppUiState, playback: PlaybackState, positionMs: Long,
 
     Column(Modifier.fillMaxSize()) {
         PlayerCardHeader(state, playback, positionMs, collapsed, canControl, canSkipPrevious,
-            canSkipNext, toggle, previous, next, { collapsed = !collapsed }, openSettings)
+            canSkipNext, toggle, previous, next, { collapsed = !collapsed }, openSettings, canSeek, seek)
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp)) {
             if (maxWidth >= 840.dp) {
                 Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
@@ -163,7 +170,7 @@ private fun PlayerCardHeader(
     state: AppUiState, playback: PlaybackState, positionMs: Long, collapsed: Boolean,
     canControl: Boolean, canPrevious: Boolean, canNext: Boolean,
     toggle: () -> Unit, previous: () -> Unit, next: () -> Unit,
-    expand: () -> Unit, openSettings: () -> Unit,
+    expand: () -> Unit, openSettings: () -> Unit, canSeek: Boolean, seek: (Long) -> Unit,
 ) {
     val track = playback.track ?: return
     val ink = MaterialTheme.colorScheme.onSurface
@@ -194,6 +201,8 @@ private fun PlayerCardHeader(
                     }
                 }
             }
+            if (collapsed) GlassSeekBar(track.uri, positionMs, track.durationMs, canSeek, seek,
+                Modifier.padding(horizontal = 16.dp))
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = expand) {
                     Icon(if (collapsed) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
@@ -217,8 +226,6 @@ private fun TrackControls(playback: PlaybackState, positionMs: Long, toggle: () 
     largeCover: Boolean = false, showMetadata: Boolean = true) {
     val track = playback.track ?: return
     val context = LocalContext.current
-    var dragging by rememberSaveable(track.uri) { mutableStateOf(false) }
-    var scrubber by rememberSaveable(track.uri) { mutableFloatStateOf(0f) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (largeCover) playback.cover?.let { cover ->
             Image(cover.asImageBitmap(), "Capa de ${track.album}", Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(24.dp)))
@@ -239,20 +246,52 @@ private fun TrackControls(playback: PlaybackState, positionMs: Long, toggle: () 
         TextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(track.uri))) } }) {
             Text("Abrir no Spotify")
         }
-        Slider(value = if (dragging) scrubber else positionMs.toFloat().coerceAtMost(track.durationMs.toFloat()),
-            onValueChange = { dragging = true; scrubber = it },
-            onValueChangeFinished = { seek(scrubber.toLong()); dragging = false },
-            valueRange = 0f..track.durationMs.toFloat().coerceAtLeast(1f), enabled = canSeek)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(formatTime(positionMs), style = MaterialTheme.typography.labelSmall)
-            Text(formatTime(track.durationMs), style = MaterialTheme.typography.labelSmall)
-        }
+        GlassSeekBar(track.uri, positionMs, track.durationMs, canSeek, seek)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = previous, enabled = canSkipPrevious) { Icon(Icons.Rounded.SkipPrevious, "Música anterior") }
             FilledIconButton(onClick = toggle, enabled = canControl, modifier = Modifier.padding(horizontal = 20.dp).size(56.dp)) {
                 Icon(if (playback.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, if (playback.paused) "Reproduzir" else "Pausar")
             }
             IconButton(onClick = next, enabled = canSkipNext) { Icon(Icons.Rounded.SkipNext, "Próxima música") }
+        }
+    }
+}
+
+/** Material slider retains keyboard, TalkBack and drag behavior over a translucent glass track. */
+@Composable
+private fun GlassSeekBar(trackUri: String, positionMs: Long, durationMs: Long,
+    enabled: Boolean, seek: (Long) -> Unit, modifier: Modifier = Modifier) {
+    var dragging by remember(trackUri) { mutableStateOf(false) }
+    var scrubber by remember(trackUri) { mutableFloatStateOf(0f) }
+    val end = durationMs.coerceAtLeast(1).toFloat()
+    val value = (if (dragging) scrubber else positionMs.toFloat()).coerceIn(0f, end)
+    val ink = MaterialTheme.colorScheme.onSurface
+    Column(modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxWidth().height(8.dp)) {
+                val radius = CornerRadius(size.height / 2)
+                drawRoundRect(Brush.verticalGradient(listOf(ink.copy(alpha = .28f),
+                    ink.copy(alpha = .10f))), cornerRadius = radius)
+                drawRoundRect(ink.copy(alpha = if (enabled) .65f else .25f),
+                    size = Size(size.width * (value / end), size.height), cornerRadius = radius)
+                drawLine(ink.copy(alpha = .28f), Offset(4.dp.toPx(), 1.dp.toPx()),
+                    Offset(size.width - 4.dp.toPx(), 1.dp.toPx()), strokeWidth = 1.dp.toPx())
+            }
+            Slider(value = value, onValueChange = { dragging = true; scrubber = it },
+                onValueChangeFinished = { if (dragging) seek(scrubber.toLong()); dragging = false },
+                valueRange = 0f..end, enabled = enabled && durationMs > 0,
+                modifier = Modifier.fillMaxWidth().testTag("player-seek")
+                    .semantics { contentDescription = "Posição da música" },
+                colors = SliderDefaults.colors(activeTrackColor = Color.Transparent,
+                    inactiveTrackColor = Color.Transparent, disabledActiveTrackColor = Color.Transparent,
+                    disabledInactiveTrackColor = Color.Transparent, thumbColor = ink,
+                    activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(formatTime(value.toLong()), style = MaterialTheme.typography.labelSmall,
+                color = ink.copy(alpha = .7f))
+            Text("−" + formatTime((durationMs - value.toLong()).coerceAtLeast(0)),
+                style = MaterialTheme.typography.labelSmall, color = ink.copy(alpha = .7f))
         }
     }
 }

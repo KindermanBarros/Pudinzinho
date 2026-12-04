@@ -9,30 +9,50 @@ import kotlin.math.roundToInt
 data class AlbumPalette(val top: Int, val bottom: Int, val glow: Int) {
     companion object {
         fun fromPixels(pixels: IntArray, dark: Boolean): AlbumPalette {
-            val buckets = mutableMapOf<Int, Double>()
-            pixels.filter { it ushr 24 >= 128 }.forEach { color ->
-                val r = color shr 16 and 255
-                val g = color shr 8 and 255
-                val b = color and 255
-                val saturation = (max(r, max(g, b)) - min(r, min(g, b))) / 255.0
-                val key = (r shr 4 shl 8) or (g shr 4 shl 4) or (b shr 4)
-                buckets[key] = (buckets[key] ?: 0.0) + 1 + saturation * 2
-            }
-            fun rgb(key: Int) = opaque((key shr 8 and 15) * 16 + 8,
-                (key shr 4 and 15) * 16 + 8, (key and 15) * 16 + 8)
-            val ordered = buckets.entries.sortedByDescending { it.value }
-            val dominant = ordered.firstOrNull()?.key?.let(::rgb) ?: 0xFF71364D.toInt()
-            val secondary = ordered.drop(1).maxByOrNull { entry ->
-                val color = rgb(entry.key)
-                val distance = listOf(16, 8, 0).sumOf { shift ->
-                    val delta = (dominant shr shift and 255) - (color shr shift and 255)
-                    delta * delta
+            // Group shades of the same hue together: black borders and white lettering
+            // must not defeat a broad red/blue region split across many RGB buckets.
+            val opaquePixels = pixels.filter { it ushr 24 >= 128 }
+            val weights = DoubleArray(24)
+            val reds = DoubleArray(24)
+            val greens = DoubleArray(24)
+            val blues = DoubleArray(24)
+            opaquePixels.forEach { color ->
+                val r = (color shr 16 and 255) / 255.0
+                val g = (color shr 8 and 255) / 255.0
+                val b = (color and 255) / 255.0
+                val high = max(r, max(g, b))
+                val low = min(r, min(g, b))
+                val chroma = high - low
+                if (chroma > .08 && high > .12) {
+                    val hue = when (high) {
+                        r -> ((g - b) / chroma + 6) % 6
+                        g -> (b - r) / chroma + 2
+                        else -> (r - g) / chroma + 4
+                    }
+                    val bin = (hue * 4).toInt().coerceIn(0, 23)
+                    val weight = chroma * chroma
+                    weights[bin] += weight
+                    // Normalize brightness so dark artwork still produces ambient color.
+                    reds[bin] += r / high * weight
+                    greens[bin] += g / high * weight
+                    blues[bin] += b / high * weight
                 }
-                distance * entry.value
-            }?.key?.let(::rgb) ?: dominant
+            }
+            val winner = weights.indices.maxByOrNull { weights[it] } ?: 0
+            val dominant = if (weights[winner] > opaquePixels.size * .002) {
+                val weight = weights[winner]
+                opaque((reds[winner] / weight * 200).roundToInt(),
+                    (greens[winner] / weight * 200).roundToInt(),
+                    (blues[winner] / weight * 200).roundToInt())
+            } else if (opaquePixels.isNotEmpty()) {
+                fun average(shift: Int) = opaquePixels.map { it shr shift and 255 }.average().roundToInt()
+                opaque(average(16), average(8), average(0))
+            } else 0xFF71364D.toInt()
+            // A coherent tint avoids unrelated bright details muddying the background.
+            val secondary = dominant
             fun tone(color: Int, strength: Double): Int {
                 if (!dark) return mix(color, 0xFFFFFFFF.toInt(), strength)
-                var result = mix(0xFF090709.toInt(), color, strength)
+                var result = mix(0xFF080808.toInt(), color, strength)
                 while (luminance(result) > .07) result = mix(0xFF000000.toInt(), result, .9)
                 return result
             }

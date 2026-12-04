@@ -6,6 +6,26 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AlbumPaletteTest {
+    @Test fun darkBordersAndLetteringDoNotHideBroadRedShades() {
+        val pixels = IntArray(1000) { index -> when {
+            index < 600 -> 0xFF080808.toInt()
+            index < 700 -> 0xFFEAEAEA.toInt()
+            else -> (0xFF000000.toInt() or ((80 + index % 120) shl 16) or (25 shl 8) or 20)
+        } }
+        val palette = AlbumPalette.fromPixels(pixels, true)
+        assertTrue((palette.bottom shr 16 and 255) > (palette.bottom and 255) * 3)
+        assertTrue(AlbumPalette.luminance(palette.bottom) > AlbumPalette.luminance(palette.top))
+    }
+
+    @Test fun suppliedRawfearArtworkProducesDeepRedAmbientColor() {
+        val pixels = requireNotNull(javaClass.getResource("/rawfear-reference.rgb"))
+            .readText().lineSequence().filter { it.isNotBlank() }
+            .map { (0xFF000000L or it.toLong(16)).toInt() }.toList().toIntArray()
+        val palette = AlbumPalette.fromPixels(pixels, true)
+        assertTrue((palette.bottom shr 16 and 255) > (palette.bottom and 255) * 2)
+        assertTrue(AlbumPalette.luminance(palette.bottom) <= .071)
+    }
+
     @Test fun warmAndCoolAlbumsProduceDifferentAmbientTones() {
         val warm = AlbumPalette.fromPixels(intArrayOf(0xFFDD2828.toInt()), true)
         val cool = AlbumPalette.fromPixels(intArrayOf(0xFF2838DD.toInt()), true)
