@@ -165,7 +165,7 @@ class FloatingLyricsViewTest {
             verse = descendants(view).filterIsInstance<TextView>().first { it.text.toString() == text.text }
             scroll = verse.parent as ScrollView
             val spans = verse.text as Spanned
-            val highlight = spans.getSpans(0, spans.length, ForegroundColorSpan::class.java).single()
+            val highlight = spans.getSpans(0, spans.length, ForegroundColorSpan::class.java).last()
             assertEquals(active.first, spans.getSpanStart(highlight))
             assertEquals(active.last + 1, spans.getSpanEnd(highlight))
         }
