@@ -1,82 +1,222 @@
 package com.kinderman.pudinzinho.ui.home
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kinderman.pudinzinho.R
 import com.kinderman.pudinzinho.core.Couple
 import com.kinderman.pudinzinho.core.ListeningRank
 import com.kinderman.pudinzinho.core.WeeklyRecap
+import com.kinderman.pudinzinho.ui.components.memoryFrost
 import com.kinderman.pudinzinho.ui.state.AppUiState
+import com.kinderman.pudinzinho.ui.theme.Pixelify
 import java.text.DateFormat
 import java.util.Date
 
 @Composable
 internal fun WeeklyRecapPanel(state: AppUiState, refresh: () -> Unit) {
+    val dark = MaterialTheme.colorScheme.background.luminance() < .5f
     Column(
-        Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(
-            MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.secondaryContainer,
-        )), RoundedCornerShape(28.dp)).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        Modifier.fillMaxWidth().memoryFrost(RoundedCornerShape(28.dp), MaterialTheme.colorScheme.primary).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text(stringResource(R.string.recap_title), style = MaterialTheme.typography.headlineMedium)
-        Text(stringResource(R.string.recap_period), style = MaterialTheme.typography.titleMedium)
-        if (state.recapLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Couple.members.forEach { partner ->
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(partner.name, style = MaterialTheme.typography.titleLarge)
-                    val recap = state.weeklyRecaps[partner.spotifyId]
-                    if (recap == null) Text(stringResource(R.string.recap_awaiting_sync))
-                    else RecapStats(recap)
-                    state.recapSyncTimes[partner.spotifyId]?.takeIf { it > 0 }?.let {
-                        Text(stringResource(R.string.recap_updated,
-                            DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it))),
-                            style = MaterialTheme.typography.labelSmall)
-                    }
-                }
+        Box(
+            Modifier.clip(RoundedCornerShape(50))
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = .14f))
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+        ) {
+            Text(stringResource(R.string.recap_period), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.recap_title), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+            TextButton(onClick = refresh, enabled = !state.recapLoading) {
+                Text(stringResource(R.string.recap_refresh))
             }
         }
-        Text(stringResource(R.string.recap_coverage), style = MaterialTheme.typography.bodySmall)
-        state.recapError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        TextButton(onClick = refresh, enabled = !state.recapLoading) {
-            Text(stringResource(R.string.recap_refresh))
+        if (state.recapLoading) {
+            LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(50)))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Couple.members.forEach { partner ->
+                PartnerRecapCard(
+                    name = partner.name,
+                    recap = state.weeklyRecaps[partner.spotifyId],
+                    syncedAtMs = state.recapSyncTimes[partner.spotifyId] ?: 0L,
+                    loading = state.recapLoading,
+                    dark = dark,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        state.recapError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        Text(
+            stringResource(R.string.recap_coverage),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f),
+        )
+    }
+}
+
+@Composable
+private fun PartnerRecapCard(
+    name: String,
+    recap: WeeklyRecap?,
+    syncedAtMs: Long,
+    loading: Boolean,
+    dark: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier.clip(RoundedCornerShape(20.dp))
+            .background(Color.White.copy(alpha = if (dark) .06f else .48f))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f), RoundedCornerShape(20.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(name, style = MaterialTheme.typography.titleMedium.copy(fontFamily = Pixelify))
+            if (syncedAtMs > 0L) {
+                Text(
+                    stringResource(R.string.recap_updated,
+                        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(syncedAtMs))),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        when {
+            recap == null -> MutedRecapState(
+                icon = Icons.Rounded.Schedule,
+                message = stringResource(R.string.recap_awaiting_sync),
+                loading = loading,
+                dark = dark,
+            )
+            recap.playCount == 0 -> {
+                MetricTile(recap, dark)
+                MutedRecapState(
+                    icon = Icons.Rounded.MusicNote,
+                    message = stringResource(R.string.recap_empty),
+                    loading = false,
+                    dark = dark,
+                )
+            }
+            else -> {
+                MetricTile(recap, dark)
+                RankList(stringResource(R.string.recap_tracks), recap.tracks.take(3))
+                RankList(stringResource(R.string.recap_artists), recap.artists.take(3))
+            }
         }
     }
 }
 
 @Composable
-private fun RecapStats(recap: WeeklyRecap) {
-    Text(pluralStringResource(R.plurals.recap_play_count, recap.playCount, recap.playCount),
-        style = MaterialTheme.typography.titleMedium)
-    Text(pluralStringResource(R.plurals.recap_unique_tracks, recap.uniqueTracks, recap.uniqueTracks))
-    Text(stringResource(R.string.recap_minutes, recap.estimatedMinutes))
-    if (recap.playCount == 0) Text(stringResource(R.string.recap_empty))
-    else {
-        RankList(stringResource(R.string.recap_tracks), recap.tracks)
-        RankList(stringResource(R.string.recap_artists), recap.artists)
+private fun MetricTile(recap: WeeklyRecap, dark: Boolean) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = if (dark) .16f else .12f))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            pluralStringResource(R.plurals.recap_play_count, recap.playCount, recap.playCount),
+            style = MaterialTheme.typography.titleMedium.copy(fontFamily = Pixelify),
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+            pluralStringResource(R.plurals.recap_unique_tracks, recap.uniqueTracks, recap.uniqueTracks),
+            style = MaterialTheme.typography.labelSmall,
+        )
+        Text(
+            stringResource(R.string.recap_minutes, recap.estimatedMinutes),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun MutedRecapState(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    message: String,
+    loading: Boolean,
+    dark: Boolean,
+) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (dark) .35f else .55f))
+            .padding(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            if (loading) "…" else message,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
 @Composable
 private fun RankList(title: String, rows: List<ListeningRank>) {
-    Text(title, style = MaterialTheme.typography.titleSmall)
-    rows.forEachIndexed { index, rank ->
-        Text(stringResource(R.string.recap_rank, index + 1, rank.name, rank.plays),
-            style = MaterialTheme.typography.bodySmall)
+    if (rows.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        rows.forEachIndexed { index, rank ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(
+                    Modifier.size(18.dp).clip(RoundedCornerShape(6.dp)).background(
+                        if (index == 0) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.surfaceVariant,
+                    ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "${index + 1}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = Pixelify),
+                        color = if (index == 0) MaterialTheme.colorScheme.onPrimaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    rank.name,
+                    Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                Text(
+                    "${rank.plays}×",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }

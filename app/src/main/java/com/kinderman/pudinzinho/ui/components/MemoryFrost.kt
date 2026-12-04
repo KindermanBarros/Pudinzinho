@@ -19,21 +19,21 @@ import androidx.compose.ui.unit.dp
 internal fun Modifier.memoryFrost(shape: Shape, accent: Color = MaterialTheme.colorScheme.primary): Modifier {
     val dark = MaterialTheme.colorScheme.background.luminance() < .5f
     return clip(shape)
-        .background(Color.White.copy(alpha = if (dark) .09f else .62f))
+        .background(Color.White.copy(alpha = if (dark) .08f else .60f))
         .background(Brush.linearGradient(listOf(
-            Color.White.copy(alpha = if (dark) .08f else .20f),
-            accent.copy(alpha = .06f), Color.Transparent,
+            Color.White.copy(alpha = if (dark) .08f else .22f),
+            accent.copy(alpha = if (dark) .12f else .10f), Color.Transparent,
         )))
         .drawBehind {
             // A broad continuous falloff keeps the glow soft even on pre-blur Android versions.
             drawRect(Brush.radialGradient(
-                listOf(accent.copy(alpha = if (dark) .32f else .18f), Color.Transparent),
+                listOf(accent.copy(alpha = if (dark) .36f else .22f), Color.Transparent),
                 center = Offset(size.width * .15f, size.height * .2f),
                 radius = size.maxDimension * .9f,
             ))
         }
         .border(1.dp, Brush.linearGradient(listOf(
-            Color.White.copy(alpha = .38f), accent.copy(alpha = .20f),
+            Color.White.copy(alpha = .36f), accent.copy(alpha = .30f),
             Color.White.copy(alpha = .06f),
         )), shape)
 }
