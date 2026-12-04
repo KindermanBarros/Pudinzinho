@@ -4,8 +4,12 @@ kotlin = "2.4.21"
 compose = "2026.06.00"
 lifecycle = "2.11.1"
 nav3 = "1.2.2"
+credentials = "1.6.0"
 
 [libraries]
+credentials = { module = "androidx.credentials:credentials", version.ref = "credentials" }
+credentials-google = { module = "androidx.credentials:credentials-play-services-auth", version.ref = "credentials" }
+googleid = { module = "com.google.android.libraries.identity.googleid:googleid", version = "1.2.1" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "compose" }
 compose-ui = { module = "androidx.compose.ui:ui" }
 compose-tooling = { module = "androidx.compose.ui:ui-tooling" }

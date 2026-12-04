@@ -1,0 +1,13 @@
+{
+  "name": "pudinzinho-database-tests",
+  "private": true,
+  "type": "module",
+  "overrides": { "@grpc/grpc-js": "1.14.7" },
+  "scripts": {
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "6.0.0",
+    "firebase": "13.4.0"
+  }
+}
