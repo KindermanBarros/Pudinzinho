@@ -1,10 +1,18 @@
 # Player behavior, lyrics contributions and weekly recap - InDevReview
 
-- Date time: 2026-12-04 11:47 America/La_Paz
+- Date time: 2026-12-04 12:28 America/La_Paz
 - Task objective: Complete the player/lyrics/recap work, including audio-synced accent fill, more opaque controls, recovered Firebase recap sync, automatic cross-phone shared likes and separate Home cards.
 - Open questions: None. User selected Google login during setup, restricted to verified lyndsaym49@gmail.com and kindbarros@gmail.com; database only, no backend or Blaze activation. User approved the glow-sync proposal (VSync clock, speed/RTT fixes, audio route latency, Enhanced LRC and vocal cadence, 100 ms offset steps) and the vivid accent fill.
 - Shared dependencies and references: D1. Existing Compose, coroutines, JUnit4 and AndroidX instrumented tests: UI and validation; confirmed in TECH_STACK and VALIDATION. D2. Existing LyricsTimeline, artworkFrostTexture and SpotifyRepository: reuse timing, frost and Spotify integration. D3. LRCLIB publishing contract: confirmed https://lrclib.net/docs.md; SHA-256 proof of work and single-use publishing token. D4. Firebase project pudinzinho (841040865805): Google provider, Android app, Firestore in southamerica-east1; rules deployed, unauthenticated reads 403; billing disabled, no backend. D5. Credential Manager 1.6.0, googleid 1.2.1: Google account chooser. D6. @firebase/rules-unit-testing 6.0.0 and firebase 13.4.0: development-only emulator tests. D7. Android AudioManager, AudioDeviceInfo and AudioPlaybackCallback platform APIs: route/format/stream state for latency; existing platform, no dependency.
 - Sub-tasks:
+    - 10 Preserve instrumental boundaries in lyric timing - InDevReview
+        - Reproduce lost Enhanced LRC empty/end markers and late final-line fill. Preserve explicit vocal ends/rests, derive unmarked final-line cadence from nearby timestamped verses instead of track duration or a universal rate, and add core/player regression coverage. Verify required checks and adb capture, document estimated endings, append history and publish the review fix to the existing PR under the user's preceding upload instruction.
+        - Dependencies: Existing LrcParser, LyricsTimeline, PlayerScreen, JUnit4 and Compose tests; confirmed by source inspection. No new dependency.
+        - Technology and module changes: Changed :core lyric parsing/timeline and :app regression fixtures; existing stack only. README/design guide document end markers and local cadence estimates.
+        - Definition of done:
+            - [x] Explicit rests/end markers stop vocal fill and survive parsing; seeks/offsets retain correct progress.
+            - [x] Unmarked final-line fallback uses nearby cadence without stretching across the whole outro; word spans retain explicit timing.
+            - [x] Checks, screenshot and docs/history recorded; task returned to InDevReview.
     - 9 Publish validated implementation to PR 7 - InDevReview
         - User requested upload to the existing PR. Check ignored/sensitive paths, preserve configured Git identity, include reviewed UI evidence, commit code and docs with sign-off, rebase on latest origin/main, push the existing branch and update the PR description using GIT_STANDARDS. Verify remote head and CI start.
         - Dependencies: Existing Git/GitHub CLI authentication, PR 7 and completed sub-tasks 7/8; confirmed by git/gh inspection. No new dependency.
@@ -67,6 +75,8 @@
             - [x] Docs and history updated; developer handoff. No git action requested in the resumed session.
 
 ## Validation progress
+
+- Sub-task 10: user reported instrumental outros across most tracks. Five core regressions reproduced lost end/rest markers and fixed-rate outro drift; 44 core tests and 18 app unit tests pass. Lint, debug/test/release builds and all 94 instrumented tests pass on API 37; 15 PNG exports verified. [adb outro capture](../DesignSystem/Screenshots/player_instrumental_outro.png) inspected. Exact live-song/audio-route validation remains unavailable; line-only endings remain estimates. Skills: android-cli and testing-setup. README, PROJECT_CONTEXT and design guide updated.
 
 - Earlier checks passed 2026-12-04 (policy audit `.scratch/play_policy_insights_00ce4fd8-657e-4f12-9379-e8bb8680f254/compliance_report.md`, no published Play listing available): :core:test, :app:testDebugUnitTest, :app:lintDebug, debug/test/release builds, full connected suite.
 - Review fixes: CI failures were NavigationSmokeTest (scroll) and PlayerBehaviorTest (header height); both fixed. PR #7 run 47342600379 passed signing-checks, build and ui.
