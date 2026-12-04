@@ -20,21 +20,28 @@ object LrcParser {
         return lrc.lineSequence().flatMap { raw ->
             val matches = timestamp.findAll(raw).toList()
             val body = timestamp.replace(raw, "").trim()
-            val (text, spans) = parseWordSpans(body, offsetMs)
-            matches.asSequence().mapNotNull { match ->
+            matches.asSequence().flatMap { match ->
                 val seconds = match.groupValues[2].toLong()
-                if (seconds >= 60) return@mapNotNull null
+                if (seconds >= 60) return@flatMap emptySequence()
                 val millis = match.groupValues[3].padEnd(3, '0').take(3).toLongOrNull() ?: 0
-                LyricLine((match.groupValues[1].toLong() * 60_000 + seconds * 1_000 + millis + offsetMs).coerceAtLeast(0), text, spans)
+                val startMs = (match.groupValues[1].toLong() * 60_000 + seconds * 1_000 + millis + offsetMs).coerceAtLeast(0)
+                val (text, spans) = parseWordSpans(body, offsetMs, startMs)
+                val line = LyricLine(startMs, text, spans)
+                val endMarker = spans.lastOrNull()?.takeIf {
+                    it.charStart == it.charEnd && it.startMs > startMs
+                }
+                if (endMarker == null) sequenceOf(line)
+                else sequenceOf(line, LyricLine(endMarker.startMs, ""))
             }
         }.sortedBy { it.startMs }.distinct().toList()
     }
 
-    private fun parseWordSpans(body: String, offsetMs: Long): Pair<String, List<LyricWordSpan>> {
+    private fun parseWordSpans(body: String, offsetMs: Long, lineStartMs: Long): Pair<String, List<LyricWordSpan>> {
         val tags = wordTimestamp.findAll(body).toList()
         if (tags.isEmpty()) return body to emptyList()
-        val out = StringBuilder()
+        val out = StringBuilder(body.substring(0, tags.first().range.first).trim())
         val spans = mutableListOf<LyricWordSpan>()
+        if (out.isNotEmpty()) spans += LyricWordSpan(lineStartMs, 0, out.length)
         for (i in tags.indices) {
             val tag = tags[i]
             val seconds = tag.groupValues[2].toLong()
@@ -43,7 +50,10 @@ object LrcParser {
             val startMs = (tag.groupValues[1].toLong() * 60_000 + seconds * 1_000 + millis + offsetMs).coerceAtLeast(0)
             val segEnd = if (i + 1 < tags.size) tags[i + 1].range.first else body.length
             val segment = body.substring(tag.range.last + 1, segEnd).trim()
-            if (segment.isEmpty()) continue
+            if (segment.isEmpty()) {
+                if (out.isNotEmpty()) spans += LyricWordSpan(startMs, out.length, out.length)
+                continue
+            }
             if (out.isNotEmpty()) out.append(' ')
             val charStart = out.length
             out.append(segment)
@@ -112,7 +122,7 @@ object LyricsTimeline {
         }
         val weights = FloatArray(display.length) { charWeight(display[it]) }
         val totalWeight = weights.sum().coerceAtLeast(1f)
-        val maxVocalMs = (900L + (totalWeight * 145f).roundToLong()).coerceAtLeast(1_800L)
+        val maxVocalMs = estimatedVocalDuration(lines, index, totalWeight)
         val sungEnd = minOf(end, start + maxVocalMs)
         if (position >= sungEnd) return display.length.toFloat()
         val fraction = ((position - start).toDouble() / (sungEnd - start).coerceAtLeast(1L)).toFloat().coerceIn(0f, 1f)
@@ -146,6 +156,28 @@ object LyricsTimeline {
             acc += w
         }
         return weights.size.toFloat()
+    }
+
+    /**
+     * Estimates unmarked vocal duration from nearby verses, excluding explicit rests and long gaps.
+     * ponytail: line-only LRC cannot identify the exact vocal end; nearby cadence is still an estimate.
+     */
+    private fun estimatedVocalDuration(lines: List<LyricLine>, index: Int, weight: Float): Long {
+        val rates = (maxOf(0, index - 8) until index).mapNotNull { previous ->
+            val line = lines[previous]
+            val next = lines[previous + 1]
+            if (line.text.isBlank()) return@mapNotNull null
+            val markedEnd = line.spans.lastOrNull()?.takeIf { it.charStart == it.charEnd }?.startMs
+            if (markedEnd == null && next.text.isBlank()) return@mapNotNull null
+            val duration = (markedEnd ?: next.startMs) - line.startMs
+            if (duration !in 250L..10_000L) return@mapNotNull null
+            val previousWeight = line.text.sumOf { charWeight(it).toDouble() }
+            duration / previousWeight.coerceAtLeast(1.0)
+        }.sorted()
+        if (rates.isEmpty()) return (900L + (weight * 145f).roundToLong()).coerceAtLeast(1800L)
+        val middle = rates.size / 2
+        val rate = if (rates.size % 2 == 0) (rates[middle - 1] + rates[middle]) / 2 else rates[middle]
+        return (weight * rate).roundToLong().coerceAtLeast(250L)
     }
 
     private fun charWeight(c: Char): Float = when {
