@@ -61,4 +61,5 @@ Plan every task that modifies files before you edit anything. Questions and read
 
 | Task | File | Started |
 |---|---|---|
+| Unison word timing and line fallback | [Task state](OngoingTasks/unison_word_timing_task_state.md) | 2026-12-04 12:47 America/La_Paz |
 | Player behavior, contributions and weekly recap | [Task state](OngoingTasks/player_and_weekly_recap_task_state.md) | 2026-12-04 06:12 America/La_Paz |

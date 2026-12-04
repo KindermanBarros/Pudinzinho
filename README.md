@@ -11,7 +11,7 @@ O primeiro Pudinzinho foi criado por Kinderman; o segundo, pela Lyndsay. Este é
 - Reconhecimento das duas contas predefinidas depois de consultar `/me`.
 - Spotify App Remote **real**, versão 0.8.0: reprodução, pausa, navegação, busca de posição e reconexão pelo ciclo de vida.
 - Busca de músicas e biblioteca com paginação, incluindo playlists colaborativas retornadas pelo Spotify.
-- Letras LRCLIB com alternativa lyrics.ovh. Parser LRC, relógio monotônico, destaque por linha, rolagem automática, navegação manual e ajuste de tempo por faixa.
+- Letras Unison por ID Spotify (TTML), depois LRCLIB (Lyricsfile/YAML ou LRC) e lyrics.ovh. Tempos por palavra quando fornecidos; destaque por verso quando só há tempos por linha. Relógio monotônico, rolagem automática e ajuste por faixa. [Fontes e formatos](.docs/Lyrics/lyrics_sources.md).
 - GitHub Actions: testes, lint, APK debug e testes de interface com capturas.
 
 ## Contas
@@ -109,10 +109,10 @@ Se a API não encontrar um dispositivo, os comandos compatíveis tentam a conex�
 
 O fundo do player usa cópias da própria capa, distorcidas e desfocadas, com movimento lento, transição entre álbuns e contraste para leitura. Sem capa, usa um fundo neutro. A capa permanece no card de letras; compartilhar/configurações ficam nesse card, e a barra superior sai da tela do player. Mini-player e navegação compacta usam vidro translúcido sobre o mesmo fundo.
 
-Os controles inferiores usam 78% de opacidade no tema escuro e 84% no claro; desaparecem após 5 segundos sem interação ou ao rolar para baixo e voltam ao rolar para cima. O cabeçalho fixo exibe título, artista e álbum. A letra usa relógio por quadro, posição/velocidade reais, tempos por palavra Enhanced LRC quando disponíveis e cadência estimada nas demais letras. O brilho deixa as letras em destaque colorido; pausas LRC aparecem como `...`. A latência da saída de áudio é estimada, com ajuste manual de 100 ms. O mini-player avança ao deslizar para a esquerda e volta à faixa anterior ao deslizar para a direita.
+Os controles inferiores usam 78% de opacidade no tema escuro e 84% no claro; desaparecem após 5 segundos sem interação ou ao rolar para baixo e voltam ao rolar para cima. O cabeçalho fixo exibe título, artista e álbum. A letra usa relógio por quadro e posição/velocidade reais. TTML, Lyricsfile e Enhanced LRC usam os tempos fornecidos; letras só por linha destacam o verso inteiro, sem inventar tempos por palavra. O brilho deixa as letras em destaque colorido; pausas aparecem como `...`. A latência de áudio continua estimada, com ajuste manual de 100 ms. O mini-player avança ao deslizar à esquerda e volta à faixa anterior à direita.
 
 O cartão PNG usa o mesmo shader de fundo em um quadro fixo, com alternativa fosca sem capa. Contribuições de letra aceitam texto e tempos LRC opcionais: adicionar, revisar e enviar ao LRCLIB. Os rascunhos persistem no aparelho; falhas de envio permitem tentar novamente.
 
-Intervalos instrumentais respeitam linhas LRC vazias e marcadores de fim do Enhanced LRC: o brilho para no fim do vocal e o intervalo aparece como `...`, inclusive no encerramento da faixa. Sem um marcador explícito, a duração cantada é estimada pela cadência das linhas anteriores; o áudio não é analisado para detectar voz.
+Intervalos instrumentais respeitam os fins de palavra/verso e marcadores vazios fornecidos. O preenchimento para no fim informado e o intervalo aparece como `...`, inclusive no encerramento da faixa. Sem fim explícito, usa-se o próximo tempo disponível; a cadência cantada não é estimada e o áudio não é analisado. Letras Unison levam links da fonte e do colaborador no player, na janela flutuante e no compartilhamento.
 
 A página inicial separa o estado de sincronização, o resumo da semana e os dados de cada pessoa em cartões de largura inteira. Google e Spotify correspondentes, conectados nos dois celulares, sincronizam a semana e os IDs das curtidas pelo Firestore (`pudinzinho`, `southamerica-east1`) ao abrir, a cada 5 minutos em primeiro plano e por “Sincronizar agora”. Uma falha do Spotify permite tentar o Firebase com dados salvos. “Nossas” cruza as curtidas recebidas automaticamente; exportar/importar arquivos continua disponível. Na biblioteca, cada cartão usa a própria capa ([guia de design](.docs/DesignSystem/design_guide.md)). Sem backend próprio ou billing.
