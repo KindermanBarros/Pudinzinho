@@ -88,6 +88,8 @@
 
 ## Next steps
 
+- Subsequent source upgrade: [Unison and LRCLIB word timing](unison_word_timing_task_state.md) replaces the earlier estimated-vocal-cadence display with source word timing and honest line fallback; this record retains the prior review/check history.
+
 - Codex resumed 2026-12-04: complete sub-task 7 using the existing dependencies, add accent/offset UI regression coverage, inspect audio monitoring assumptions, run VALIDATION and capture adb screenshots. Preserve unrelated work; no git mutations requested in this session.
 
 - Developer review: install the signed debug APK on both phones, verify Google/Spotify account mapping, tap “Sincronizar agora”, check both weekly recaps and the “Nossas” intersection, and evaluate lyric timing on actual audio routes. Only developer approval moves this task to Done. User subsequently requested publishing the changes to [PR 7](https://github.com/KindermanBarros/Pudinzinho/pull/7); signed-off code/docs and versioned screenshots are included in this handoff.
