@@ -50,7 +50,7 @@ class SpotifyRepository(
         }
     }
 
-    suspend fun playback(force: Boolean = false): WebPlayback? = playbackMutex.withLock {
+    suspend fun playback(force: Boolean = true): WebPlayback? = playbackMutex.withLock {
         val startedMs = elapsedRealtime()
         if (!force && lastPlaybackAtMs != Long.MIN_VALUE && startedMs - lastPlaybackAtMs < 2_000L) {
             return@withLock cachedPlayback
