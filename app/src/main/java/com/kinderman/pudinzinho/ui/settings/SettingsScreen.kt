@@ -25,6 +25,7 @@ import com.kinderman.pudinzinho.core.Couple
 import com.kinderman.pudinzinho.ui.components.ActionCard
 import com.kinderman.pudinzinho.ui.floating.FloatingLyricsSettings
 import com.kinderman.pudinzinho.ui.state.AppUiState
+import com.kinderman.pudinzinho.ui.home.AccountSetupCard
 
 @Composable
 fun SettingsScreen(
@@ -37,6 +38,8 @@ fun SettingsScreen(
     clearSharedLikes: () -> Unit = {},
     exportLikes: ((String) -> Unit) -> Unit = {},
     importLikes: (String) -> Unit = {},
+    googleLogin: () -> Unit = {},
+    googleLogout: () -> Unit = {},
 ) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -51,12 +54,7 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (state.partner == null) {
-            Button(onClick = login) { Text("Conectar Spotify") }
-        } else {
-            OutlinedButton(onClick = login) { Text("Atualizar acesso ao Spotify") }
-            OutlinedButton(onClick = logout) { Text("Desconectar Spotify") }
-        }
+        AccountSetupCard(state, googleLogin, googleLogout, login, logout)
         HorizontalDivider()
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

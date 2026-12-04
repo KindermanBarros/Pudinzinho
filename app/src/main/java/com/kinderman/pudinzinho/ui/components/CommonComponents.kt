@@ -1,8 +1,8 @@
 package com.kinderman.pudinzinho.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,8 +21,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -68,9 +72,15 @@ fun MiniPlayer(
     toggle: () -> Unit,
     canControl: Boolean = state.connected,
     tint: Color = MaterialTheme.colorScheme.primaryContainer,
+    next: () -> Unit = {},
+    previous: () -> Unit = {},
+    canSkipNext: Boolean = canControl,
+    canSkipPrevious: Boolean = canControl,
     open: () -> Unit,
 ) {
     val sheen = MaterialTheme.colorScheme.onSurface
+    val onNext by rememberUpdatedState(next)
+    val onPrevious by rememberUpdatedState(previous)
     Surface(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).memoryFrost(RoundedCornerShape(24.dp), tint),
         shape = RoundedCornerShape(24.dp),
@@ -80,6 +90,18 @@ fun MiniPlayer(
     ) {
         Row(
             Modifier
+                .testTag("mini-player")
+                .pointerInput(canSkipNext, canSkipPrevious) {
+                    var distance = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { distance = 0f },
+                        onDragCancel = { distance = 0f },
+                        onDragEnd = {
+                            if (distance > 56.dp.toPx() && canSkipNext) onNext()
+                            else if (distance < -56.dp.toPx() && canSkipPrevious) onPrevious()
+                        },
+                    ) { change, amount -> change.consume(); distance += amount }
+                }
                 .background(Brush.linearGradient(listOf(sheen.copy(alpha = .07f), sheen.copy(alpha = .015f))))
                 .clickable(onClick = open)
                 .padding(start = 12.dp, end = 4.dp),

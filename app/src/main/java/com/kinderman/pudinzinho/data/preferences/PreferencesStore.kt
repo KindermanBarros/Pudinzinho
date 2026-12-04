@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.kinderman.pudinzinho.core.OverlayBounds
+import com.kinderman.pudinzinho.core.LyricsContribution
 
 /** Typed wrapper over app preferences so UI and services do not hardcode preference keys. */
 class PreferencesStore(
@@ -22,6 +23,18 @@ class PreferencesStore(
         }
 
     fun lyricOffsetMs(trackUri: String): Long = raw.getLong("$KEY_OFFSET_PREFIX$trackUri", 0L)
+
+    fun lyricDraft(trackUri: String) = LyricsContribution(
+        raw.getString("lyric-draft-plain:$trackUri", "").orEmpty(),
+        raw.getString("lyric-draft-synced:$trackUri", "").orEmpty(),
+    )
+
+    fun saveLyricDraft(trackUri: String, draft: LyricsContribution) {
+        raw.edit {
+            putString("lyric-draft-plain:$trackUri", draft.plain)
+            putString("lyric-draft-synced:$trackUri", draft.synced)
+        }
+    }
 
     fun setLyricOffsetMs(trackUri: String, offsetMs: Long) {
         raw.edit { putLong("$KEY_OFFSET_PREFIX$trackUri", offsetMs) }
