@@ -79,10 +79,11 @@ internal fun WeeklyRecapPanel(state: AppUiState, refresh: () -> Unit) {
                 PartnerRecapCard(
                     name = partner.name,
                     recap = state.weeklyRecaps[partner.spotifyId],
-                    syncedAtMs = state.recapSyncTimes[partner.spotifyId] ?: 0L,
+                    syncedAtMs = state.recapSyncTimes[partner.spotifyId] ?: 0,
+                    lastPlayed = state.lastPlayedByPartner[partner.spotifyId],
                     loading = state.recapLoading,
-                    dark = dark,
-                    modifier = Modifier.fillMaxWidth().testTag("recap-${partner.spotifyId}"),
+                    dark = state.darkMode,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
@@ -94,6 +95,7 @@ private fun PartnerRecapCard(
     name: String,
     recap: WeeklyRecap?,
     syncedAtMs: Long,
+    lastPlayed: com.kinderman.pudinzinho.core.LastPlayedTrack?,
     loading: Boolean,
     dark: Boolean,
     modifier: Modifier = Modifier,
@@ -131,6 +133,16 @@ private fun PartnerRecapCard(
                 )
             }
             else -> {
+                lastPlayed?.let { track ->
+                    Text(
+                        "${stringResource(R.string.recap_last_played)}: ${track.title}" +
+                            if (track.artist.isNotBlank()) " — ${track.artist}" else "",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 MetricTile(recap, dark)
                 RankList(stringResource(R.string.recap_tracks), recap.tracks.take(3))
                 RankList(stringResource(R.string.recap_artists), recap.artists.take(3))

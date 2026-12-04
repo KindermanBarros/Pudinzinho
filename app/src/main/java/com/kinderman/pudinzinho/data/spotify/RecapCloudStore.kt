@@ -3,6 +3,7 @@ package com.kinderman.pudinzinho.data.spotify
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.kinderman.pudinzinho.core.Couple
+import com.kinderman.pudinzinho.core.LastPlayedTrack
 import com.kinderman.pudinzinho.core.ListeningPlay
 import com.kinderman.pudinzinho.core.WeeklyRecap
 import com.kinderman.pudinzinho.data.auth.GoogleAuth
@@ -142,6 +143,42 @@ class RecapCloudStore(
         val values = JSONArray(preferences.getString("cloud-known:$accountId", "[]"))
         (0 until values.length()).map { values.getString(it) }.toSet()
     }.getOrDefault(emptySet())
+
+    suspend fun uploadLastPlayed(accountId: String, track: LastPlayedTrack) = mutex.withLock {
+        require(auth.session.value?.partner?.spotifyId == accountId)
+        val token = auth.accessToken()
+        val fields = JSONObject()
+            .put("trackUri", string(track.trackUri.take(200)))
+            .put("title", string(track.title.take(200)))
+            .put("artist", string(track.artist.take(200)))
+            .put("album", string(track.album.take(200)))
+            .put("observedAt", timestamp(Instant.ofEpochMilli(track.observedAtMs).toString()))
+        val writes = JSONArray().put(
+            JSONObject()
+                .put("update", JSONObject().put("name", "$root/lastPlayed/$accountId").put("fields", fields))
+                .put("updateTransforms", transform("updatedAt"))
+        )
+        request("$base:commit", "POST", JSONObject().put("writes", writes), token)
+    }
+
+    suspend fun fetchLastPlayed(accountId: String): LastPlayedTrack? {
+        val token = auth.accessToken()
+        val body = try {
+            request("$base/lastPlayed/$accountId", "GET", null, token)
+        } catch (error: HttpFailure) {
+            if (error.status == 404) return null
+            throw error
+        }
+        val fields = JSONObject(body).optJSONObject("fields") ?: return null
+        val uri = fields.optJSONObject("trackUri")?.optString("stringValue").orEmpty()
+        val title = fields.optJSONObject("title")?.optString("stringValue").orEmpty()
+        if (uri.isBlank() || title.isBlank()) return null
+        val artist = fields.optJSONObject("artist")?.optString("stringValue").orEmpty()
+        val album = fields.optJSONObject("album")?.optString("stringValue").orEmpty()
+        val observedAt = fields.optJSONObject("observedAt")?.optString("timestampValue")
+            ?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() } ?: 0L
+        return LastPlayedTrack(uri, title, artist, album, observedAt)
+    }
 
     private fun metadataWrite(accountId: String) = JSONObject()
         .put("update", JSONObject().put("name", "$root/recaps/$accountId").put("fields", JSONObject()))
