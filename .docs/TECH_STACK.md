@@ -26,3 +26,5 @@ Windows commands: `./gradlew.bat :app:assembleDebug`, `./gradlew.bat :app:assemb
 Checks: [VALIDATION](VALIDATION.md). Signing and setup details: [README](../README.md).
 
 Music sharing uses Android Sharesheet/FileProvider and Canvas; floating lyrics use WindowManager TYPE_APPLICATION_OVERLAY and a special-use foreground service with notification controls. No new third-party dependencies.
+
+Player fluid artwork uses platform AGSL RuntimeShader (API 33+) followed by RenderEffect Gaussian blur; API 26-32 uses the same moving-layer/twist/Gaussian pipeline on a small CPU buffer. Native APIs only, no new dependencies. Material roles use the existing album extraction and AndroidX ColorUtils.

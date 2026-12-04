@@ -107,4 +107,4 @@ O X fecha apenas a janela flutuante. O modo permanece ativo e a notificação pe
 
 Se a API não encontrar um dispositivo, os comandos compatíveis tentam a conexão do SDK antes de mostrar erro. A recuperação automática é silenciosa; a autorização do Spotify só abre pela ação explícita de conectar.
 
-O fundo acompanha as cores da capa com transições suaves e tons legíveis. A capa permanece no card de letras; compartilhar/configurações ficam nesse card, e a barra superior sai da tela do player. Mini-player e navegação compacta usam vidro translúcido sobre o mesmo fundo.
+O fundo do player usa cópias da própria capa, distorcidas e desfocadas, com movimento lento, transição entre álbuns e contraste para leitura. Sem capa, usa um fundo neutro. A capa permanece no card de letras; compartilhar/configurações ficam nesse card, e a barra superior sai da tela do player. Mini-player e navegação compacta usam vidro translúcido sobre o mesmo fundo.
