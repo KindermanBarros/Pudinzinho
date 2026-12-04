@@ -22,6 +22,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.kinderman.pudinzinho.R
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.kinderman.pudinzinho.data.spotify.SharedLikesStore
@@ -74,7 +76,7 @@ fun SharedLikesSettings(
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Nossas curtidas", style = MaterialTheme.typography.titleMedium)
         Text(
-            "Compartilhe um arquivo com os IDs das músicas curtidas, sem senhas ou tokens. Importe apenas o arquivo recebido da outra pessoa. Atualize-o quando quiser renovar a comparação.",
+            stringResource(R.string.likes_sync_settings),
             style = MaterialTheme.typography.bodySmall,
         )
         OutlinedButton(

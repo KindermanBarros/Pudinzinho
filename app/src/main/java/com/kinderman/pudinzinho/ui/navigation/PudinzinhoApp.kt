@@ -282,6 +282,7 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                             Screen.Memories -> MemoriesScreen { entry -> model.playFromPosition(entry) }
                                             Screen.Player -> {
                                                 val position by model.position.collectAsStateWithLifecycle()
+                                                val audioProfile by model.audioProfile.collectAsStateWithLifecycle()
                                                 PlayerScreen(
                                                     state,
                                                     displayPlayback,
@@ -296,6 +297,7 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                                     model::seekToLyric,
                                                     openSettings = { navigate(Screen.Settings) },
                                                     addLyrics = model::beginLyricsContribution,
+                                                    audioProfile = audioProfile,
                                                 )
                                                 state.contribution?.let {
                                                     LyricsContributionDialog(it, model::editLyricsContribution,

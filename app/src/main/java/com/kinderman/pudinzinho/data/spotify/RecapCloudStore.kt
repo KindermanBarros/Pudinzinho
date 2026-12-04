@@ -10,6 +10,7 @@ import com.kinderman.pudinzinho.data.network.HttpFailure
 import com.kinderman.pudinzinho.data.network.awaitText
 import com.kinderman.pudinzinho.data.network.identify
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.withLock
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -35,7 +36,12 @@ class RecapCloudStore(
     suspend fun sync(accountId: String, nowMs: Long) = mutex.withLock {
         require(auth.session.value?.partner?.spotifyId == accountId)
         val token = auth.accessToken()
-        for (member in Couple.members) fetchUpdates(member.spotifyId, nowMs, token)
+        var downloadFailure: Exception? = null
+        for (member in Couple.members) {
+            try { fetchUpdates(member.spotifyId, nowMs, token) }
+            catch (error: CancellationException) { throw error }
+            catch (error: Exception) { if (downloadFailure == null) downloadFailure = error }
+        }
         val plays = history.read(accountId, nowMs)
         val known = readKnown(accountId).intersect(plays.map(::eventId).toSet()).toMutableSet()
         val pending = plays.filter { eventId(it) !in known }
@@ -62,6 +68,7 @@ class RecapCloudStore(
             JSONObject().put("writes", JSONArray().put(metadataWrite(accountId))), token)
         history.merge(accountId, emptyList(), nowMs)
         deleteOldObservations(accountId, nowMs, token)
+        downloadFailure?.let { throw it }
     }
 
     private suspend fun fetchUpdates(accountId: String, nowMs: Long, token: String) {

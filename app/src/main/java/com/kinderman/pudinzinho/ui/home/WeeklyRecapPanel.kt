@@ -1,7 +1,6 @@
 package com.kinderman.pudinzinho.ui.home
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,10 +22,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kinderman.pudinzinho.R
@@ -43,26 +42,39 @@ import java.util.Date
 internal fun WeeklyRecapPanel(state: AppUiState, refresh: () -> Unit) {
     val dark = MaterialTheme.colorScheme.background.luminance() < .5f
     Column(
-        Modifier.fillMaxWidth().memoryFrost(RoundedCornerShape(28.dp), MaterialTheme.colorScheme.primary).padding(20.dp),
+        Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Box(
-            Modifier.clip(RoundedCornerShape(50))
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = .14f))
-                .padding(horizontal = 10.dp, vertical = 4.dp),
+        Column(
+            Modifier.fillMaxWidth().memoryFrost(RoundedCornerShape(28.dp),
+                MaterialTheme.colorScheme.primary).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(stringResource(R.string.recap_period), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.recap_title), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-            TextButton(onClick = refresh, enabled = !state.recapLoading) {
-                Text(stringResource(R.string.recap_refresh))
+            Box(
+                Modifier.clip(RoundedCornerShape(50))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = .14f))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Text(stringResource(R.string.recap_period), style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary)
             }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.recap_title), style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.weight(1f))
+                TextButton(onClick = refresh, enabled = !state.recapLoading) {
+                    Text(stringResource(R.string.recap_refresh))
+                }
+            }
+            if (state.recapLoading) {
+                LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(50)))
+            }
+            state.recapError?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+            Text(stringResource(R.string.recap_coverage), style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (state.recapLoading) {
-            LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(50)))
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Couple.members.forEach { partner ->
                 PartnerRecapCard(
                     name = partner.name,
@@ -70,16 +82,10 @@ internal fun WeeklyRecapPanel(state: AppUiState, refresh: () -> Unit) {
                     syncedAtMs = state.recapSyncTimes[partner.spotifyId] ?: 0L,
                     loading = state.recapLoading,
                     dark = dark,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth().testTag("recap-${partner.spotifyId}"),
                 )
             }
         }
-        state.recapError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-        Text(
-            stringResource(R.string.recap_coverage),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f),
-        )
     }
 }
 
@@ -93,10 +99,8 @@ private fun PartnerRecapCard(
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier.clip(RoundedCornerShape(20.dp))
-            .background(Color.White.copy(alpha = if (dark) .06f else .48f))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f), RoundedCornerShape(20.dp))
-            .padding(14.dp),
+        modifier.memoryFrost(RoundedCornerShape(28.dp), MaterialTheme.colorScheme.primary)
+            .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {

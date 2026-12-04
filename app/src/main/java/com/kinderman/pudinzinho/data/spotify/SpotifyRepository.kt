@@ -17,7 +17,11 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 
-class SpotifyRepository(private val auth: SpotifyAuth, private val http: OkHttpClient) {
+class SpotifyRepository(
+    private val auth: SpotifyAuth,
+    private val http: OkHttpClient,
+    private val elapsedRealtime: () -> Long = SystemClock::elapsedRealtime,
+) {
     private var retryAtMs = 0L
 
     /** Spotify exposes a bounded recent history; callers retain observations across refreshes. */
@@ -38,11 +42,14 @@ class SpotifyRepository(private val auth: SpotifyAuth, private val http: OkHttpC
         }
     }
 
-    suspend fun playback(): WebPlayback? = try {
-        parsePlayback(getOptional("me/player"))
-    } catch (e: HttpFailure) {
-        if (e.status != 403 || !auth.hasScope("user-read-currently-playing")) throw e
-        currentlyPlaying()
+    suspend fun playback(): WebPlayback? {
+        val startedMs = elapsedRealtime()
+        return try {
+            parsePlayback(getOptional("me/player"), startedMs)
+        } catch (e: HttpFailure) {
+            if (e.status != 403 || !auth.hasScope("user-read-currently-playing")) throw e
+            currentlyPlaying()
+        }
     }
 
     suspend fun track(uri: String): MusicTrack? {
@@ -51,17 +58,28 @@ class SpotifyRepository(private val auth: SpotifyAuth, private val http: OkHttpC
         return getOptional("tracks/$id")?.let(::parseTrack)
     }
 
-    suspend fun currentlyPlaying(): WebPlayback? = parsePlayback(getOptional("me/player/currently-playing"))
+    suspend fun currentlyPlaying(): WebPlayback? {
+        val startedMs = elapsedRealtime()
+        return parsePlayback(getOptional("me/player/currently-playing"), startedMs)
+    }
 
-    private fun parsePlayback(item: JSONObject?): WebPlayback? = item?.let {
+    private fun parsePlayback(item: JSONObject?, startedMs: Long): WebPlayback? = item?.let {
+        val arrivedMs = elapsedRealtime()
+        val rttHalfMs = ((arrivedMs - startedMs) / 2L).coerceIn(0L, 1_500L)
         val device = it.optJSONObject("device")
         val disallows = it.optJSONObject("actions")?.optJSONObject("disallows")
+        val track = it.optJSONObject("item")?.let(::parseTrack)
+        val playing = it.optBoolean("is_playing")
+        val rawProgress = it.optLong("progress_ms", 0).coerceAtLeast(0)
+        val adjustedProgress = if (playing) {
+            (rawProgress + rttHalfMs).let { p -> if (track != null && track.durationMs > 0) p.coerceAtMost(track.durationMs) else p }
+        } else rawProgress
         WebPlayback(
-            track = it.optJSONObject("item")?.let(::parseTrack),
-            playing = it.optBoolean("is_playing"),
-            progressMs = it.optLong("progress_ms", 0).coerceAtLeast(0),
+            track = track,
+            playing = playing,
+            progressMs = adjustedProgress,
             deviceName = device?.optString("name")?.takeIf(String::isNotBlank),
-            observedAtMs = SystemClock.elapsedRealtime(),
+            observedAtMs = arrivedMs,
             canSeek = disallows?.optBoolean("seeking") != true,
             canSkipNext = disallows?.optBoolean("skipping_next") != true,
             canSkipPrevious = disallows?.optBoolean("skipping_prev") != true,

@@ -29,6 +29,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.testTag
+import com.kinderman.pudinzinho.ui.components.memoryFrost
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -74,6 +78,27 @@ fun HomeScreen(
         if (state.partner == null ||
             GoogleAccountPolicy.partner(state.googleEmail, true, "google.com") != state.partner) {
             AccountSetupCard(state, googleLogin, googleLogout, login, spotifyLogout)
+        }
+        if (state.partner != null) {
+            Column(
+                Modifier.fillMaxWidth().testTag("home-sync-card")
+                    .memoryFrost(RoundedCornerShape(28.dp), MaterialTheme.colorScheme.primary)
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(stringResource(R.string.home_sync_title), style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(if (state.googleEmail == null) R.string.home_sync_google_required
+                    else R.string.home_sync_ready), style = MaterialTheme.typography.bodySmall)
+                state.googleEmail?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
+                Text(stringResource(R.string.google_sync_disclosure), style = MaterialTheme.typography.bodySmall)
+                if (state.likesSyncLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text(stringResource(if (state.likesCloudSynced) R.string.home_likes_synced
+                    else R.string.home_likes_pending), style = MaterialTheme.typography.labelMedium)
+                state.likesSyncError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = refreshRecap, enabled = !state.recapLoading && !state.likesSyncLoading) {
+                    Text(stringResource(R.string.home_sync_refresh))
+                }
+            }
         }
         if (state.partner != null) WeeklyRecapPanel(state, refreshRecap)
         Card(

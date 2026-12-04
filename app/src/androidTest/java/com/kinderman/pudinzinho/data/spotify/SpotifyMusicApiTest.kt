@@ -35,15 +35,18 @@ class SpotifyMusicApiTest {
     private val store = SecureStore(context)
     private val requests = mutableListOf<Request>()
     private val responses = ArrayDeque<Pair<Int, String>>()
+    private var elapsedMs = 1000L
+    private var roundTripMs = 0L
     private val http = OkHttpClient.Builder().addInterceptor(Interceptor { chain ->
         requests += chain.request()
         val (status, body) = responses.removeFirst()
+        elapsedMs += roundTripMs
         Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
             .code(status).message("Fixture").header("Retry-After", "60")
             .body(body.toResponseBody("application/json".toMediaType())).build()
     }).build()
     private val auth = SpotifyAuth(store, http, "0".repeat(32))
-    private val api = SpotifyRepository(auth, http)
+    private val api = SpotifyRepository(auth, http, elapsedRealtime = { elapsedMs })
     private val track = """{"type":"track","uri":"spotify:track:abc","name":"Nossa música","duration_ms":180000,"artists":[{"name":"Artista"}],"album":{"name":"Álbum","images":[{"url":"https://example.com/cover.jpg"}]}}"""
 
     @Before fun setup() {
@@ -136,6 +139,21 @@ class SpotifyMusicApiTest {
         responses += 200 to """{"item":$track,"is_playing":false,"progress_ms":2000}"""
         assertEquals(2_000L, api.playback()?.progressMs)
         assertEquals("/v1/me/player/currently-playing", requests.last().url.encodedPath)
+    }
+
+    @Test fun playbackCompensatesHalfRoundTripOnlyWhilePlayingAndClampsToTrackEnd() = runBlocking {
+        roundTripMs = 400
+        responses += 200 to """{"item":$track,"progress_ms":42000,"is_playing":true}"""
+        val playing = requireNotNull(api.playback())
+        assertEquals(42_200L, playing.progressMs)
+        assertEquals(1400L, playing.observedAtMs)
+        responses += 200 to """{"item":$track,"progress_ms":42000,"is_playing":false}"""
+        assertEquals(42_000L, api.playback()?.progressMs)
+        roundTripMs = 10_000
+        responses += 200 to """{"item":$track,"progress_ms":179999,"is_playing":true}"""
+        assertEquals(180_000L, api.playback()?.progressMs)
+        responses += 200 to """{"item":$track,"progress_ms":42000,"is_playing":true}"""
+        assertEquals(43_500L, api.currentlyPlaying()?.progressMs)
     }
 
     @Test fun savedSearchTopRecentAndQueueUseTheirOwnEndpointsAndCursors() = runBlocking {
