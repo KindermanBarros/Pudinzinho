@@ -42,11 +42,11 @@ jobs:
         env:
           ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
         run: python3 scripts/fixed-signing.py restore
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
         with:
           packages: "platform-tools platforms;android-37.0 build-tools;35.0.0"
           log-accepted-android-sdk-licenses: false
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
         with:
           cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
       - name: Check Spotify configuration
@@ -65,16 +65,17 @@ jobs:
       - name: Export signing fingerprints
         run: bash ./gradlew :app:signingReport > signing-report.txt
       - name: Upload APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pudinzinho-debug-${{ github.run_number }}
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
       - name: Upload reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: validation-reports
+          if-no-files-found: ignore
           path: |
             core/build/reports/tests/
             app/build/reports/
@@ -90,7 +91,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
         with:
           cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
       - name: Enable KVM
@@ -140,11 +141,11 @@ jobs:
           version = re.search(r'versionName\s*=\s*"([^"]+)"', source).group(1)
           assert version == os.environ["VERSION"], f"Expected {os.environ['VERSION']}, got {version}"
           PY
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: pudinzinho-debug-${{ github.run_number }}
           path: release-apk
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: validation-reports
           path: release-reports
