@@ -1,4 +1,3 @@
-import com.android.build.api.dsl.ApplicationExtension
 import java.util.Properties
 
 plugins {
@@ -15,7 +14,7 @@ val spotifyClientId = providers.gradleProperty("SPOTIFY_CLIENT_ID")
 require(spotifyClientId.isEmpty() || spotifyClientId.matches(Regex("[a-fA-F0-9]{32}"))) {
     "SPOTIFY_CLIENT_ID deve ser um Client ID Spotify de 32 caracteres hexadecimais."
 }
-configure<ApplicationExtension> {
+android {
     namespace = "com.kinderman.pudinzinho"
     compileSdk = 37
     defaultConfig {
@@ -31,9 +30,10 @@ configure<ApplicationExtension> {
     }
     buildTypes {
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            optimization {
+                enable = true
+            }
+            proguardFiles("proguard-rules.pro")
         }
     }
     signingConfigs.getByName("debug") {
@@ -53,11 +53,6 @@ configure<ApplicationExtension> {
     }
     buildFeatures { compose = true; buildConfig = true }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
-}
-kotlin {
-    compilerOptions {
-        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
-    }
 }
 dependencies {
     implementation(project(":core"))
@@ -82,6 +77,7 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.mockwebserver)
     androidTestUtil(libs.androidx.test.services)
+    androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.test)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.runner)
