@@ -30,6 +30,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -37,6 +38,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.kinderman.pudinzinho.R
+import com.kinderman.pudinzinho.core.GoogleAccountPolicy
 import com.kinderman.pudinzinho.ui.components.ActionCard
 import com.kinderman.pudinzinho.ui.state.AppUiState
 import com.kinderman.pudinzinho.ui.theme.PudinzinhoTheme
@@ -48,7 +50,12 @@ fun HomeScreen(
     memories: () -> Unit,
     search: () -> Unit,
     player: () -> Unit,
+    refreshRecap: () -> Unit = {},
+    googleLogin: () -> Unit = {},
+    googleLogout: () -> Unit = {},
+    spotifyLogout: () -> Unit = {},
 ) {
+    LaunchedEffect(state.partner?.spotifyId) { refreshRecap() }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp),
@@ -64,6 +71,11 @@ fun HomeScreen(
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (state.partner == null ||
+            GoogleAccountPolicy.partner(state.googleEmail, true, "google.com") != state.partner) {
+            AccountSetupCard(state, googleLogin, googleLogout, login, spotifyLogout)
+        }
+        if (state.partner != null) WeeklyRecapPanel(state, refreshRecap)
         Card(
             shape = RoundedCornerShape(32.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
@@ -96,13 +108,7 @@ fun HomeScreen(
         }
         if (state.restoring || state.busy) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
-        } else if (state.partner == null) {
-            Button(onClick = login, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                Icon(Icons.Rounded.MusicNote, null)
-                Spacer(Modifier.width(8.dp))
-                Text("Conectar meu Spotify")
-            }
-        } else {
+        } else if (state.partner != null) {
             ActionCard("A nossa trilha", "Encontre uma música para este momento.", Icons.Rounded.Search, search)
             ActionCard("Acompanhar a letra", "Seu trecho favorito, no tempo da música.", Icons.Rounded.Lyrics, player)
         }

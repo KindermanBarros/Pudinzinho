@@ -13,6 +13,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LyricCardSharingTest {
+    @Test fun staticShareFrostUsesArtworkAndHasADefaultWithoutCover() = runBlocking {
+        val cover = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.RED)
+        }
+        val frame = com.kinderman.pudinzinho.ui.theme.artworkFrostSnapshot(cover, 96, 128)
+        val fallback = com.kinderman.pudinzinho.ui.theme.artworkFrostSnapshot(null, 96, 128)
+        assertEquals(96, frame.width)
+        assertEquals(128, frame.height)
+        assertTrue(Color.red(frame.getPixel(48, 64)) > Color.blue(frame.getPixel(48, 64)))
+        assertNotEquals(fallback.getPixel(10, 10), fallback.getPixel(80, 110))
+        frame.recycle(); fallback.recycle(); cover.recycle()
+    }
+
     @Test fun exportFetchesArtworkAndSharesPngAndSongLinkTogether() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val track = MusicTrack("spotify:track:${"a".repeat(22)}", "Nossa música", "Nós duas", "Álbum", 1000)

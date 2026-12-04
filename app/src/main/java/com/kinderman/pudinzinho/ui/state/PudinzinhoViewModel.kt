@@ -1,12 +1,19 @@
 package com.kinderman.pudinzinho.ui.state
 
+import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.credentials.CredentialManager
+import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import com.kinderman.pudinzinho.AppContainer
 import com.kinderman.pudinzinho.R
 import com.kinderman.pudinzinho.core.Couple
+import com.kinderman.pudinzinho.core.LyricsContribution
+import com.kinderman.pudinzinho.core.WeeklyRecap
 import com.kinderman.pudinzinho.core.MemoryCardEntry
 import com.kinderman.pudinzinho.data.network.HttpFailure
 import com.kinderman.pudinzinho.data.spotify.MusicCollection
@@ -17,6 +24,7 @@ import com.kinderman.pudinzinho.data.spotify.SharedLikesStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -32,6 +40,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     private val mutableState = MutableStateFlow(
         AppUiState(
             partner = initialAuth.partner,
+            googleEmail = container.googleAuth.session.value?.email,
             restoring = initialAuth.hasToken && initialAuth.partner == null,
             needsMusicAuthorization = initialAuth.hasToken && container.auth.needsMusicAuthorization(),
             darkMode = container.preferences.darkMode,
@@ -62,8 +71,17 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     private var loadedPlaylists = false
     private var queueJob: Job? = null
     private var likesTransferJob: Job? = null
+    private var contributionJob: Job? = null
+    private var recapJob: Job? = null
+    private var recapRefreshJob: Job? = null
+    private var googleJob: Job? = null
 
     init {
+        viewModelScope.launch {
+            container.googleAuth.session.collect { session ->
+                mutableState.update { it.copy(googleEmail = session?.email) }
+            }
+        }
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { container.memories.load() }
         }
@@ -81,6 +99,9 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
                         loadedPlaylists = false
                         mutableState.update { current ->
                             AppUiState(
+                                googleEmail = current.googleEmail,
+                                googleBusy = current.googleBusy,
+                                googleError = current.googleError,
                                 restoring = false,
                                 busy = current.busy,
                                 error = current.error,
@@ -135,6 +156,9 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     private fun cancelAllWork() {
+        recapJob?.cancel()
+        recapRefreshJob?.cancel()
+        contributionJob?.cancel()
         searchJob?.cancel()
         lyricsJob?.cancel()
         playlistsJob?.cancel()
@@ -177,7 +201,9 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
             cancelAllWork()
             container.player.clear()
             loadedPlaylists = false
-            mutableState.update { AppUiState(partner = partner, restoring = it.restoring, busy = it.busy, darkMode = it.darkMode) }
+            mutableState.update { AppUiState(partner = partner, restoring = it.restoring,
+                busy = it.busy, darkMode = it.darkMode, googleEmail = it.googleEmail,
+                googleBusy = it.googleBusy, googleError = it.googleError) }
         }
         mutableState.update {
             it.copy(
@@ -189,11 +215,13 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         if (foreground) {
             container.player.acquire(this)
             refreshWebPlayback(force = true)
+            startRecapRefresh()
         }
     }
 
     fun start() {
         foreground = true
+        startRecapRefresh()
         val synced = container.auth.syncState()
         if (!synced.hasToken && state.value.partner != null) {
             logout()
@@ -221,6 +249,8 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun stop() {
+        recapRefreshJob?.cancel()
+        recapJob?.cancel()
         foreground = false
         ticker?.cancel()
         playbackRefreshJob?.cancel()
@@ -666,6 +696,163 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    fun signInGoogle(context: Context) {
+        if (googleJob?.isActive == true) return
+        mutableState.update { it.copy(googleBusy = true, googleError = null) }
+        googleJob = viewModelScope.launch {
+            try {
+                container.googleAuth.signIn(context)
+                recapJob?.cancel()
+                refreshWeeklyRecap()
+            } catch (error: CancellationException) { throw error }
+            catch (_: GetCredentialCancellationException) { }
+            catch (_: NoCredentialException) {
+                mutableState.update { it.copy(googleError = container.resources.getString(R.string.google_no_account)) }
+            } catch (_: IllegalArgumentException) {
+                mutableState.update { it.copy(googleError = container.resources.getString(R.string.google_not_allowed)) }
+            } catch (_: Exception) {
+                mutableState.update { it.copy(googleError = container.resources.getString(R.string.google_sign_in_failed)) }
+            } finally { mutableState.update { it.copy(googleBusy = false) } }
+        }
+    }
+
+    fun signOutGoogle(context: Context) {
+        googleJob?.cancel()
+        recapJob?.cancel()
+        container.googleAuth.signOut()
+        mutableState.update { it.copy(googleEmail = null, googleBusy = false, googleError = null) }
+        googleJob = viewModelScope.launch {
+            try { CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest()) }
+            catch (error: CancellationException) { throw error }
+            catch (_: Exception) {
+                mutableState.update { it.copy(googleError = container.resources.getString(R.string.google_reset_failed)) }
+            }
+        }
+    }
+
+    private fun startRecapRefresh() {
+        recapRefreshJob?.cancel()
+        recapRefreshJob = viewModelScope.launch {
+            while (true) {
+                refreshWeeklyRecap()
+                delay(300_000)
+            }
+        }
+    }
+
+    fun refreshWeeklyRecap() {
+        val partner = state.value.partner ?: return
+        if (recapJob?.isActive == true) return
+        recapJob = viewModelScope.launch {
+            mutableState.update { it.copy(recapLoading = true, recapError = null) }
+            try {
+                val now = System.currentTimeMillis()
+                val cached = withContext(Dispatchers.IO) {
+                    Couple.members.associate { member -> member.spotifyId to
+                        WeeklyRecap.from(container.listeningHistory.read(member.spotifyId, now), now) }
+                }
+                val syncTimes = Couple.members.associate {
+                    it.spotifyId to container.listeningHistory.lastSync(it.spotifyId)
+                }
+                mutableState.update { it.copy(weeklyRecaps = cached.filterKeys {
+                    it == partner.spotifyId || (syncTimes[it] ?: 0) > 0
+                }, recapSyncTimes = syncTimes) }
+                val incoming = container.spotify.recentListeningHistory(now - WeeklyRecap.WINDOW_MS)
+                val plays = withContext(Dispatchers.IO) {
+                    container.listeningHistory.merge(partner.spotifyId, incoming, now)
+                }
+                if (state.value.partner == partner) mutableState.update { it.copy(
+                    weeklyRecaps = it.weeklyRecaps + (partner.spotifyId to WeeklyRecap.from(plays, now)),
+                    recapSyncTimes = it.recapSyncTimes + (partner.spotifyId to now),
+                ) }
+                val google = container.googleAuth.session.value
+                if (google != null) {
+                    if (google.partner != partner) {
+                        mutableState.update { it.copy(recapError = container.resources.getString(R.string.google_spotify_mismatch)) }
+                    } else {
+                        withContext(Dispatchers.IO) { container.recapCloud.sync(partner.spotifyId, now) }
+                        val recaps = withContext(Dispatchers.IO) { Couple.members.associate { member ->
+                            member.spotifyId to WeeklyRecap.from(container.listeningHistory.read(member.spotifyId, now), now)
+                        } }
+                        val times = Couple.members.associate {
+                            it.spotifyId to container.listeningHistory.lastSync(it.spotifyId)
+                        }
+                        if (state.value.partner == partner) mutableState.update { it.copy(
+                            weeklyRecaps = recaps.filterKeys { (times[it] ?: 0) > 0 }, recapSyncTimes = times,
+                        ) }
+                    }
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                mutableState.update { it.copy(recapError = container.resources.getString(R.string.recap_failed)) }
+            } finally { mutableState.update { it.copy(recapLoading = false) } }
+        }
+    }
+
+    fun beginLyricsContribution() {
+        val track = playback.value.track ?: return
+        if (mutableState.value.contribution?.submitting == true) return
+        mutableState.update { it.copy(contribution = LyricsContributionState(
+            track, container.preferences.lyricDraft(track.uri),
+        )) }
+    }
+
+    fun editLyricsContribution(draft: LyricsContribution) {
+        val current = mutableState.value.contribution ?: return
+        if (current.submitting || current.published) return
+        if (draft.plain.length > 50_000 || draft.synced.length > 50_000) return
+        container.preferences.saveLyricDraft(current.track.uri, draft)
+        mutableState.update { it.copy(contribution = current.copy(
+            draft = draft, reviewing = false, error = null,
+        )) }
+    }
+
+    fun reviewLyricsContribution() {
+        val current = mutableState.value.contribution ?: return
+        if (current.submitting || current.published) return
+        val problem = current.draft.problem(current.track.durationMs)
+        val message = when (problem) {
+            LyricsContribution.Problem.Empty -> R.string.lyrics_contribution_empty
+            LyricsContribution.Problem.TooLong -> R.string.lyrics_contribution_too_long
+            LyricsContribution.Problem.InvalidTiming -> R.string.lyrics_contribution_invalid_timing
+            null -> null
+        }?.let(container.resources::getString)
+        mutableState.update { it.copy(contribution = current.copy(
+            reviewing = problem == null, error = message,
+        )) }
+    }
+
+    fun closeLyricsContribution() {
+        if (mutableState.value.contribution?.submitting == true) return
+        mutableState.update { it.copy(contribution = null) }
+    }
+
+    fun submitLyricsContribution() {
+        val current = mutableState.value.contribution ?: return
+        if (!current.reviewing || current.submitting || current.published) return
+        if (current.draft.problem(current.track.durationMs) != null) return
+        mutableState.update { it.copy(contribution = current.copy(submitting = true, error = null)) }
+        contributionJob = viewModelScope.launch {
+            try {
+                container.lyricsPublisher.publish(current.track, current.draft)
+                container.preferences.saveLyricDraft(current.track.uri, LyricsContribution())
+                mutableState.update { it.copy(contribution = current.copy(published = true)) }
+                if (playback.value.track?.uri == current.track.uri) loadLyrics(true)
+            } catch (e: TimeoutCancellationException) {
+                mutableState.update { it.copy(contribution = current.copy(
+                    error = container.resources.getString(R.string.lyrics_contribution_failed),
+                )) }
+            } catch (e: CancellationException) {
+                mutableState.update { it.copy(contribution = it.contribution?.copy(submitting = false)) }
+                throw e
+            } catch (e: Exception) {
+                mutableState.update { it.copy(contribution = current.copy(
+                    error = container.resources.getString(R.string.lyrics_contribution_failed),
+                )) }
+            }
+        }
+    }
+
     fun loadLyrics(refresh: Boolean = false) {
         val track = playback.value.track ?: return
         lyricsJob?.cancel()
@@ -708,7 +895,9 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         container.player.clear()
         container.auth.logout()
         loadedPlaylists = false
-        mutableState.value = AppUiState(restoring = false, darkMode = state.value.darkMode)
+        mutableState.value = AppUiState(restoring = false, darkMode = state.value.darkMode,
+            googleEmail = container.googleAuth.session.value?.email,
+            googleBusy = state.value.googleBusy, googleError = state.value.googleError)
     }
 
     private suspend fun runAction(block: suspend () -> Unit) {
