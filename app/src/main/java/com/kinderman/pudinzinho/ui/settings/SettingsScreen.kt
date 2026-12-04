@@ -20,6 +20,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import com.kinderman.pudinzinho.R
 import androidx.compose.ui.unit.dp
 import com.kinderman.pudinzinho.core.Couple
 import com.kinderman.pudinzinho.ui.components.ActionCard
@@ -64,6 +66,7 @@ fun SettingsScreen(
             Switch(checked = state.darkMode, onCheckedChange = darkMode)
         }
         FloatingLyricsSettings(state.partner != null)
+        Text(stringResource(R.string.lyrics_lookup_disclosure), style = MaterialTheme.typography.bodySmall)
         SharedLikesSettings(state, exportLikes, importLikes, clearSharedLikes)
         Couple.members.forEach { member ->
             ActionCard(member.name, "Abrir perfil Spotify", Icons.Rounded.Person) {

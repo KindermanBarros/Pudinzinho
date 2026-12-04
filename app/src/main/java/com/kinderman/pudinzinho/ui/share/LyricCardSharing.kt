@@ -44,6 +44,7 @@ import androidx.core.graphics.withTranslation
 import com.kinderman.pudinzinho.PudinzinhoApplication
 import com.kinderman.pudinzinho.R
 import com.kinderman.pudinzinho.core.LyricsTimeline
+import com.kinderman.pudinzinho.core.LyricsCredit
 import com.kinderman.pudinzinho.data.spotify.AlbumArtworkRepository
 import com.kinderman.pudinzinho.data.spotify.MusicTrack
 import com.kinderman.pudinzinho.data.spotify.PlaybackState
@@ -64,6 +65,7 @@ object LyricCardSharing {
         excerpt: String,
         artworkRepository: AlbumArtworkRepository =
             (context.applicationContext as PudinzinhoApplication).container.artwork,
+        credit: LyricsCredit? = null,
     ): Uri {
         val artwork = artworkRepository.load(track, cover)
         return withContext(Dispatchers.IO) {
@@ -87,8 +89,14 @@ object LyricCardSharing {
             val title = layout(track.title.take(200), titlePaint, 670)
             val artist = layout(track.artist.take(200), artistPaint, 670)
             val lyrics = layout(excerpt, textPaint, 888)
+            val creditPaint = TextPaint(artistPaint).apply { textSize = 22f }
+            val creditBlock = credit?.let {
+                layout(context.getString(R.string.lyrics_credit_export, it.providerName,
+                    it.contributorName, it.providerUrl, it.contributorUrl), creditPaint, 888)
+            }
             val headerHeight = maxOf(180, title.height + artist.height + 16)
-            val height = 100 + headerHeight + 76 + lyrics.height + 160
+            val height = 100 + headerHeight + 76 + lyrics.height + 160 +
+                (creditBlock?.let { it.height + 28 } ?: 0)
             val bitmap = createBitmap(width, height)
             val canvas = Canvas(bitmap)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -141,6 +149,7 @@ object LyricCardSharing {
             draw(title, 310f, 100f)
             draw(artist, 310f, 108f + title.height)
             draw(lyrics, 96f, 100f + headerHeight + 76f)
+            creditBlock?.let { draw(it, 96f, 100f + headerHeight + 76f + lyrics.height + 28f) }
             val footer = TextPaint(artistPaint).apply { textSize = 28f }
             draw(layout("pudinzinho  ♡  •  Spotify", footer, 888), 96f, height - 116f)
             val directory = File(context.cacheDir, "shared_cards").apply { mkdirs() }
@@ -155,18 +164,20 @@ object LyricCardSharing {
         }
     }
 
-    internal fun imageIntent(track: MusicTrack, uri: Uri) = Intent(Intent.ACTION_SEND).apply {
+    internal fun imageIntent(track: MusicTrack, uri: Uri, credit: LyricsCredit? = null) = Intent(Intent.ACTION_SEND).apply {
         type = "image/png"
         putExtra(Intent.EXTRA_STREAM, uri)
-        putExtra(Intent.EXTRA_TEXT, MusicSharing.link(track))
+        putExtra(Intent.EXTRA_TEXT, MusicSharing.link(track) + (credit?.let {
+            "\n${it.providerName}: ${it.providerUrl}\n${it.contributorName}: ${it.contributorUrl}"
+        } ?: ""))
         clipData = ClipData.newRawUri("Letra", uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
 
-    suspend fun share(context: Context, track: MusicTrack, cover: Bitmap?, excerpt: String) {
-        val uri = export(context, track, cover, excerpt)
+    suspend fun share(context: Context, track: MusicTrack, cover: Bitmap?, excerpt: String, credit: LyricsCredit? = null) {
+        val uri = export(context, track, cover, excerpt, credit = credit)
         context.startActivity(
-            Intent.createChooser(imageIntent(track, uri), context.getString(R.string.share_song_image))
+            Intent.createChooser(imageIntent(track, uri, credit), context.getString(R.string.share_song_image))
         )
     }
 }
@@ -202,10 +213,11 @@ fun PlayerShareActions(
                     ""
                 }
                 val cover = playback.cover
+                val credit = state.lyrics?.takeIf { state.lyricsTrackUri == track.uri }?.credit
                 sharing = true
                 scope.launch {
                     try {
-                        LyricCardSharing.share(context, track, cover, excerpt)
+                        LyricCardSharing.share(context, track, cover, excerpt, credit)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
