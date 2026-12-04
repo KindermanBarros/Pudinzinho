@@ -79,3 +79,7 @@ Reorganized `:app` into cohesive domain/feature subpackages under `data/` (`auth
 **Date:** 2026-12-03 · **Time:** 21:35 · America/La_Paz
 
 Upgraded `.github/workflows/android.yml` actions (`setup-android@v4`, `setup-gradle@v6`, `upload-artifact@v7`, `download-artifact@v8`) to native Node 24 versions, set `if-no-files-found: ignore` on `Upload reports`, and cleared stale Gradle cache on `fix/app-spotify-0.1.5` so Kotlin `2.4.21` plugin resolution succeeds in CI.
+## Preserve callback launch intent and update Gradle
+**Date:** 2026-12-03 · **Time:** 22:22 · America/La_Paz
+
+Reviewed the existing removal of setIntent from MainActivity.onNewIntent and restored scoped ActivityScenario cleanup in CallbackLaunchTest. Included the existing Gradle 9.9.3 wrapper update and TECH_STACK entry. Marked the architecture task InDevReview with CI validation pending at the developer's request. git diff --check passed; the targeted instrumented test could not start because the sandbox blocked the Gradle cache lock. Unit tests, lint, builds, device tests, screenshots and real Spotify checks were not run for this revision.
