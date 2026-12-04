@@ -151,8 +151,7 @@ class FloatingLyricsService : Service() {
     }
 
     private fun authorized() = Settings.canDrawOverlays(this) && notifications.areNotificationsEnabled() &&
-        (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
-        container.auth.state.value.partner != null
+        (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
 
     private suspend fun tickLyrics() {
         while (currentCoroutineContext().isActive) {
@@ -171,7 +170,8 @@ class FloatingLyricsService : Service() {
         var nextWebAtMs = 0L
         while (currentCoroutineContext().isActive) {
             container.player.refresh()
-            if (!container.player.state.value.connected && SystemClock.elapsedRealtime() >= nextWebAtMs) {
+            if (!container.player.state.value.connected && container.auth.state.value.partner != null &&
+                SystemClock.elapsedRealtime() >= nextWebAtMs) {
                 val revision = container.player.revision
                 try {
                     val fresh = container.spotify.playback(force = false)
