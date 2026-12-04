@@ -1,10 +1,10 @@
 # Architecture reorganization and modernization - InDevReview
 
-- Date time: 2026-12-03 21:18 America/La_Paz
-- Task objective: Reorganize `:app` into clean domain/feature subpackages under `data/` and `ui/` with mirrored tests, upgrade compatible stable dependencies and AGP 9 DSL, fix lint/Compose performance/ANR issues, and update documentation to match.
+- Date time: 2026-12-03 22:18 America/La_Paz
+- Task objective: Reorganize `:app` into clean domain/feature subpackages under `data/` and `ui/` with mirrored tests, upgrade compatible stable dependencies and AGP 9 DSL, fix lint/Compose performance/ANR issues, preserve `MainActivity` launch intent on Spotify callback return, include Gradle `9.9.3`, and update documentation to match.
 - Open questions: None.
 - Shared dependencies and references:
-    - D1. Existing `:app` and `:core` modules, Spotify App Remote `0.8.0` AAR (requires `gson` at runtime), AndroidX/Compose BOM, Navigation 3, Lifecycle, Coroutines, Kotlinx Serialization, OkHttp `4.12.0`, Coil `2.7.0`.
+    - D1. Existing `:app` and `:core` modules, Spotify App Remote `0.8.0` AAR (requires `gson` at runtime), AndroidX/Compose BOM, Navigation 3, Lifecycle, Coroutines, Kotlinx Serialization, OkHttp `4.12.0`, Coil `2.7.0`, Gradle `9.9.3`.
 - Sub-tasks:
     - 1 Create task-state plan and update gitignore - InDevReview
         - Create this task-state file, register it in `TASK_PLANNING.md`, and add `app/.cxx/` to `.gitignore`.
@@ -42,7 +42,15 @@
         - Technology and module changes: Documentation updates.
         - Definition of done:
             - [x] All docs updated within line limits and task marked `InDevReview`.
+    - 7 Fix callback launch intent regression, include Gradle 9.9.3, and verify PR - InDevReview
+        - Remove `setIntent(intent)` from `MainActivity.onNewIntent` so `MainActivity` preserves its original launcher intent across warm OAuth callbacks and activity recreations, restore `ActivityScenario.launch(...).use` in `CallbackLaunchTest`, record Gradle `9.9.3` in `TECH_STACK.md`, run validation checks, and append history.
+        - Dependencies: See D1.
+        - Technology and module changes: Changed Gradle wrapper `9.6.0` -> `9.9.3` (confirmed).
+        - Definition of done:
+            - [x] `MainActivity` preserves launch intent on `onNewIntent`, `CallbackLaunchTest` closes its scenario with `use`, and Gradle `9.9.3` is documented in `TECH_STACK.md`.
+            - [ ] CI validation passes; developer requested CI validation for this revision.
 
-- Validation: `:core:test`, `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`, `:app:assembleDebugAndroidTest`, and `:app:assembleRelease` all passed locally.
+- Previous validation: `:core:test`, `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`, `:app:assembleDebugAndroidTest`, and `:app:assembleRelease` passed locally before this revision.
+- Callback revision: `git diff --check` passed. Local instrumented test did not start because the sandbox blocked the Gradle cache lock; developer requested sending this revision to CI instead. Unit tests, lint, builds, device tests and screenshots were not run for this revision.
 - CI workflow: Upgraded `.github/workflows/android.yml` actions (`setup-android@v4`, `setup-gradle@v6`, `upload-artifact@v7`, `download-artifact@v8`) to Node 24 versions and cleared stale Gradle cache.
 - Not run locally: `:app:connectedDebugAndroidTest` (emulator UI tests) and physical Spotify device checks (deferred to CI / developer device review).
