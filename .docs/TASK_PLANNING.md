@@ -61,10 +61,3 @@ Plan every task that modifies files before you edit anything. Questions and read
 
 | Task | File | Started |
 |---|---|---|
-| App music experience and floating lyrics | [State](OngoingTasks/app_music_experience_task_state.md) | 2026-12-03 13:37 America/La_Paz |
-| Floating lyrics polish and Spotify consistency | [State](OngoingTasks/floating_lyrics_polish_task_state.md) | 2026-12-03 16:05 America/La_Paz |
-| Artwork, unified sharing and icon navigation | [State](OngoingTasks/artwork_sharing_navigation_task_state.md) | 2026-12-03 17:11 America/La_Paz |
-| Spotify device fallback | [State](OngoingTasks/spotify_device_fallback_task_state.md) | 2026-12-03 18:00 America/La_Paz |
-| Album-driven glass player | [State](OngoingTasks/album_glass_task_state.md) | 2026-12-03 18:26 America/La_Paz |
-| Karaoke lyrics reference for app and floating player | [State](OngoingTasks/lyrics_karaoke_follow_task_state.md) | 2026-12-03 18:40 America/La_Paz |
-| Architecture reorganization and modernization | [State](OngoingTasks/architecture_reorganization_task_state.md) | 2026-12-03 21:01 America/La_Paz |
