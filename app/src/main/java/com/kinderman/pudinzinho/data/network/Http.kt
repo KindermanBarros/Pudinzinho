@@ -1,6 +1,7 @@
 package com.kinderman.pudinzinho.data.network
 
 import com.kinderman.pudinzinho.BuildConfig
+import com.google.gson.JsonParser
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
@@ -9,7 +10,11 @@ import okhttp3.Response
 import java.io.IOException
 import kotlin.coroutines.resumeWithException
 
-class HttpFailure(val status: Int, val retryAfter: String? = null) : IOException(
+class HttpFailure(
+    val status: Int,
+    val retryAfter: String? = null,
+    val reason: String? = null,
+) : IOException(
     when (status) {
         401 -> "Sua sessão expirou. Conecte o Spotify novamente."
         403 -> "Esta conta não tem acesso a esse recurso."
@@ -30,7 +35,14 @@ suspend fun Call.awaitText(maxBytes: Int? = null): String = suspendCancellableCo
         override fun onResponse(call: Call, response: Response) {
             val result = try {
                 Result.success(response.use {
-                    if (!it.isSuccessful) throw HttpFailure(it.code, it.header("Retry-After"))
+                    if (!it.isSuccessful) {
+                        val reason = if (it.code == 429) runCatching {
+                            JsonParser.parseString(it.peekBody(16_384).string()).asJsonObject
+                                .getAsJsonObject("error")?.get("reason")?.asString
+                                ?.takeIf { value -> value == "QUOTA_EXCEEDED" }
+                        }.getOrNull() else null
+                        throw HttpFailure(it.code, it.header("Retry-After"), reason)
+                    }
                     val body = it.body
                     if (body == null) "" else if (maxBytes == null) body.string() else {
                         val source = body.source()

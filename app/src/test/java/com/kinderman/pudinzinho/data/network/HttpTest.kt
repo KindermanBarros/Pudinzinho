@@ -14,6 +14,26 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 class HttpTest {
+    @Test fun preservesQuotaReasonWithoutExposingResponseContent() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(429).addHeader("Retry-After", "61887")
+            .setBody("""{"error":{"reason":"QUOTA_EXCEEDED","message":"private content"}}"""))
+        val error = runCatching {
+            client.newCall(Request.Builder().url(server.url("/")).build()).awaitText()
+        }.exceptionOrNull() as HttpFailure
+        assertEquals("QUOTA_EXCEEDED", error.reason)
+        assertEquals("61887", error.retryAfter)
+        assertFalse(error.message.orEmpty().contains("private content"))
+    }
+
+    @Test fun malformedRateLimitBodyStillPreservesHttpFailure() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(429).setBody("not JSON"))
+        val error = runCatching {
+            client.newCall(Request.Builder().url(server.url("/")).build()).awaitText()
+        }.exceptionOrNull() as HttpFailure
+        assertNull(error.reason)
+        assertEquals(429, error.status)
+    }
+
     @get:Rule val server = MockWebServer()
     private val client = OkHttpClient.Builder().callTimeout(2, TimeUnit.SECONDS).build()
 

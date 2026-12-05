@@ -134,11 +134,28 @@ class SpotifyAuth(
         mutableState.value = parseAuthState(current)
     }
 
-    private suspend fun tokenRequest(body: FormBody): JSONObject = JSONObject(
-        http.newCall(
-            Request.Builder().url("https://accounts.spotify.com/api/token").post(body).identify().build()
-        ).awaitText()
-    )
+    @Volatile private var rateLimitedUntilMs: Long = 0L
+
+    private suspend fun tokenRequest(body: FormBody): JSONObject {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now < rateLimitedUntilMs) {
+            val remainingSec = ((rateLimitedUntilMs - now) / 1000L).coerceAtLeast(1L)
+            throw HttpFailure(429, retryAfter = remainingSec.toString())
+        }
+        return try {
+            JSONObject(
+                http.newCall(
+                    Request.Builder().url("https://accounts.spotify.com/api/token").post(body).identify().build()
+                ).awaitText()
+            )
+        } catch (e: HttpFailure) {
+            if (e.status == 429) {
+                val waitMs = (e.retryAfter?.toLongOrNull() ?: 30L).coerceIn(1L, 86_400L) * 1000L
+                rateLimitedUntilMs = android.os.SystemClock.elapsedRealtime() + waitMs
+            }
+            throw e
+        }
+    }
 
     private fun saveToken(
         response: JSONObject,
