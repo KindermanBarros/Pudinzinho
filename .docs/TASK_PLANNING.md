@@ -1,4 +1,4 @@
-﻿# TASK_PLANNING
+# TASK_PLANNING
 
 Plan every task that modifies files before you edit anything. Questions and read-only analysis need no plan.
 
@@ -59,7 +59,4 @@ Plan every task that modifies files before you edit anything. Questions and read
 
 ## Ongoing tasks
 
-| Task | File | Started |
-|---|---|---|
-| Unison word timing and line fallback | [Task state](OngoingTasks/unison_word_timing_task_state.md) | 2026-12-04 12:47 America/La_Paz |
-| Player behavior, contributions and weekly recap | [Task state](OngoingTasks/player_and_weekly_recap_task_state.md) | 2026-12-04 06:12 America/La_Paz |
+None. All 13 tasks approved by the developer on 2026-12-05 13:18 America/La_Paz.

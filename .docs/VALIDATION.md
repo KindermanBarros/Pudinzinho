@@ -1,4 +1,4 @@
-﻿# VALIDATION — Pudinzinho
+# VALIDATION — Pudinzinho
 
 Run from the repository root. Use gradlew.bat on Windows and gradlew elsewhere.
 
@@ -6,7 +6,7 @@ Run from the repository root. Use gradlew.bat on Windows and gradlew elsewhere.
 - Lint: `./gradlew.bat :app:lintDebug`
 - Build: `./gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease`
 - Device: `./gradlew.bat :app:connectedDebugAndroidTest`
-- Firestore rules (emulator, never against `pudinzinho`): `firebase emulators:exec --only firestore --project demo-pudinzinho "npm --prefix firebase test"` (requires `JAVA_HOME/bin` on `PATH`)
+- Firestore rules (emulator, never against `pudinzinho`): `firebase emulators:exec --only firestore --project demo-pudinzinho "npm --prefix firebase test"` (requires JDK 21+ with `JAVA_HOME/bin` on `PATH`)
 
 Core tests cover lyrics, contribution validation, weekly recap, Google account policy, and playback refresh policy. App HttpTest covers HTTP behavior. Instrumented suites cover Spotify login, Google auth, account setup, recap cloud sync, listening history, callbacks, music API, callback launch, music catalog, navigation and screenshots. Sources are under core/src/test, app/src/test, app/src/androidTest and firebase/.
 

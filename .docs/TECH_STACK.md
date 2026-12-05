@@ -1,6 +1,8 @@
-﻿# TECH_STACK — Pudinzinho
+# TECH_STACK — Pudinzinho
 
 Snapshot of the current working tree, including existing uncommitted changes.
+
+SDK-observed statistics reuse App Remote 0.8.0, core Kotlin reducers and private SharedPreferences (seven days/10,000 events). Google-only sharing reuses Firestore REST/rules in isolated SDK collections; no new backend, library or permission. Shared OkHttp host budgets/concurrency caps and server cooldowns bound API requests. SDK ContentApi supplies recommendations/children, not full account history/search. [Schema, retention and request limits](Listening/sdk_statistics.md).
 
 | Item | Value | Source |
 |---|---|---|
@@ -37,4 +39,9 @@ LRCLIB word sync uses its `hasWordSync`/`lyricsfile` response and Lyricsfile 1.0
 
 Music sharing uses Android Sharesheet/FileProvider and Canvas; floating lyrics use WindowManager TYPE_APPLICATION_OVERLAY and a special-use foreground service with notification controls. No new third-party dependencies.
 
+Lyrics lookup uses structured concurrent coroutines with six-second provider budgets and existing SharedPreferences for a private 32-entry/seven-day word cache. Automatic contributions reuse SHA-256 proof-of-work and Lyricsfile JSON-form YAML, GoogleAuth, Firestore REST atomic preconditions/server timestamp transforms, and existing lifecycle scopes. Shared quota: 10 per UTC day, five-minute spacing; no new dependencies or permissions. Firestore emulator tooling requires an installed JDK 21+; app builds retain their configured JDK 17 toolchain.
+
+
 Player fluid artwork uses platform AGSL RuntimeShader (API 33+) followed by RenderEffect Gaussian blur; API 26-32 uses the same moving-layer/twist/Gaussian pipeline on a small CPU buffer. Native APIs only, no new dependencies. Material roles use the existing album extraction and AndroidX ColorUtils.
+
+Provider session recovery reuses the existing Android Keystore-backed SecureStore in its own lyrics namespace, off the UI thread. Tokens and server cooldowns persist privately across recreation; no new library, permission or cloud data. The local token reuse window is at most 24 hours and rejection triggers one bounded refresh.

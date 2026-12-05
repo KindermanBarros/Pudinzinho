@@ -20,6 +20,15 @@ Parent: [PROJECT_CONTEXT](../PROJECT_CONTEXT.md).
 
 ## Components & glass effects
 
+- **SDK-first Home:** Now playing and observed seven-day statistics precede optional Google/account setup; Web login is not required. [Local SDK capture](Screenshots/sdk_statistics_local.png), [Google-only sharing](Screenshots/sdk_statistics_google.png). Music lists default to local recent/top tracks with separate Spotify SDK content browsing.
+
+- **Profile rate limit:** The existing message banner retains quota reason and Retry-After instead of asking for another login. [adb component capture](Screenshots/spotify_profile_limit.png).
+
+- **Background contribution disclosure:** Settings explains public LRCLIB contributions and the Firebase quota ledger. [adb capture](Screenshots/lyrics_background_settings.png).
+
+- **SDK-only player:** Show playback reconnect before Web login; floating lyrics remain available with platform permissions. [adb capture](Screenshots/sdk_only_player.png).
+- **Word timing verification:** Live payload replay displays partial glyph fill and the word mode label. [adb capture](Screenshots/lyrics_word_audit.png), [recording audit](../Lyrics/word_sync_audit.md).
+
 - **Frosted surfaces (`memoryFrost`):** Translucent white veil (`8%` dark / `60%` light), directional sheen, radial accent glow, and `1.dp` lit gradient border. Used on `MiniPlayer`, `PlayerScreen` controls, `WeeklyRecapPanel`, `SearchScreen` track cards, and `TogetherScreen` playlist cards.
 - **Home cards:** Separate full-width frosted cards for cross-phone sync status, recap period/coverage, and each partner's metrics/rankings. Partner cards stack vertically so titles and timestamps have room. Sync status includes the data disclosure, cached-failure notices, likes status and manual retry.
 - **Lyric fill:** Vivid album hue for completed glyphs; neutral unfilled text and a white shine at the boundary. Animate only supplied TTML/Lyricsfile/Enhanced LRC word timing; line-only lyrics highlight the entire verse at its timestamp. “Por palavra”/“Por verso” identifies the available precision. Use resumed VSync frames and 100 ms corrections.
@@ -30,3 +39,5 @@ Parent: [PROJECT_CONTEXT](../PROJECT_CONTEXT.md).
 - **Review captures (adb):** [Player accent/controls](Screenshots/player_accent_controls.png), [Home sync status](Screenshots/home_sync_status.png), [Separate partner cards](Screenshots/home_partner_cards.png).
 - **Mini-player gestures:** Swipe left skips to next track; swipe right returns to previous track.
 - **Player background & share export:** `ArtworkFrostBackground` renders the AGSL fluid shader + Gaussian blur (CPU frost fallback below API 33); `ArtworkFrostSnapshot` exports deterministic static frames for sharing.
+
+- **Nossa Trilha:** Unified SDK/Web chips, optional disabled Web actions, frosted SDK cards and child-list header with Back. Artwork cards align text left and center it vertically; image-free cards center text without placeholder icons. Previous album colors remain until the next palette is ready. Final library polish has no refreshed capture because the developer requested code-only changes.

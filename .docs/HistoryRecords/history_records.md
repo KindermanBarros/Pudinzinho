@@ -118,3 +118,65 @@ In response to review feedback about instrumental outros, updated :core LrcParse
 **Date:** 2026-12-04 · **Time:** 13:14 · America/La_Paz
 
 Added a public Spotify-track-ID Unison provider before LRCLIB, bounded payload/time/retry handling, secure TTML parsing and linked provider/curator credits in player, floating view and shared images/captions. Added safe Lyricsfile 1.0 YAML parsing with SnakeYAML 2.7 after verifying LRCLIB hasWordSync/lyricsfile in live responses; preserved explicit word/line ends and whitespace, with legacy LRC/plain fallbacks. Removed the earlier fixed/learned vocal-cadence estimates: word animation now uses source timing and line-only lyrics highlight whole verses with an explicit mode label. Updated Settings disclosure, README, PROJECT_CONTEXT, TECH_STACK, design guide, source-contract subdoc and task states; included two inspected adb captures. Validation passed: 52 core tests, 19 app unit tests, lint, debug/test/release builds including R8, 104 instrumented tests and 15 expected exported PNGs. Live payload probes parsed 102 Unison and 210 LRCLIB spans; one sampled Spotify lookup returned 404, so coverage is incomplete. Syncedlyrics was inspected for provider orchestration; no Python runtime/source was copied. No Firestore changes/tests rerun. Play policy audit completed with existing broad-distribution follow-ups; real Spotify playback, physical-phone latency and broad recording coverage remain unverified. Skills: android-cli, testing-setup, play-policy-insights. Task is InDevReview and prepared for the existing PR under prior upload authorization.
+
+## Require M-Provider word sync
+**Date:** 2026-12-05 · **Time:** 00:11 · America/La_Paz
+
+Removed line-synced subtitle acceptance from :app MProvider so missing or malformed richsync falls through to NetEase. Added two intercepted provider/repository regressions and updated README, lyrics source contract, task index and task state. Regression reproduced before fix; both targeted emulator tests, core/app unit tests, lintDebug, debug/test/release builds and documentation link/line-limit checks passed. Full device suite, Firestore tests and live provider/Spotify checks were not rerun; no UI changes. Skills applied: android-cli and testing-setup. InDevReview.
+
+
+## Probe M-Provider mobile response compatibility
+**Date:** 2026-12-05 · **Time:** 00:17 · America/La_Paz
+
+Created ignored .scratch/M-Provider_probe.py and tracked the diagnostic task. Compared the app desktop flow with Myzel394/navidrome-M-Provider-plugin commit 65686da366cbaefe92fa797574888132cf704732; current source contains no HMAC signing. Mobile HTTP-origin requests redirected to HTTPS: one successful Sweater Weather query returned 50 richsync lines and 645 segments with parser-compatible field types; subsequent token calls returned API 401. Desktop HTTP/HTTPS calls had returned unusable all-zero tokens. Python compilation passed; no production changes or Gradle/device checks. Exact matched recording, full timing bounds and audio alignment remain unverified. InDevReview.
+
+
+## Update lyrics provider flow and configuration
+**Date:** 2026-12-05 · **Time:** 00:22 · America/La_Paz
+
+Updated provider requests, local/Actions configuration and repository secrets through gh CLI; retained word-sync-only fallback. Request regression failed before the fix; both targeted emulator tests, core/app unit tests, lint and debug/test/release builds passed. Removed explanatory copy at user request, retaining provider flow. Documentation links/line limits passed; full device suite, Firestore and live playback were not rerun. Skills: android-cli, testing-setup. InDevReview.
+
+## Separate SDK playback from Web session and clean routing tests
+**Date:** 2026-12-05 · **Time:** 00:38 · America/La_Paz
+
+Enabled SDK reconnect, controls, queue insertion and floating lyrics before Web login; preserve player state on Web token loss while clearing personal UI data. Added SDK track IDs to the provider flow. Removed unused router device parameter and one redundant test that never exercised its named HTTP failure; no mutation artifacts or runner found in source. Added session/reconnect/query regressions, updated README, PROJECT_CONTEXT, design guide and task state, and inspected an adb screenshot. Final unit tests, lint, debug/test/release builds, 10 targeted emulator tests and documentation/whitespace checks passed. Live ID query resolved the correct recording with word timing. Full device suite, Firestore, real SDK consent and physical-phone expiry were not exercised. Skills: android-cli, testing-setup. InDevReview.
+
+## Prefer real word timing across lyric sources
+**Date:** 2026-12-05 · **Time:** 01:10 · America/La_Paz
+
+Changed LyricsRepository to prefer word timing while retaining the first line/plain fallback, preserving cache/refresh/cancellation and earlier lyrics against later instrumental claims. Fixed LyricsfileParser boolean resolution so unquoted no/off remain lyric text. Replayed eight live recordings through production providers/timeline: six select word sync, Lithium and Falsa Valsa retain line sync. Added focused regressions, corrected retry and optional-dialog screenshot fixtures, updated source/README/context/audit/design/task docs, and inspected an adb player capture. Final 55 core and 23 app unit tests, lint, debug/test/release builds and all 116 emulator tests passed; doc links/line limits and whitespace checks passed. Captured payloads and temporary harness remain ignored and absent from normal APKs. Installed corrected debug APK on the phone preserving data. Firestore (unchanged), actual audio alignment and live Spotify playback were not exercised. Skills: android-cli, testing-setup. InDevReview.
+
+## Enforce word, line and plain lyrics priority
+**Date:** 2026-12-05 · **Time:** 01:13 · America/La_Paz
+
+Refined LyricsRepository fallback ranking so later line sync replaces earlier plain text while word sync remains highest priority and provider order breaks ties. Added an ordering regression, reproduced failure before the fix, updated README/context/source/audit/task docs and reinstalled the debug APK on the phone preserving data. Five repository emulator tests, core/app unit tests, lint and debug/test/release builds passed; documentation and whitespace checks passed. Prior full 116-test suite was not rerun for this focused refinement; no rendering changes. Skills: android-cli, testing-setup. InDevReview.
+
+## Bound lyrics latency and prevent duplicate background contributions
+**Date:** 2026-12-05 · **Time:** 02:08 · America/La_Paz
+
+Added concurrent six-second provider budgets, persistent private word cache, lossless Lyricsfile background publishing with fresh LRCLIB challenge/proof, and Firebase atomic recording reservations/server timestamps enforcing ten attempts per UTC day and five-minute spacing. Failed/uncertain reservations cannot be reused; unavailable Google/Firebase skips upload. Deployed tested rules to pudinzinho. Too Sad received one HTTP 201; public readback remained old, so no duplicate upload was made. Physical phone loaded 391 verified cached segments in 88 ms; no Google session existed to register that prior upload in Firebase, so its success was marked locally. Live token requests still timeout/return API 401. Unit tests, debug lint, debug/test/release builds, 127 emulator tests and 13 Firestore tests passed. Settings adb capture inspected; diagnostic classes/assets excluded from normal APK. README, module/stack/source/publication docs and task updated. Applied android-cli, testing-setup, firestore-rules-creation and play-policy-insights; policy report needs Play Console review, with no critical code finding. Authenticated production quota transaction was not run without Google login. Task handed off InDevReview.
+
+## Improve provider session reliability
+**Date:** 2026-12-05 · **Time:** 02:34 · America/La_Paz
+
+Changed MProvider and AppContainer to reuse an Android Keystore-encrypted token/cooldown across recreation, share acquisition through a mutex, refresh rejected sessions once (HTTP and nested API 401), retry transport/HTTP 5xx failures once per request, and persist numeric/date Retry-After cooldowns. Six-second budgets, word-only output and structured cancellation remain. Song HTTP 404 skips global cooldown. Added seven focused provider/session tests, updated module/stack/task docs and corrected the module doc's text encoding. Full emulator suite: 131 passed before the final 404 refinement; final focused suite: seven passed. Unit tests, lint, debug/test/release builds passed; diagnostics/fixtures excluded from normal test APK. Live physical phone fetched Too Sad (391 word spans, 5023 ms) and My Immortal (464, 1277 ms) with one token across provider recreation, without publishing. Main change installed; wireless phone disconnected before final 404 refinement install and diagnostic APK cleanup. Applied android-cli and testing-setup; no new permissions, dependencies, UI or cloud data. Task InDevReview; service-side rejection remains possible.
+
+## Resume Spotify profile verification after HTTP 429
+**Date:** 2026-12-05 · **Time:** 11:06 · America/La_Paz
+
+SpotifyRepository now preserves profile HttpFailure 429, including quota reason/Retry-After, instead of wrapping it in a reconnect message. PudinzinhoViewModel retries identification using the saved token for unverified or rate-limited known sessions, retaining normal PKCE authorization when scopes are missing and existing SDK independence. AppContainer HTTP/client-ID dependencies are optionally injected for deterministic integration tests. Added repository/login and ViewModel regressions; updated README, module docs, design component capture and task state. Full emulator suite passed 135 tests before the final profile-scope guard; final focused suite passed eleven tests. Unit tests, debug lint and debug/test/release builds passed after the guard. A component screenshot was captured via adb and inspected; temporary harness removed and normal APK verified. Applied android-cli and testing-setup. Physical phone disconnected from adb/mdns before installation; real-account login was not exercised against an already limited service. Spotify's server-side rate limit cannot be removed by this change. InDevReview.
+
+## Approve ongoing work and prepare the Spotify pull request
+**Date:** 2026-12-05 ? **Time:** 13:18 ? America/La_Paz
+
+The developer explicitly approved all 13 ongoing tasks: Lyrics latency and Too Sad reliability; Word-sync provider selection and eight-track audit; M-Provider HTTP probe; M-Provider mobile API; Provider access reliability; M-Provider word sync only; Player behavior, lyrics contributions and weekly recap; SDK default playback routing; SDK playback and lyrics; SDK statistics, browsing and bounded requests; Resume Spotify profile verification after rate limiting; Spotify quota messages; Unison and LRCLIB word timing with honest line fallback. Removed their completed task-state files and cleared the ongoing index. Consolidated SDK-only playback/statistics and Google sharing, request budgets/cache, unified Nossa Trilha, artwork transitions, liked-track queueing, profile-rate-limit recovery, lyric selection/credit filtering and coordinated LRCLIB contributions. Updated feature/design documentation. Earlier validation passed core/app unit tests, lint, debug/test/release builds, 143 instrumented tests and 16 Firestore emulator tests before the final library/cache/credit refinements; final refinements were not retested, compiled or captured at the developer?s explicit request. Organized signed-off commits and prepared the existing PR for review without merging or publishing a release.
+
+## Use the M-Provider display alias
+**Date:** 2026-12-05 ? **Time:** 13:23 ? America/La_Paz
+
+Use M-Provider in newly fetched and legacy cached lyric source labels and current feature documentation. Update the existing source assertion without running tests or builds, as requested. Fold these edits into the existing lyric/documentation commits and update the PR. Technical service endpoints/configuration and append-only historical records remain intact; rewriting a branch does not erase remote object retention.
+
+## Apply the M-Provider alias throughout versioned files
+**Date:** 2026-12-05 ? **Time:** 13:32 ? America/La_Paz
+
+At the developer?s explicit request, replace the previous service name in code identifiers, filenames, configuration keys, current documentation and historical records, overriding the usual append-only record rule for this naming cleanup. Preserve protocol compatibility using escaped service strings, migrate local/CI configuration names, rewrite branch-only commit contents/messages and force-update the PR branch. No tests or builds were run. Shared base history and GitHub-retained objects are outside a PR-branch rewrite.

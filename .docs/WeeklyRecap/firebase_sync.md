@@ -6,7 +6,7 @@ Parent: [PROJECT_CONTEXT](../PROJECT_CONTEXT.md).
 
 - `GoogleAccountPolicy` maps verified `google.com` emails: `kindbarros@gmail.com` -> `31owpvi6woahif2uq4jcpu6q2r5m` (Kinderman) and `lyndsaym49@gmail.com` -> `lyndsay000` (Lyndsay).
 - `GoogleAuth` uses Credential Manager (`GetSignInWithGoogleOption`), exchanges the Google ID token via Firebase Auth REST (`accounts:signInWithIdp`), verifies identity via `accounts:lookup`, and stores the session in an isolated `SecureStore("firebase_session")` namespace.
-- Token refresh checks `expectedUid` continuity and rejects unexpected account changes; `signOut()` increments a generation guard. Matching Google and Spotify partner identity is required before cloud writes.
+- Token refresh checks `expectedUid` continuity and rejects unexpected account changes; `signOut()` increments a generation guard. Matching Google/Spotify identity still guards imported Web history and shared likes. New [SDK observations](../Listening/sdk_statistics.md) are separate and use Google identity alone, as explicitly authorized.
 
 ## Firestore schema, rules and sync
 
@@ -19,7 +19,7 @@ Parent: [PROJECT_CONTEXT](../PROJECT_CONTEXT.md).
 
 - `SharedLikesCloudStore` reuses GoogleAuth/OkHttp. `sharedLikes/{spotifyId}/parts/manifest` contains a SHA-256 revision, part count and server `updatedAt`; `000` through `099` contain the same revision and newline-separated Spotify track URIs (500 per part, 50,000 total). No track titles, emails or tokens are stored in these snapshots.
 - Snapshot updates and obsolete-part deletion commit atomically. Readers fetch the manifest, skip unchanged cached content, and query at most 101 documents in one consistent snapshot. Incomplete/mismatched parts never overwrite SharedLikesStore. Empty snapshots propagate unlikes; missing snapshots retain the cache and show pending status.
-- Foreground/manual/five-minute refresh fetches own saved tracks, then uploads own cached URIs and downloads the other account. Spotify failure still permits cached Firebase transfer. “Nossas” reads the received URI intersection. Export/import remains optional; local cache erasure does not delete Firestore and can be repopulated on sync. Google sign-out stops new sync jobs.
+- Explicit Web-history refresh can fetch saved tracks and transfer cached URI snapshots. Home no longer schedules five-minute Web-history/shared-likes polling. Spotify failure still permits cached Firebase transfer. “Nossas” reads the URI intersection; export/import remains optional. Google sign-out stops new sync jobs.
 - Rules allow reads only to the two verified Google accounts and writes/deletes only to the owner derived from email/path. Both create/update validate exact fields, part IDs, URI format/size, count, revision bounds and manifest timestamp. Public queries, outsider/unverified/password accounts, cross-owner writes/deletes, schema pollution, invalid types, oversized fields and bad IDs are denied in emulator tests; ownership is in the path and cannot be reassigned by fields. No counters, arbitrary resource paths or privilege fields exist.
 
 ## Configuration and validation

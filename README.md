@@ -10,8 +10,10 @@ O primeiro Pudinzinho foi criado por Kinderman; o segundo, pela Lyndsay. Este é
 - OAuth Spotify com Authorization Code + PKCE, verificação de state, renovação e armazenamento AES-GCM com Android Keystore.
 - Reconhecimento das duas contas predefinidas depois de consultar `/me`.
 - Spotify App Remote **real**, versão 0.8.0: reprodução, pausa, navegação, busca de posição e reconexão pelo ciclo de vida.
-- Busca de músicas e biblioteca com paginação, incluindo playlists colaborativas retornadas pelo Spotify.
-- Letras Unison por ID Spotify (TTML), depois LRCLIB (Lyricsfile/YAML ou LRC) e lyrics.ovh. Tempos por palavra quando fornecidos; destaque por verso quando só há tempos por linha. Relógio monotônico, rolagem automática e ajuste por faixa. [Fontes e formatos](.docs/Lyrics/lyrics_sources.md).
+- Recentes, mais tocadas e listas fornecidas pelo SDK sem login na Web API; busca completa e biblioteca com playlists colaborativas permanecem opcionais.
+- Erros da API distinguem cota esgotada (`QUOTA_EXCEEDED`) de limite temporário e mostram `Retry-After` em segundos; falhas da consulta de reprodução ficam visíveis nas configurações.
+- Letras Unison por ID Spotify (TTML), depois LRCLIB (Lyricsfile/YAML ou LRC), M-Provider (somente por palavra), NetEase (YRC/LRC) e lyrics.ovh. Prioridade entre as fontes: por palavra, por verso, texto; sem resultado, letra indisponível. Relógio monotônico, rolagem automática e ajuste por faixa. [Fontes e formatos](.docs/Lyrics/lyrics_sources.md).
+- Tela inicial com now playing e estatísticas dos sete dias observados pelo SDK, sem login na API; histórico local e compartilhamento usando só Google. Rankings, minutos acompanhados e atividade diária/horária não representam o histórico completo do Spotify. Cache privado de letras e contribuições LRCLIB com cota de 10/dia. [Dados e limites de requisição](.docs/Listening/sdk_statistics.md).
 - GitHub Actions: testes, lint, APK debug e testes de interface com capturas.
 
 ## Contas
