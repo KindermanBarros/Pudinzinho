@@ -1,6 +1,10 @@
 package com.kinderman.pudinzinho.data.lyrics
 
 import com.kinderman.pudinzinho.core.LyricsContribution
+import com.kinderman.pudinzinho.core.LyricsDocument
+import com.kinderman.pudinzinho.core.LyricLine
+import com.kinderman.pudinzinho.core.LyricWordSpan
+import com.kinderman.pudinzinho.core.LyricsfileParser
 import com.kinderman.pudinzinho.data.network.HttpFailure
 import com.kinderman.pudinzinho.data.spotify.MusicTrack
 import kotlinx.coroutines.runBlocking
@@ -49,5 +53,17 @@ class LyricsPublisherTest {
         publishStatus = 429
         try { publisher.publish(track, LyricsContribution("Words")); fail() }
         catch (error: HttpFailure) { assertEquals(429, error.status) }
+    }
+
+    @Test fun publishesActualWordBoundariesAsLyricsfileWithFreshChallenge() = runBlocking {
+        val document = LyricsDocument("Other", "Our song", listOf(LyricLine(1000, "Our song",
+            listOf(LyricWordSpan(1000, 0, 4, 1500), LyricWordSpan(2000, 4, 8, 2500)), 3000)))
+        publisher.publish(track, document)
+        assertEquals(listOf("/api/request-challenge", "/api/publish"), requests.map { it.url.encodedPath })
+        assertEquals("POST", requests.last().method)
+        val body = okio.Buffer().also { requests.last().body!!.writeTo(it) }.readUtf8()
+        val parsed = LyricsfileParser.parse(JSONObject(body).getString("lyricsfile"), "LRCLIB")
+        assertEquals(document.lines.first(), parsed.lines.first())
+        assertEquals("test:0", requests.last().header("X-Publish-Token"))
     }
 }

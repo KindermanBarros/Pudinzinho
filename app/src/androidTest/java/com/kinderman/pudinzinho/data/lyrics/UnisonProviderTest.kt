@@ -51,6 +51,7 @@ class UnisonProviderTest {
             200 to payload("lrc"), 200 to payload(lyrics = "<broken>"),
             200 to payload(lyrics = xml.replace("0:11.000", "0:09.000")))) {
             replies += status to body
+            if (status == 503) replies += status to body
             val unison = UnisonProvider(http)
             var fallbackCalls = 0
             val fallback = object : LyricsProvider {

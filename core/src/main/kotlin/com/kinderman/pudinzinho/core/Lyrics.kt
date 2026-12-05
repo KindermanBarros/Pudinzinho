@@ -13,6 +13,75 @@ internal fun isTrailingCredit(text: String): Boolean =
 fun stripTrailingLyricCredits(plain: String): String =
     plain.lines().dropLastWhile { it.isBlank() || isTrailingCredit(it) }.joinToString("\n")
 
+private val editorialCreditRegex = Regex(
+    "^\\s*[\\[【(（]?\\s*(?:作[词詞曲]|[编編]曲|作[词詞]\\s*[/／&、]\\s*作曲|" +
+        "[词詞]\\s*[/／&、]\\s*曲|[词詞曲]|[译譯]者|翻[译譯]|" +
+        "作詞者|作曲者|演唱|歌手|制作人|製作人|" +
+        "lyrics?\\s+by|written\\s+by|compos(?:er|ers|ed\\s+by)|" +
+        "songwriters?|lyricists?|arrang(?:er|ed\\s+by)|produc(?:er|ed\\s+by)|" +
+        "作詞・作曲|作詞/作曲)\\s*[:：].+?[\\]】)）]?\\s*$",
+    RegexOption.IGNORE_CASE,
+)
+
+private val labelledCreditRegex = Regex(
+    "^(?:(?:original|additional|executive|co[- ]?)\\s+)?(?:" +
+        "lyrics?|music|words|written|songwrit(?:er|ers|ing)|compos(?:er|ers|ition)|" +
+        "lyricists?|vocals?|singers?|performers?|artists?|" +
+        "produc(?:er|ers|tion)|arrang(?:er|ers|ement)|mix(?:ing|ed)?|master(?:ing|ed)?|" +
+        "record(?:ing|ed)|engineer(?:ing)?|translat(?:or|ors|ion)|" +
+        "transcri(?:ber|ption)|edit(?:or|ing)|synchroni[sz](?:ation|ed)|" +
+        "uploaded|submitted|provided|contributed|credits?|" +
+        "letra|m[uú]sica|composi[çc][aã]o|compositor(?:es)?|autor(?:es)?|" +
+        "produ[çc][aã]o|produtor(?:es)?|arranjo|mixagem|masteriza[çc][aã]o|" +
+        "tradu[çc][aã]o|tradutor(?:a)?|transcri[çc][aã]o|revis[aã]o|" +
+        "sincroniza[çc][aã]o|enviad[ao]|colabora[çc][aã]o|cr[eé]ditos|" +
+        "letras|m[uú]sica|composici[oó]n|producci[oó]n|traducci[oó]n|" +
+        "paroles|musique|traduction|interpr[eè]te)" +
+        "(?:\\s*(?:/|&|and|e|y|et)\\s*(?:lyrics?|music|words|letra|m[uú]sica))?" +
+        "(?:\\s+(?:by|por|de))?\\s*[:：=–—-]\\s*\\S.*$",
+    RegexOption.IGNORE_CASE,
+)
+
+private val attributionCreditRegex = Regex(
+    "^(?:lyrics?\\s+by|music\\s+by|words\\s+by|written\\s+by|" +
+        "composed\\s+by|produced\\s+by|arranged\\s+by|mixed\\s+by|mastered\\s+by|" +
+        "translated\\s+by|transcribed\\s+by|synced\\s+by|synchroni[sz]ed\\s+by|" +
+        "submitted\\s+by|uploaded\\s+by|provided\\s+by|" +
+        "letra\\s+(?:de|por)|composi[çc][aã]o\\s+(?:de|por)|" +
+        "tradu[çc][aã]o\\s+(?:de|por)|enviad[ao]\\s+por|paroles\\s+de)" +
+        "\\s*[:：-]?\\s+\\S.*$",
+    RegexOption.IGNORE_CASE,
+)
+
+private val lyricMetadataRegex = Regex(
+    "^\\[(?:ar|ti|al|au|by|re|ve|length|offset):[^\\]]*]$",
+    RegexOption.IGNORE_CASE,
+)
+
+private val promotionalCreditRegex = Regex(
+    "^(?:(?:https?://|www\\.)\\S+|" +
+        "(?:visit|more\\s+lyrics\\s+(?:at|on)|lyrics\\s+(?:from|at)|" +
+        "download\\s+(?:the\\s+)?(?:song|lyrics)\\s+(?:at|from))\\s+" +
+        "(?:https?://|www\\.)\\S+|" +
+        "\\d*\\s*contributors?|\\d*\\s*embed)$",
+    RegexOption.IGNORE_CASE,
+)
+
+private fun isEditorialCredit(text: String): Boolean {
+    val normalized = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFKC)
+        .trim().trim('\uFEFF', '\u200B').trim()
+    val unwrapped = normalized.trim('[', ']', '【', '】', '(', ')', '（', '）', '*').trim()
+    return editorialCreditRegex.matches(normalized) ||
+        labelledCreditRegex.matches(unwrapped) || attributionCreditRegex.matches(unwrapped) ||
+        lyricMetadataRegex.matches(normalized) || promotionalCreditRegex.matches(unwrapped)
+}
+
+/** Removes editorial attribution and provider debris, preserving sung text and word offsets. */
+fun LyricsDocument.withoutEditorialCredits(): LyricsDocument = copy(
+    plainText = plainText.lines().filterNot(::isEditorialCredit).joinToString("\n"),
+    lines = lines.filterNot { isEditorialCredit(it.text) },
+)
+
 data class LyricWordSpan(val startMs: Long, val charStart: Int, val charEnd: Int, val endMs: Long? = null)
 data class LyricLine(
     val startMs: Long,

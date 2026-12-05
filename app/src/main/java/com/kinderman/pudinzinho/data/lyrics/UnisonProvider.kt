@@ -33,10 +33,13 @@ class UnisonProvider(http: OkHttpClient) : LyricsProvider {
                     .addQueryParameter("spotify", track.uri.substringAfterLast(':')).build()
                 suspend fun fetch() = http.newCall(Request.Builder().url(url).identify().build())
                     .awaitText(maxBytes = 2 * 1024 * 1024)
-                val payload = try { fetch() } catch (error: HttpFailure) {
-                    val retryMs = error.retryAfter?.toLongOrNull()?.times(1000)
-                    if (error.status != 503 || retryMs == null || retryMs !in 0L..1500L) return@withTimeoutOrNull null
-                    delay(retryMs)
+                val payload = try { fetch() } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    val retryMs = (error as? HttpFailure)?.retryAfter?.toLongOrNull()?.times(1000)
+                    if (error is HttpFailure && error.status !in setOf(502, 503, 504)) return@withTimeoutOrNull null
+                    if (retryMs != null && retryMs !in 0L..1500L) return@withTimeoutOrNull null
+                    delay(retryMs ?: 250L)
                     fetch()
                 }
                 withContext(Dispatchers.Default) {
@@ -54,7 +57,7 @@ class UnisonProvider(http: OkHttpClient) : LyricsProvider {
                         displayName.length !in 1..160) return@withContext null
                     val lines = TtmlParser.parse(data.getString("lyrics"))
                     val vocals = lines.filter { it.text.isNotBlank() }
-                    if (vocals.isEmpty() || vocals.any { !it.hasWordTiming } ||
+                    if (vocals.isEmpty() || vocals.none { it.hasWordTiming } ||
                         (track.durationMs > 0 && vocals.any { (it.endMs ?: 0) > track.durationMs + 2000 })) {
                         return@withContext null
                     }

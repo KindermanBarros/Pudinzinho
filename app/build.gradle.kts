@@ -8,6 +8,17 @@ plugins {
 val local = Properties().apply {
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
+val lyricEnv = Properties().apply {
+    rootProject.file(".env").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}
+fun mProviderSetting(name: String, fallback: String): String {
+    val value = providers.environmentVariable(name).orNull?.takeIf { it.isNotBlank() }
+        ?: lyricEnv.getProperty(name)?.takeIf { it.isNotBlank() } ?: fallback
+    require(value.length <= 256 && value.all { it.code in 32..126 && it != '"' && it != '\\' }) {
+        "$name must contain printable configuration without quotes or backslashes."
+    }
+    return "\"$value\""
+}
 val spotifyClientId = providers.gradleProperty("SPOTIFY_CLIENT_ID")
     .orElse(providers.environmentVariable("SPOTIFY_CLIENT_ID"))
     .getOrElse(local.getProperty("SPOTIFY_CLIENT_ID", ""))
@@ -27,6 +38,13 @@ android {
         testInstrumentationRunnerArguments["useTestStorageService"] = "true"
         buildConfigField("String", "SPOTIFY_CLIENT_ID", "\"$spotifyClientId\"")
         buildConfigField("String", "SPOTIFY_REDIRECT_URI", "\"pudinzinho://callback\"")
+        buildConfigField("String", "M_PROVIDER_APP_ID",
+            mProviderSetting("M_PROVIDER_APP_ID", "mac-ios-v2.0"))
+        buildConfigField("String", "M_PROVIDER_APP_VERSION",
+            mProviderSetting("M_PROVIDER_APP_VERSION", "10.1.1"))
+        buildConfigField("String", "M_PROVIDER_USER_AGENT",
+            mProviderSetting("M_PROVIDER_USER_AGENT",
+                "\u004d\u0075\u0073\u0069\u0078\u006d\u0061\u0074\u0063\u0068/2025120901 CFNetwork/3860.300.31 Darwin/25.2.0"))
     }
     buildTypes {
         release {
