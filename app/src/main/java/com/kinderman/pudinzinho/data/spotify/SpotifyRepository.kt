@@ -25,6 +25,7 @@ class SpotifyRepository(
     private val elapsedRealtime: () -> Long = SystemClock::elapsedRealtime,
 ) {
     private var retryAtMs = 0L
+    private var rateLimitFailure: HttpFailure? = null
     private var consecutiveRateLimits = 0
     private val concurrencyCap = kotlinx.coroutines.sync.Semaphore(2)
     private val responseCache = LinkedHashMap<String, Pair<Long, String>>(64, 0.75f, true)
@@ -289,6 +290,7 @@ class SpotifyRepository(
         val profile = try {
             get("me")
         } catch (e: HttpFailure) {
+            if (e.status == 429) throw e
             val guidance = if (e.status == 403)
                 "Conecte novamente para autorizar o acesso ao perfil e confira se sua conta está autorizada no aplicativo Spotify."
             else "Tente conectar novamente."
@@ -357,7 +359,13 @@ class SpotifyRepository(
         parameters: Map<String, String> = emptyMap(),
         body: RequestBody? = null,
     ): String? {
-        if (elapsedRealtime() < retryAtMs) throw HttpFailure(429)
+        fun checkRateLimit() {
+            val remainingMs = retryAtMs - elapsedRealtime()
+            if (remainingMs > 0) throw HttpFailure(
+                429, ((remainingMs + 999) / 1000).toString(), rateLimitFailure?.reason,
+            )
+        }
+        checkRateLimit()
 
         val url = "https://api.spotify.com/v1/$path".toHttpUrl().newBuilder().apply {
             parameters.forEach { (key, value) -> addQueryParameter(key, value) }
@@ -367,6 +375,12 @@ class SpotifyRepository(
                 .header("Authorization", "Bearer $token").identify().build()
         ).awaitText()
         concurrencyCap.acquire()
+        try {
+            checkRateLimit()
+        } catch (e: HttpFailure) {
+            concurrencyCap.release()
+            throw e
+        }
         val response = try {
             try {
                 request(auth.accessToken())
@@ -376,6 +390,7 @@ class SpotifyRepository(
             }
         } catch (e: HttpFailure) {
             if (e.status == 429) {
+                rateLimitFailure = e
                 val retryAfterMs = (e.retryAfter?.toLongOrNull() ?: 30L).coerceIn(1, 86_400) * 1000L
                 val backoffMs = (30_000L shl consecutiveRateLimits.coerceAtMost(4)).coerceAtMost(300_000L)
                 consecutiveRateLimits++
@@ -386,6 +401,7 @@ class SpotifyRepository(
             concurrencyCap.release()
         }
         consecutiveRateLimits = 0
+        rateLimitFailure = null
         return response.takeIf { it.isNotBlank() }
     }
 

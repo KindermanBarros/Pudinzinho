@@ -114,6 +114,31 @@ class SpotifyLoginTest {
         }
     }
 
+    @Test fun profileRateLimitPreservesSessionAndRetriesWithoutAnotherCodeExchange() = runBlocking {
+        val fixture = OAuthFixture(Couple.kinderman.spotifyId, profileStatus = 429)
+        val http = OkHttpClient.Builder().addInterceptor(fixture).build()
+        val auth = SpotifyAuth(store, http, clientId)
+        fixture.authorization = auth.authorizationUri()
+        auth.complete(callback(fixture.authorization))
+        var clock = 1000L
+        val repository = SpotifyRepository(auth, http) { clock }
+        val failure = runCatching { repository.currentPartner() }.exceptionOrNull()
+        assertTrue(failure is HttpFailure)
+        failure as HttpFailure
+        assertEquals(429, failure.status)
+        assertEquals("120", failure.retryAfter)
+        assertEquals("QUOTA_EXCEEDED", failure.reason)
+        assertTrue(auth.hasSession())
+        assertNull(auth.state.value.partner)
+        assertNotNull(runCatching { repository.currentPartner() }.exceptionOrNull())
+        assertEquals(1, fixture.profileRequests)
+        clock += 120_001
+        fixture.profileStatus = 200
+        assertEquals(Couple.kinderman, repository.currentPartner())
+        assertEquals(1, fixture.tokenRequests)
+        assertEquals(2, fixture.profileRequests)
+    }
+
     @Test fun rejectedRefreshClearsAuthStateWithoutErasingPendingLogin() = runBlocking {
         withTimeout(10_000) {
             val http = OkHttpClient.Builder().addInterceptor(Interceptor { chain ->
@@ -143,7 +168,7 @@ class SpotifyLoginTest {
 
     private class OAuthFixture(
         private val spotifyId: String,
-        private val profileStatus: Int = 200,
+        var profileStatus: Int = 200,
         private val tokenStatus: Int = 200,
     ) : Interceptor {
         lateinit var authorization: Uri
@@ -171,12 +196,13 @@ class SpotifyLoginTest {
                     check(request.header("Authorization") == "Bearer fixture-access")
                     val hasScope = authorization.getQueryParameter("scope")!!.split(" ").contains("user-read-private")
                     if (hasScope && profileStatus == 200) 200 to """{"id":"$spotifyId"}"""
-                    else 403 to """{"error":{"status":403,"message":"Insufficient client scope"}}"""
+                    else profileStatus to """{"error":{"status":$profileStatus,"reason":"QUOTA_EXCEEDED"}}"""
                 }
                 else -> error("Unexpected network request in login test")
             }
             return Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
                 .code(status).message("Fixture")
+                .apply { if (status == 429) header("Retry-After", "120") }
                 .body(json.toResponseBody("application/json".toMediaType())).build()
         }
     }
