@@ -15,10 +15,20 @@ data class OverlayBounds(val x: Int, val y: Int, val width: Int, val height: Int
     fun move(dx: Int, dy: Int, screenWidth: Int, screenHeight: Int) =
         copy(x = x + dx, y = y + dy).fit(screenWidth, screenHeight, 1, 1)
 
-    fun scale(factor: Float, screenWidth: Int, screenHeight: Int, minWidth: Int, minHeight: Int): OverlayBounds {
-        if (!factor.isFinite() || factor <= 0f) return this
-        val w = (width * factor).roundToInt().coerceIn(minWidth.coerceAtMost(screenWidth), screenWidth)
-        val h = (height * factor).roundToInt().coerceIn(minHeight.coerceAtMost(screenHeight), screenHeight)
+    fun scale(factor: Float, screenWidth: Int, screenHeight: Int, minWidth: Int, minHeight: Int): OverlayBounds =
+        scale(factor, factor, screenWidth, screenHeight, minWidth, minHeight)
+
+    fun scale(
+        factorX: Float,
+        factorY: Float,
+        screenWidth: Int,
+        screenHeight: Int,
+        minWidth: Int,
+        minHeight: Int,
+    ): OverlayBounds {
+        if (!factorX.isFinite() || factorX <= 0f || !factorY.isFinite() || factorY <= 0f) return this
+        val w = (width * factorX).roundToInt().coerceIn(minWidth.coerceAtMost(screenWidth), screenWidth)
+        val h = (height * factorY).roundToInt().coerceIn(minHeight.coerceAtMost(screenHeight), screenHeight)
         return OverlayBounds(x + (width - w) / 2, y + (height - h) / 2, w, h)
             .fit(screenWidth, screenHeight, minWidth, minHeight)
     }
