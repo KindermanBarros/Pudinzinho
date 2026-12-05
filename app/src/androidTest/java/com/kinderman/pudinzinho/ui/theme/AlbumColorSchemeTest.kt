@@ -28,4 +28,17 @@ class AlbumColorSchemeTest {
             }
         }
     }
+
+    @Test fun neutralWhiteAndBlackArtworkProduceNeutralReadableSchemes() {
+        for (dark in listOf(true, false)) {
+            val white = albumColorScheme(AlbumPalette.fromPixels(IntArray(64) { 0xFFFAFAFA.toInt() }, dark), dark)
+            val black = albumColorScheme(AlbumPalette.fromPixels(IntArray(64) { 0xFF101010.toInt() }, dark), dark)
+            for (scheme in listOf(white, black)) {
+                val hsl = FloatArray(3)
+                ColorUtils.colorToHSL(scheme.primary.toArgb(), hsl)
+                assertTrue("Expected neutral primary, got saturation=${hsl[1]}", hsl[1] < 0.05f)
+                assertTrue(ColorUtils.calculateContrast(scheme.onSurface.toArgb(), scheme.surface.toArgb()) >= 4.5)
+            }
+        }
+    }
 }

@@ -380,7 +380,7 @@ internal class FloatingLyricsView(
             edges = if (minimized) 0 else {
                 (if (event.x < dp(16)) 1 else 0) or
                     (if (event.x > width - dp(16)) 2 else 0) or
-                    (if (event.y < dp(12)) 4 else 0) or
+                    (if (event.y < dp(8)) 4 else 0) or
                     (if (event.y > height - dp(16)) 8 else 0)
             }
             touchingLyrics = showingFullLyrics && !minimized && edges == 0 &&
