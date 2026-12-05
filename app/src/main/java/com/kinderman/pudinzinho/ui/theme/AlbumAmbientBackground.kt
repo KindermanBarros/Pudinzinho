@@ -1,6 +1,7 @@
 package com.kinderman.pudinzinho.ui.theme
 
 import android.graphics.Bitmap
+import android.util.LruCache
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -39,6 +40,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+private val albumPaletteCache = LruCache<String, AlbumPalette>(128)
+
 internal data class AlbumVisuals(val artwork: Bitmap?, val palette: AlbumPalette)
 
 @Composable
@@ -50,7 +53,10 @@ internal fun rememberAlbumVisuals(
 ): AlbumVisuals {
     val track = playback.track
     val fallback = remember(dark) { AlbumPalette.fromPixels(intArrayOf(), dark) }
-    var palette by remember(dark) { mutableStateOf(fallback) }
+    val neutralLoading = remember(dark) { AlbumPalette.fromPixels(intArrayOf(0xFF202020.toInt()), dark) }
+    val cacheKey = track?.let { "${it.imageUrl ?: it.uri}:$dark" }
+    val cached = remember(cacheKey) { cacheKey?.let { albumPaletteCache.get(it) } }
+    var palette by remember(dark) { mutableStateOf(cached ?: if (track == null) fallback else neutralLoading) }
     var artwork by remember { mutableStateOf(playback.cover) }
     LaunchedEffect(track?.uri, track?.imageUrl, playback.cover, dark) {
         if (track == null) {
@@ -60,9 +66,14 @@ internal fun rememberAlbumVisuals(
             try {
                 val bitmap = artworkRepository?.load(track, playback.cover) ?: playback.cover
                 if (bitmap != null) {
-                    val nextPalette = bitmapAlbumPalette(bitmap, dark)
+                    val nextPalette = cacheKey?.let { albumPaletteCache.get(it) }
+                        ?: bitmapAlbumPalette(bitmap, dark).also { p ->
+                            cacheKey?.let { albumPaletteCache.put(it, p) }
+                        }
                     artwork = bitmap
                     palette = nextPalette
+                } else {
+                    palette = fallback
                 }
             } catch (error: CancellationException) {
                 throw error

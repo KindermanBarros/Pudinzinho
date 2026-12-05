@@ -55,4 +55,37 @@ class AlbumPaletteTest {
         val palette = AlbumPalette.fromPixels(IntArray(32) { 0xFF303030.toInt() }, true)
         assertEquals(palette.bottom shr 16 and 255, palette.bottom and 255)
     }
+
+    @Test fun predominantlyWhiteArtworkProducesNeutralPaletteWithoutPink() {
+        val pixels = IntArray(100) { if (it < 90) 0xFFFAFAFA.toInt() else 0xFFE8E8E8.toInt() }
+        val dark = AlbumPalette.fromPixels(pixels, true)
+        val light = AlbumPalette.fromPixels(pixels, false)
+        assertEquals(dark.glow shr 16 and 255, dark.glow and 255)
+        assertEquals(light.glow shr 16 and 255, light.glow and 255)
+    }
+
+    @Test fun predominantlyBlackArtworkProducesNeutralPaletteWithoutPink() {
+        val pixels = IntArray(100) { if (it < 90) 0xFF0A0A0A.toInt() else 0xFF1C1C1C.toInt() }
+        val dark = AlbumPalette.fromPixels(pixels, true)
+        assertEquals(dark.glow shr 16 and 255, dark.glow and 255)
+    }
+
+    @Test fun secondaryColorInSmallerRegionIsPreservedForAccent() {
+        // 80% dark charcoal, 20% vivid cyan-blue accent
+        val pixels = IntArray(100) { if (it < 80) 0xFF181818.toInt() else 0xFF18A0E0.toInt() }
+        val palette = AlbumPalette.fromPixels(pixels, true)
+        val r = palette.accent shr 16 and 255
+        val b = palette.accent and 255
+        assertTrue("Expected blue-dominant accent, got r=$r b=$b", b > r * 2)
+    }
+
+    @Test fun compressionNoiseDoesNotDominateNeutralArtwork() {
+        // 98% neutral gray, 2% stray single-pixel noise
+        val pixels = IntArray(100) { if (it < 98) 0xFF808080.toInt() else 0xFFFF00AA.toInt() }
+        val palette = AlbumPalette.fromPixels(pixels, true)
+        val r = palette.glow shr 16 and 255
+        val g = palette.glow shr 8 and 255
+        val b = palette.glow and 255
+        assertTrue("Expected neutral glow, got r=$r g=$g b=$b", kotlin.math.abs(r - b) <= 6 && kotlin.math.abs(r - g) <= 6)
+    }
 }
