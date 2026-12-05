@@ -146,6 +146,8 @@ class FloatingLyricsService : Service() {
             restorePanel()
         } else if (intent?.action == TOGGLE) {
             togglePanel()
+        } else if (intent?.action == KEEP_NOTIFICATION) {
+            updateNotification()
         }
         return START_NOT_STICKY
     }
@@ -489,6 +491,7 @@ class FloatingLyricsService : Service() {
                 )
             )
             .setContentIntent(open)
+            .setDeleteIntent(action(KEEP_NOTIFICATION, 3))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .addAction(
@@ -502,6 +505,7 @@ class FloatingLyricsService : Service() {
                 Notification.Action.Builder(null as Icon?, getString(R.string.floating_close), action(STOP, 2)).build()
             )
             .build()
+            .apply { flags = flags or Notification.FLAG_NO_CLEAR or Notification.FLAG_ONGOING_EVENT }
     }
 
     override fun onDestroy() {
@@ -522,6 +526,7 @@ class FloatingLyricsService : Service() {
         private const val ID = 413
         private const val RESTORE = "com.kinderman.pudinzinho.FLOATING_LYRICS_RESTORE"
         private const val TOGGLE = "com.kinderman.pudinzinho.FLOATING_LYRICS_TOGGLE"
+        private const val KEEP_NOTIFICATION = "com.kinderman.pudinzinho.FLOATING_LYRICS_KEEP_NOTIFICATION"
         private const val STOP = "com.kinderman.pudinzinho.FLOATING_LYRICS_STOP"
         private val mutableActive = MutableStateFlow(false)
         val active = mutableActive.asStateFlow()
