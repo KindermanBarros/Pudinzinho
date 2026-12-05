@@ -53,6 +53,44 @@ class RecapCloudStoreTest {
     }
     @After fun clear() { prefs.edit().clear().commit(); secure.clear() }
 
+    @Test fun sdkMutableObservationsRoundTripAndUnchangedSyncDoesNotWrite() = runBlocking {
+        cloud = RecapCloudStore(GoogleAuth(secure, http, "key", "client"), http, history, prefs,
+            "fixture", "observedRecaps")
+        val observed = play.copy(album = "Album", listenedMs = 500, observedUntilMs = now)
+        history.merge(own, listOf(observed), now)
+        replies += 404 to ""
+        replies += 404 to ""
+        replies += 200 to "{}"
+        replies += 200 to "[]"
+        cloud.sync(own, now)
+        val commit = body(requests.first { it.url.encodedPath.endsWith(":commit") })
+        val fields = commit.getJSONArray("writes").getJSONObject(0).getJSONObject("update").getJSONObject("fields")
+        assertEquals(500, fields.getJSONObject("listenedMs").getInt("integerValue"))
+        assertEquals("Album", fields.getJSONObject("album").getString("stringValue"))
+        val sdkDocument = document(own, observed).put("name",
+            "projects/fixture/databases/(default)/documents/observedRecaps/$own/plays/${RecapCloudStore.eventId(observed)}")
+        sdkDocument.getJSONObject("fields").put("album", JSONObject().put("stringValue", "Album"))
+            .put("listenedMs", JSONObject().put("integerValue", "500"))
+            .put("observedUntil", JSONObject().put("timestampValue", stamp))
+        replies += 200 to metadata()
+        replies += 200 to page(sdkDocument)
+        replies += 404 to ""
+        cloud.sync(own, now)
+        assertEquals(1, requests.count { it.url.encodedPath.endsWith(":commit") })
+        assertEquals(observed, history.read(own, now).single())
+        val updated = observed.copy(listenedMs = 1000, observedUntilMs = now + 1000)
+        history.merge(own, listOf(updated), now + 1000)
+        replies += 200 to metadata()
+        replies += 404 to ""
+        replies += 200 to "{}"
+        replies += 200 to "[]"
+        cloud.sync(own, now + 1000)
+        assertEquals(2, requests.count { it.url.encodedPath.endsWith(":commit") })
+        assertTrue(requests.all { it.header("Authorization") == "Bearer firebase-token" })
+        assertTrue(requests.none { it.url.host.contains("spotify") || it.url.encodedPath.contains("/recaps/") })
+        assertTrue(replies.isEmpty())
+    }
+
     @Test fun syncReadsPartnerAndUploadsOnlyOwnNewObservationsWithFirebaseToken() = runBlocking {
         history.merge(own, listOf(play), now)
         replies += 404 to ""

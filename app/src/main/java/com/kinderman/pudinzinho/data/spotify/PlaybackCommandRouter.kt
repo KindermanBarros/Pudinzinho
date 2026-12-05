@@ -11,10 +11,11 @@ class PlaybackCommandRouter(
     private val connectSdk: suspend () -> Boolean,
 ) {
     suspend fun execute(
-        hasWebDevice: Boolean,
         canUseWeb: Boolean,
         sdk: () -> Unit,
         web: suspend () -> Unit,
+        preferWeb: Boolean = false,
+        fallback: (() -> Boolean)? = null,
     ): Boolean {
         suspend fun useSdk(connect: Boolean): Boolean {
             currentCoroutineContext().ensureActive()
@@ -23,9 +24,20 @@ class PlaybackCommandRouter(
             sdk()
             return true
         }
-        if (useSdk(connect = false)) return true
-        if ((!hasWebDevice || !canUseWeb) && useSdk(connect = true)) return true
-        if (!canUseWeb) return false
+        if (preferWeb && canUseWeb) {
+            try {
+                currentCoroutineContext().ensureActive()
+                web()
+                return true
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (useSdk(connect = true)) return true
+                throw error
+            }
+        }
+        if (useSdk(connect = true)) return true
+        if (!canUseWeb) return fallback?.invoke() == true
         try {
             currentCoroutineContext().ensureActive()
             web()
@@ -35,7 +47,8 @@ class PlaybackCommandRouter(
         } catch (error: Exception) {
             val missingDevice = generateSequence<Throwable>(error) { it.cause }
                 .filterIsInstance<HttpFailure>().any { it.status == 404 }
-            if (missingDevice && useSdk(connect = true)) return true
+            if (missingDevice && useSdk(connect = false)) return true
+            if (fallback?.invoke() == true) return true
             throw error
         }
     }

@@ -66,7 +66,6 @@ class FloatingLyricsService : Service() {
     private var hidden = false
     private var panelAttached = false
     private var expanded = false
-    private var partnerId: String? = null
     private var started = false
     private var lyricsJob: Job? = null
     private var document: LyricsDocument? = null
@@ -93,7 +92,6 @@ class FloatingLyricsService : Service() {
             notifications.createNotificationChannel(
                 NotificationChannel(CHANNEL, getString(R.string.floating_channel), NotificationManager.IMPORTANCE_LOW)
             )
-            partnerId = container.auth.syncState().partner?.spotifyId
             startForeground(ID, notification())
             restoreGeometry()
             if (!showPanel()) {
@@ -104,14 +102,11 @@ class FloatingLyricsService : Service() {
             container.player.acquire(this)
             scope.launch {
                 container.player.state.collectLatest { playback ->
-                    if (container.auth.state.value.partner?.spotifyId != partnerId) {
-                        stopSelf()
-                        return@collectLatest
-                    }
                     loadLyrics(playback.track)
                     render()
                 }
             }
+            scope.launch { container.player.observations.collectLatest { container.sdkListening.observe(it) } }
             scope.launch { poll() }
             scope.launch { tickLyrics() }
             scope.launch {
@@ -134,7 +129,7 @@ class FloatingLyricsService : Service() {
             }
             scope.launch {
                 while (isActive) {
-                    if (!authorized() || container.auth.state.value.partner?.spotifyId != partnerId) {
+                    if (!authorized()) {
                         stopSelf()
                         break
                     }
@@ -166,18 +161,21 @@ class FloatingLyricsService : Service() {
         }
     }
 
+    private var sdkCloudJob: kotlinx.coroutines.Job? = null
+
     private suspend fun poll() {
         var nextWebAtMs = 0L
         while (currentCoroutineContext().isActive) {
             container.player.refresh()
+            if (sdkCloudJob?.isActive != true) sdkCloudJob = scope.launch { container.sdkListening.sync() }
             if (!container.player.state.value.connected && container.auth.state.value.partner != null &&
                 SystemClock.elapsedRealtime() >= nextWebAtMs) {
                 val revision = container.player.revision
+                val partnerId = container.auth.state.value.partner?.spotifyId
                 try {
                     val fresh = container.spotify.playback(force = false)
                     if (container.auth.state.value.partner?.spotifyId != partnerId) {
-                        stopSelf()
-                        return
+                        continue
                     }
                     container.player.applyWebPlayback(fresh, revision)
                     status = if (fresh?.track == null) R.string.floating_no_track else R.string.floating_searching_lyrics
@@ -216,6 +214,11 @@ class FloatingLyricsService : Service() {
                 val found = container.lyrics.find(track)
                 if (lyricsUri == track.uri) {
                     document = found
+                    found?.let { lyrics ->
+                        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                            container.lyricsAutoPublisher.publishIfNeeded(track, lyrics)
+                        }
+                    }
                     timedText = found?.lines?.takeIf { it.isNotEmpty() }?.let { TimedLyricsText.from(it) }
                     status = if (found == null) R.string.floating_unavailable else 0
                     lyricsRetryAtMs = SystemClock.elapsedRealtime() + 60_000

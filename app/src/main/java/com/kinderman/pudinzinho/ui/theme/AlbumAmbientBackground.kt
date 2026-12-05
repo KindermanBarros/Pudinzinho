@@ -51,7 +51,7 @@ internal fun rememberAlbumVisuals(
     val track = playback.track
     val fallback = remember(dark) { AlbumPalette.fromPixels(intArrayOf(), dark) }
     var palette by remember(dark) { mutableStateOf(fallback) }
-    var artwork by remember(track?.uri) { mutableStateOf(playback.cover) }
+    var artwork by remember { mutableStateOf(playback.cover) }
     LaunchedEffect(track?.uri, track?.imageUrl, playback.cover, dark) {
         if (track == null) {
             artwork = null
@@ -59,12 +59,15 @@ internal fun rememberAlbumVisuals(
         } else {
             try {
                 val bitmap = artworkRepository?.load(track, playback.cover) ?: playback.cover
-                artwork = bitmap
-                palette = bitmap?.let { bitmapAlbumPalette(it, dark) } ?: fallback
+                if (bitmap != null) {
+                    val nextPalette = bitmapAlbumPalette(bitmap, dark)
+                    artwork = bitmap
+                    palette = nextPalette
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                palette = fallback
+                // Keep the last resolved visuals while the next cover is unavailable.
             }
         }
     }

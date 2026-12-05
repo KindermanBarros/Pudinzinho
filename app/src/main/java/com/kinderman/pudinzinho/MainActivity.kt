@@ -34,7 +34,43 @@ class MainActivity : ComponentActivity() {
         )
         handledCallbackFingerprint = savedInstanceState?.getString(STATE_HANDLED_CALLBACK)
         handleCallback(intent)
-        setContent { PudinzinhoApp(model) }
+        setContent {
+            val prefs = (application as PudinzinhoApplication).container.preferences
+            val showMediaPermission = androidx.compose.runtime.remember {
+                androidx.compose.runtime.mutableStateOf(
+                    !prefs.mediaListenerPrompted &&
+                        !com.kinderman.pudinzinho.data.spotify.SpotifyNotificationListenerService.isEnabled(this)
+                )
+            }
+            PudinzinhoApp(model)
+            if (showMediaPermission.value) {
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = {
+                        prefs.mediaListenerPrompted = true
+                        showMediaPermission.value = false
+                    },
+                    title = { androidx.compose.material3.Text("Permitir leitura de mídia") },
+                    text = {
+                        androidx.compose.material3.Text(
+                            "Para ler a duração da música pelo Android quando a API ou o SDK do Spotify não estiverem disponíveis, ative o acesso às notificações."
+                        )
+                    },
+                    confirmButton = {
+                        androidx.compose.material3.TextButton(onClick = {
+                            prefs.mediaListenerPrompted = true
+                            showMediaPermission.value = false
+                            startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        }) { androidx.compose.material3.Text("Abrir configurações") }
+                    },
+                    dismissButton = {
+                        androidx.compose.material3.TextButton(onClick = {
+                            prefs.mediaListenerPrompted = true
+                            showMediaPermission.value = false
+                        }) { androidx.compose.material3.Text("Agora não") }
+                    },
+                )
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

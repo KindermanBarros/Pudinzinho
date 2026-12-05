@@ -58,8 +58,12 @@ fun HomeScreen(
     googleLogin: () -> Unit = {},
     googleLogout: () -> Unit = {},
     spotifyLogout: () -> Unit = {},
+    playback: com.kinderman.pudinzinho.data.spotify.PlaybackState = com.kinderman.pudinzinho.data.spotify.PlaybackState(),
+    positionMs: Long = 0,
+    connectSdk: () -> Unit = {},
+    settings: () -> Unit = {},
 ) {
-    LaunchedEffect(state.partner?.spotifyId) { refreshRecap() }
+    LaunchedEffect(state.googleEmail) { refreshRecap() }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp),
@@ -75,32 +79,15 @@ fun HomeScreen(
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (state.partner == null ||
-            GoogleAccountPolicy.partner(state.googleEmail, true, "google.com") != state.partner) {
-            AccountSetupCard(state, googleLogin, googleLogout, login, spotifyLogout)
+        SdkNowPlaying(state, playback, positionMs, player, connectSdk, googleLogin)
+        SdkListeningPanel(state, search, refreshRecap)
+        Text(stringResource(R.string.sdk_cloud_optional), style = MaterialTheme.typography.bodySmall)
+        if (state.googleEmail != null) {
+            Text(state.googleEmail, style = MaterialTheme.typography.labelSmall)
+            TextButton(onClick = googleLogout) { Text(stringResource(R.string.google_sign_out)) }
         }
-        if (state.partner != null) {
-            Column(
-                Modifier.fillMaxWidth().testTag("home-sync-card")
-                    .memoryFrost(RoundedCornerShape(28.dp), MaterialTheme.colorScheme.primary)
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(stringResource(R.string.home_sync_title), style = MaterialTheme.typography.titleLarge)
-                Text(stringResource(if (state.googleEmail == null) R.string.home_sync_google_required
-                    else R.string.home_sync_ready), style = MaterialTheme.typography.bodySmall)
-                state.googleEmail?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
-                Text(stringResource(R.string.google_sync_disclosure), style = MaterialTheme.typography.bodySmall)
-                if (state.likesSyncLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text(stringResource(if (state.likesCloudSynced) R.string.home_likes_synced
-                    else R.string.home_likes_pending), style = MaterialTheme.typography.labelMedium)
-                state.likesSyncError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                TextButton(onClick = refreshRecap, enabled = !state.recapLoading && !state.likesSyncLoading) {
-                    Text(stringResource(R.string.home_sync_refresh))
-                }
-            }
-        }
-        if (state.partner != null) WeeklyRecapPanel(state, refreshRecap)
+        state.googleError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        TextButton(onClick = settings) { Text(stringResource(R.string.sdk_accounts)) }
         Card(
             shape = RoundedCornerShape(32.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
@@ -133,7 +120,7 @@ fun HomeScreen(
         }
         if (state.restoring || state.busy) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
-        } else if (state.partner != null) {
+        } else {
             ActionCard("A nossa trilha", "Encontre uma música para este momento.", Icons.Rounded.Search, search)
             ActionCard("Acompanhar a letra", "Seu trecho favorito, no tempo da música.", Icons.Rounded.Lyrics, player)
         }

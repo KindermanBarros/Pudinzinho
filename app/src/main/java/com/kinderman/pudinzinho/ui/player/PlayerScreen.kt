@@ -118,16 +118,14 @@ fun PlayerScreen(
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             Text("A nossa música", style = MaterialTheme.typography.headlineLarge)
             Text("Escolha uma música em Descobrir ou abra sua playlist no Spotify.")
-            if (state.partner != null) {
-                Button(onClick = reconnect, enabled = !playback.connecting) {
-                    Text(if (playback.connecting) "Conectando…" else "Conectar reprodução")
-                }
+            Button(onClick = reconnect, enabled = !playback.connecting) {
+                Text(if (playback.connecting) "Conectando…" else "Conectar reprodução")
             }
         }
         return
     }
     val canControl = playback.connected || state.canControlWebPlayback
-    val canSeek = if (playback.connected) playback.canSeek else (state.canControlWebPlayback && state.canWebSeek)
+    val canSeek = if (playback.connected) playback.canSeek else (state.canControlWebPlayback && state.canWebSeek) || state.partner != null || com.kinderman.pudinzinho.data.spotify.SpotifyNotificationListenerService.isEnabled(androidx.compose.ui.platform.LocalContext.current)
     val canSkipNext = if (playback.connected) playback.canSkipNext else (state.canControlWebPlayback && state.canWebSkipNext)
     val canSkipPrevious = if (playback.connected) playback.canSkipPrevious else (state.canControlWebPlayback && state.canWebSkipPrevious)
     val lifecycle = LocalLifecycleOwner.current.lifecycle

@@ -1,9 +1,13 @@
 package com.kinderman.pudinzinho.data.spotify
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
+import android.media.AudioManager
+import android.net.Uri
 import android.os.SystemClock
 import android.util.LruCache
+import android.view.KeyEvent
 import com.kinderman.pudinzinho.BuildConfig
 import com.kinderman.pudinzinho.R
 import com.kinderman.pudinzinho.core.ArtworkRequestPolicy
@@ -20,10 +24,84 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.withLock
 
 class SpotifyPlayer(private val context: Context) {
     private val mutableState = MutableStateFlow(PlaybackState())
     val state = mutableState.asStateFlow()
+    private val mutableObservations = MutableStateFlow(PlaybackState())
+    val observations = mutableObservations.asStateFlow()
+
+    private val contentMutex = kotlinx.coroutines.sync.Mutex()
+    private val contentCache = android.util.LruCache<String,
+        Pair<Long, com.spotify.protocol.types.ListItems>>(32)
+
+    suspend fun content(parent: com.spotify.protocol.types.ListItem? = null, offset: Int = 0):
+        com.spotify.protocol.types.ListItems = contentMutex.withLock {
+        val key = "${parent?.id.orEmpty()}:$offset"
+        contentCache.get(key)?.takeIf { SystemClock.elapsedRealtime() - it.first < 300_000 }
+            ?.let { return@withLock it.second }
+        kotlinx.coroutines.withTimeout(8000) {
+        check(ensureConnected(4000)) { "SDK disconnected" }
+        val appRemote = checkNotNull(remote)
+        val result = if (parent == null) appRemote.contentApi
+            .getRecommendedContentItems(com.spotify.android.appremote.api.ContentApi.ContentType.DEFAULT)
+        else appRemote.contentApi.getChildrenOfItem(parent, 20, offset.coerceIn(0, 500))
+        val items = result.awaitSdk()
+        check(remote === appRemote && isReady) { "SDK connection changed" }
+        contentCache.put(key, SystemClock.elapsedRealtime() to items)
+        items
+        }
+    }
+
+    fun playContent(item: com.spotify.protocol.types.ListItem) {
+        if (item.playable) remote?.contentApi?.playContentItem(item)?.setErrorCallback(::report)
+    }
+
+    private val contentImageMutex = kotlinx.coroutines.sync.Mutex()
+
+    suspend fun contentArtwork(item: com.spotify.protocol.types.ListItem): Bitmap? {
+        val image = item.imageUri ?: return null
+        return imageArtwork(image, "content:${image.raw}")
+    }
+
+    private val trackImages = LruCache<String, com.spotify.protocol.types.ImageUri>(128)
+
+    suspend fun trackArtwork(uri: String): Bitmap? {
+        coverCache.get(uri)?.takeUnless { it.isRecycled }?.let { return it }
+        val image = trackImages.get(uri) ?: return null
+        return imageArtwork(image, uri)
+    }
+
+    private suspend fun imageArtwork(image: com.spotify.protocol.types.ImageUri, key: String): Bitmap? {
+        return try {
+            withTimeoutOrNull(5000) {
+                contentImageMutex.lock()
+                try {
+                    val cached = coverCache.get(key)?.takeUnless { it.isRecycled }
+                    if (cached != null) return@withTimeoutOrNull cached
+                    val appRemote = remote?.takeIf { it.isConnected } ?: return@withTimeoutOrNull null
+                    if (!artworkRequests.begin(key, SystemClock.elapsedRealtime())) return@withTimeoutOrNull null
+                    var success = false
+                    try {
+                        val bitmap = appRemote.imagesApi.getImage(image).awaitSdk()
+                        if (remote !== appRemote || bitmap.isRecycled) return@withTimeoutOrNull null
+                        coverCache.put(key, bitmap)
+                        success = true
+                        bitmap
+                    } finally { artworkRequests.finish(key, success, SystemClock.elapsedRealtime()) }
+                } finally { contentImageMutex.unlock() }
+            }
+        } catch (error: kotlinx.coroutines.CancellationException) { throw error }
+        catch (_: Exception) { null }
+    }
+
+    private suspend fun <T> com.spotify.protocol.client.CallResult<T>.awaitSdk(): T =
+        kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
+            continuation.invokeOnCancellation { cancel() }
+            setResultCallback { if (continuation.isActive) continuation.resumeWith(Result.success(it)) }
+            setErrorCallback { if (continuation.isActive) continuation.resumeWith(Result.failure(it)) }
+        }
     private val owners = mutableSetOf<Any>()
     private val artworkRequests = ArtworkRequestPolicy()
     private val coverCache = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
@@ -175,7 +253,18 @@ class SpotifyPlayer(private val context: Context) {
         }
         stateRevision++
         val previous = mutableState.value
+        if (player.track == null && previous.track != null) {
+            val now = SystemClock.elapsedRealtime()
+            playerStateReady = true
+            mutableState.value = previous.copy(connected = true, connecting = false, paused = true,
+                canSeek = false, canSkipNext = false, canSkipPrevious = player.playbackRestrictions.canSkipPrev,
+                sdkObservedAtMs = null,
+                anchor = previous.anchor.copy(positionMs = previous.anchor.positionAt(now), observedAtMs = now, speed = 0f))
+            mutableObservations.value = mutableState.value
+            return
+        }
         val track = player.track?.let {
+            it.imageUri?.let { image -> trackImages.put(it.uri, image) }
             MusicTrack(
                 it.uri,
                 it.name,
@@ -184,14 +273,18 @@ class SpotifyPlayer(private val context: Context) {
                 it.duration,
                 ArtworkSource.url(it.imageUri?.raw)
                     ?: previous.track?.takeIf { old -> old.uri == it.uri }?.imageUrl,
+                artists = it.artists.map { artist -> artist.name },
             )
         }
         val changed = previous.track?.uri != track?.uri
         if (changed) lastKnownPlaybackSpeed = 1f
         if (!player.isPaused && player.playbackSpeed > 0f) lastKnownPlaybackSpeed = player.playbackSpeed
         playerStateReady = true
+        val observedAt = SystemClock.elapsedRealtime()
         mutableState.value = PlaybackState(
             connected = true,
+            sdkObservedAtMs = observedAt,
+            savedInLibrary = previous.savedInLibrary.takeIf { !changed },
             track = track,
             paused = player.isPaused,
             cover = (if (changed) coverCache.get(track?.uri.orEmpty()) else previous.cover)
@@ -201,11 +294,19 @@ class SpotifyPlayer(private val context: Context) {
             canSkipPrevious = player.playbackRestrictions.canSkipPrev,
             anchor = PlaybackAnchor(
                 player.playbackPosition,
-                SystemClock.elapsedRealtime(),
+                observedAt,
                 if (player.isPaused) 0f else player.playbackSpeed,
                 track?.durationMs ?: 0,
             ),
         )
+        mutableObservations.value = mutableState.value
+        if (changed && track != null) {
+            appRemote.userApi.getLibraryState(track.uri).setResultCallback { library ->
+                if (attempt == generation && mutableState.value.track?.uri == track.uri) {
+                    mutableState.value = mutableState.value.copy(savedInLibrary = library.isAdded)
+                }
+            }.setErrorCallback { /* Optional metadata never interrupts playback. */ }
+        }
         if (track != null && mutableState.value.cover == null) {
             player.track?.imageUri?.let { imageUri ->
                 if (artworkRequests.begin(track.uri, SystemClock.elapsedRealtime())) {
@@ -286,6 +387,7 @@ class SpotifyPlayer(private val context: Context) {
                 speed = 0f,
             ),
         )
+        mutableObservations.value = mutableState.value.copy(sdkObservedAtMs = null)
     }
 
     private fun report(@Suppress("UNUSED_PARAMETER") error: Throwable) {
@@ -305,6 +407,39 @@ class SpotifyPlayer(private val context: Context) {
         playRequest++
         remote?.playerApi?.play(uri)?.setErrorCallback(::report)
     }
+
+    fun playSequence(uris: List<String>) {
+        if (uris.isEmpty()) return
+        val appRemote = remote ?: return
+        pendingSeek = null
+        val request = ++playRequest
+        fun enqueue(index: Int) {
+            if (index >= uris.size || request != playRequest || remote !== appRemote) return
+            appRemote.playerApi.queue(uris[index])
+                .setResultCallback { enqueue(index + 1) }
+                .setErrorCallback(::report)
+        }
+        appRemote.playerApi.play(uris.first())
+            .setResultCallback { enqueue(1) }
+            .setErrorCallback(::report)
+    }
+
+    fun dispatchMediaKey(keyCode: Int): Boolean {
+        val manager = context.getSystemService(AudioManager::class.java) ?: return false
+        val now = SystemClock.uptimeMillis()
+        manager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+        manager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+        return true
+    }
+
+    fun seekViaAndroid(positionMs: Long): Boolean =
+        SpotifyNotificationListenerService.seekTo(context, positionMs)
+
+    fun openUri(uri: String): Boolean = runCatching {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+        true
+    }.getOrDefault(false)
 
     fun playPlaylistTrack(playlistUri: String, index: Int) {
         require(playlistUri.startsWith("spotify:playlist:") && index >= 0)

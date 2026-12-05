@@ -21,6 +21,23 @@ import org.junit.Before
 import org.junit.Test
 
 class SpotifyMusicApiTest {
+    @Test fun quotaCooldownRetainsReasonAndRemainingSecondsWithoutRequests() = runBlocking {
+        responses += 429 to """{"error":{"reason":"QUOTA_EXCEEDED"}}"""
+        val first = runCatching { api.playback() }.exceptionOrNull() as HttpFailure
+        assertEquals("QUOTA_EXCEEDED", first.reason)
+        assertEquals("60", first.retryAfter)
+        val count = requests.size
+        elapsedMs += 10_000
+        val blocked = runCatching { api.playback() }.exceptionOrNull() as HttpFailure
+        assertEquals("QUOTA_EXCEEDED", blocked.reason)
+        assertEquals("50", blocked.retryAfter)
+        assertEquals(count, requests.size)
+        elapsedMs += 50_000
+        responses += 204 to ""
+        assertNull(api.playback())
+        assertEquals(count + 1, requests.size)
+    }
+
     @Test fun weeklyHistoryRetainsTimestampsAndIndividualArtists() = runBlocking {
         responses += 200 to """{"items":[{"track":$track,"played_at":"2026-12-04T10:00:00Z"}],"next":null}"""
         val plays = api.recentListeningHistory(0)

@@ -17,8 +17,14 @@ import org.junit.rules.ExternalResource
 import org.junit.rules.RuleChain
 import org.junit.Rule
 import org.junit.Test
+import org.junit.Before
 
 class NavigationSmokeTest {
+    @Before fun dismissOptionalMediaPrompt() {
+        val dismiss = compose.onAllNodesWithText("Agora não")
+        if (dismiss.fetchSemanticsNodes().isNotEmpty()) dismiss[0].performClick()
+    }
+
     @Test fun navigationUsesIconsWithoutVisibleLabels() {
         compose.onNodeWithContentDescription("Início").assertIsDisplayed()
         compose.onNodeWithContentDescription("Descobrir").assertIsDisplayed()

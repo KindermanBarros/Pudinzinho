@@ -9,6 +9,15 @@ rules_version = '2';
 // sharedLikes/{spotifyId}/parts/manifest: revision (1..64), count (0..100), updatedAt.
 // sharedLikes/{spotifyId}/parts/000..099: revision (1..64), uris (1..500 URI lines,
 // at most 18499 chars). Manifest and changed parts are committed atomically.
+// lyricsPublicationQuota/global: dayStart (UTC date timestamp), count (1..10),
+// lastAt (server timestamp), lastKey (SHA-256 recording key), blockedUntil (timestamp).
+// lyricsPublications/{sha256}: public track metadata, fingerprint, status,
+// reservedAt (immutable server timestamp), finishedAt (optional server timestamp).
+// Reservations are permanent, contain no user identity/lyrics, and cannot be deleted.
+// observedRecaps/{pairedId}/plays/{sha256}: SDK-only observations, same base play fields
+// plus album (0..200), listenedMs (0..86400000) and observedUntil (timestamp).
+// observedNowPlaying/{pairedId}: lastPlayed fields plus durationMs, positionMs, playing;
+// updatedAt is server time. Identity/ownership derives from verified Google, never SDK identity.
 service cloud.firestore {
   match /databases/{database}/documents {
     function isAuthenticated() { return request.auth != null; }
@@ -71,6 +80,118 @@ service cloud.firestore {
         && data.album is string && data.album.size() <= 200
         && data.observedAt is timestamp
         && recent(data.updatedAt);
+    }
+    function isValidPublicationQuota(data) {
+      return data.keys().hasAll(['dayStart', 'count', 'lastAt', 'lastKey', 'blockedUntil'])
+        && data.keys().hasOnly(['dayStart', 'count', 'lastAt', 'lastKey', 'blockedUntil'])
+        && data.dayStart is timestamp && data.count is int && data.count >= 1 && data.count <= 10
+        && data.lastAt is timestamp && data.lastAt <= request.time
+        && data.blockedUntil is timestamp
+        && data.lastKey is string && data.lastKey.matches('[a-f0-9]{64}');
+    }
+    function linksNewPublication(data) {
+      let path = /databases/$(database)/documents/lyricsPublications/$(data.lastKey);
+      return !exists(path) && existsAfter(path)
+        && getAfter(path).data.reservedAt == request.time && getAfter(path).data.status == 'reserved';
+    }
+    function isValidPublication(data) {
+      return data.keys().hasAll(['trackUri', 'title', 'artist', 'album', 'durationMs', 'fingerprint', 'status', 'reservedAt'])
+        && data.keys().hasOnly(['trackUri', 'title', 'artist', 'album', 'durationMs', 'fingerprint', 'status', 'reservedAt', 'finishedAt'])
+        && data.trackUri is string && data.trackUri.matches('spotify:track:[A-Za-z0-9]{22}')
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && data.artist is string && data.artist.size() > 0 && data.artist.size() <= 200
+        && data.album is string && data.album.size() <= 200
+        && data.durationMs is int && data.durationMs >= 1000 && data.durationMs <= 3600000
+        && data.fingerprint is string && data.fingerprint.matches('[a-f0-9]{64}')
+        && data.status in ['reserved', 'submitted', 'failed'] && data.reservedAt is timestamp
+        && (!('finishedAt' in data) || data.finishedAt is timestamp);
+    }
+    match /lyricsPublicationQuota/global {
+      allow read: if allowedGoogle();
+      allow create: if allowedGoogle() && isValidPublicationQuota(request.resource.data)
+        && request.resource.data.dayStart == request.time.date() && request.resource.data.count == 1
+        && request.resource.data.lastAt == request.time && request.resource.data.blockedUntil <= request.time
+        && linksNewPublication(request.resource.data);
+      allow update: if allowedGoogle() && isValidPublicationQuota(request.resource.data) && (
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['blockedUntil'])
+          && request.resource.data.blockedUntil > resource.data.blockedUntil
+          && request.resource.data.blockedUntil > request.time
+          && request.resource.data.blockedUntil <= request.time + duration.value(7, 'd'))
+        || (request.resource.data.dayStart == request.time.date()
+          && request.resource.data.lastAt == request.time
+          && request.time >= resource.data.lastAt + duration.value(5, 'm')
+          && request.time >= resource.data.blockedUntil
+          && request.resource.data.blockedUntil == resource.data.blockedUntil
+          && ((resource.data.dayStart == request.time.date() && request.resource.data.count == resource.data.count + 1)
+            || (resource.data.dayStart < request.time.date() && request.resource.data.count == 1))
+          && linksNewPublication(request.resource.data)));
+      allow delete: if false;
+    }
+    match /lyricsPublications/{key} {
+      allow read: if allowedGoogle() && key.matches('[a-f0-9]{64}');
+      allow create: if allowedGoogle() && key.matches('[a-f0-9]{64}') && isValidPublication(request.resource.data)
+        && request.resource.data.status == 'reserved' && request.resource.data.reservedAt == request.time
+        && !('finishedAt' in request.resource.data)
+        && getAfter(/databases/$(database)/documents/lyricsPublicationQuota/global).data.lastKey == key
+        && getAfter(/databases/$(database)/documents/lyricsPublicationQuota/global).data.lastAt == request.time;
+      allow update: if allowedGoogle() && key.matches('[a-f0-9]{64}') && isValidPublication(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'finishedAt'])
+        && resource.data.status == 'reserved' && request.resource.data.status in ['submitted', 'failed']
+        && request.resource.data.finishedAt == request.time;
+      allow delete: if false;
+    }
+    function isValidObservedPlay(data) {
+      return data.keys().hasAll(['trackUri', 'title', 'artistsJson', 'durationMs', 'playedAt', 'recordedAt', 'album', 'listenedMs', 'observedUntil'])
+        && data.keys().hasOnly(['trackUri', 'title', 'artistsJson', 'durationMs', 'playedAt', 'recordedAt', 'album', 'listenedMs', 'observedUntil'])
+        && data.trackUri is string && data.trackUri.matches('spotify:track:[A-Za-z0-9]{22}')
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && data.artistsJson is string && data.artistsJson.size() >= 2 && data.artistsJson.size() <= 6000
+        && data.album is string && data.album.size() <= 200
+        && data.durationMs is int && data.durationMs >= 0 && data.durationMs <= 86400000
+        && data.playedAt is timestamp && data.observedUntil is timestamp
+        && data.playedAt >= request.time - duration.value(7, 'd') - duration.value(5, 'm')
+        && data.observedUntil >= data.playedAt && data.observedUntil <= request.time + duration.value(5, 'm')
+        && data.listenedMs is int && data.listenedMs >= 0 && data.listenedMs <= 86400000
+        && data.listenedMs <= data.observedUntil.toMillis() - data.playedAt.toMillis() + 30000
+        && data.recordedAt == request.time;
+    }
+    function isValidObservedNow(data) {
+      return data.keys().hasAll(['trackUri', 'title', 'artist', 'album', 'observedAt', 'updatedAt', 'durationMs', 'positionMs', 'playing'])
+        && data.keys().hasOnly(['trackUri', 'title', 'artist', 'album', 'observedAt', 'updatedAt', 'durationMs', 'positionMs', 'playing'])
+        && data.trackUri is string && data.trackUri.matches('spotify:track:[A-Za-z0-9]{22}')
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && data.artist is string && data.artist.size() <= 200 && data.album is string && data.album.size() <= 200
+        && data.durationMs is int && data.durationMs >= 0 && data.durationMs <= 86400000
+        && data.positionMs is int && data.positionMs >= 0 && data.positionMs <= data.durationMs
+        && data.playing is bool && data.observedAt is timestamp
+        && data.observedAt >= request.time - duration.value(7, 'd') && data.observedAt <= request.time + duration.value(5, 'm')
+        && data.updatedAt == request.time;
+    }
+    match /observedNowPlaying/{accountId} {
+      allow read: if allowedGoogle() && validAccount(accountId);
+      allow create: if isOwner(accountId) && isValidObservedNow(request.resource.data);
+      allow update: if isOwner(accountId) && isValidObservedNow(request.resource.data)
+        && request.time >= resource.data.updatedAt + duration.value(15, 's');
+      allow delete: if isOwner(accountId);
+    }
+    match /observedRecaps/{accountId} {
+      allow read: if allowedGoogle() && validAccount(accountId);
+      allow create, update: if isOwner(accountId) && isValidRecap(request.resource.data);
+      allow delete: if isOwner(accountId);
+      match /plays/{playId} {
+        allow read: if allowedGoogle() && validAccount(accountId)
+          && exists(/databases/$(database)/documents/observedRecaps/$(accountId));
+        allow create: if isOwner(accountId) && playId.matches('[a-f0-9]{64}')
+          && existsAfter(/databases/$(database)/documents/observedRecaps/$(accountId))
+          && isValidObservedPlay(request.resource.data);
+        allow update: if isOwner(accountId) && playId.matches('[a-f0-9]{64}')
+          && isValidObservedPlay(request.resource.data)
+          && request.resource.data.trackUri == resource.data.trackUri
+          && request.resource.data.playedAt == resource.data.playedAt
+          && request.resource.data.listenedMs >= resource.data.listenedMs
+          && request.resource.data.observedUntil >= resource.data.observedUntil;
+        allow delete: if isOwner(accountId);
+      }
     }
     match /lastPlayed/{accountId} {
       allow read: if allowedGoogle() && validAccount(accountId);

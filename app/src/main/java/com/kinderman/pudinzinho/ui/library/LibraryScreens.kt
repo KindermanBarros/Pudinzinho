@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -93,6 +94,7 @@ fun SearchScreen(
     removeSequence: (Int) -> Unit = {},
     copyQueue: () -> Unit = {},
     playSequence: () -> Unit = {},
+    embedded: Boolean = false,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val listState = rememberSaveable(state.collection, state.sharedLikes, saver = LazyListState.Saver) { LazyListState() }
@@ -136,7 +138,7 @@ fun SearchScreen(
             exit = shrinkVertically() + fadeOut(),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (!embedded) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("A nossa trilha", style = MaterialTheme.typography.titleLarge)
                         Text(
@@ -152,7 +154,7 @@ fun SearchScreen(
                         TextButton(onClick = retry, enabled = !state.searching) { Text("Atualizar") }
                     }
                 }
-                Row(
+                if (!embedded) Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -357,7 +359,7 @@ fun TogetherScreen(
 }
 
 @Composable
-private fun TrackCard(
+internal fun TrackCard(
     track: MusicTrack,
     dark: Boolean,
     onPlay: () -> Unit,
@@ -365,6 +367,7 @@ private fun TrackCard(
     onAddSequence: () -> Unit,
     onShare: () -> Unit,
     modifier: Modifier = Modifier,
+    subtitle: String? = null,
 ) {
     var coverDrawable by remember(track.imageUrl) { mutableStateOf<Drawable?>(null) }
     val accent = rememberArtworkAccent(track.imageUrl, coverDrawable, dark)
@@ -380,7 +383,11 @@ private fun TrackCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            AsyncImage(
+            if (track.imageUrl == null) Box(
+                Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.MusicNote, null, Modifier.size(30.dp), tint = accent)
+            } else AsyncImage(
                 model = track.imageUrl,
                 contentDescription = "Capa de ${track.album}",
                 modifier = Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)),
@@ -396,6 +403,8 @@ private fun TrackCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                subtitle?.let { Text(it, style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
             }
             Box {
                 var expanded by remember { mutableStateOf(false) }
