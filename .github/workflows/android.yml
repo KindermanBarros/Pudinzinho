@@ -32,6 +32,9 @@ jobs:
     timeout-minutes: 25
     env:
       SPOTIFY_CLIENT_ID: ${{ vars.SPOTIFY_CLIENT_ID || secrets.SPOTIFY_CLIENT_ID }}
+      M_PROVIDER_APP_ID: ${{ secrets.M_PROVIDER_APP_ID }}
+      M_PROVIDER_APP_VERSION: ${{ secrets.M_PROVIDER_APP_VERSION }}
+      M_PROVIDER_USER_AGENT: ${{ secrets.M_PROVIDER_USER_AGENT }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5

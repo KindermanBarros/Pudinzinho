@@ -4,6 +4,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LyricsfileParserTest {
+    @Test fun yaml12WordsNoAndOffRemainText() {
+        val source = """
+            version: '1.0'
+            metadata: {title: Example, artist: Artist, instrumental: false}
+            lines:
+              - text: 'no off'
+                start_ms: 1000
+                end_ms: 3000
+                words:
+                  - {text: no, start_ms: 1000}
+                  - {text: ' ', start_ms: 1500}
+                  - {text: off, start_ms: 2000}
+        """.trimIndent()
+        val document = LyricsfileParser.parse(source, "LRCLIB")
+        assertEquals("no off", document.lines.first().text)
+        assertTrue(document.lines.first().hasWordTiming)
+        assertEquals(3, document.lines.first().spans.size)
+    }
+
     private val yaml = """
         version: '1.0'
         metadata:
@@ -47,5 +66,28 @@ class LyricsfileParserTest {
             yaml.replace("text: 'Our song'", "text: 'Different'"))) {
             assertTrue(runCatching { LyricsfileParser.parse(source, "LRCLIB") }.isFailure)
         }
+    }
+
+    @Test fun appliesMetadataOffsetAndHandlesFloatingTimestampsAndTrailingWordSpaces() {
+        val withOffset = """
+            version: '1.0'
+            metadata:
+              title: Sweater Weather
+              artist: The Neighbourhood
+              offset_ms: 500
+            lines:
+              - text: 'And all'
+                start_ms: 6530.0
+                end_ms: 10413.0
+                words:
+                  - text: 'And '
+                    start_ms: 6530.0
+                  - text: 'all '
+                    start_ms: 8734.0
+        """.trimIndent()
+        val doc = LyricsfileParser.parse(withOffset, "LRCLIB")
+        assertTrue(doc.lines.first().hasWordTiming)
+        assertEquals(7030L, doc.lines.first().startMs)
+        assertEquals(9234L, doc.lines.first().spans[1].startMs)
     }
 }
