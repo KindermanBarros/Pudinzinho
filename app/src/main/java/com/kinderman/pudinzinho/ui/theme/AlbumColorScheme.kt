@@ -12,19 +12,24 @@ import com.kinderman.pudinzinho.core.AlbumPalette
 internal fun albumColorScheme(palette: AlbumPalette, dark: Boolean): ColorScheme {
     val hsl = FloatArray(3)
     ColorUtils.colorToHSL(palette.glow, hsl)
-    val saturation = hsl[1].coerceAtMost(.65f)
+    val accentHsl = FloatArray(3)
+    ColorUtils.colorToHSL(palette.accent, accentHsl)
+    val saturation = if (hsl[1] < .04f) 0f else hsl[1].coerceAtMost(.65f)
+    val accentSat = if (accentHsl[1] < .04f) 0f else accentHsl[1].coerceAtMost(.70f)
     fun tone(lightness: Float, chroma: Float = 1f) =
         Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], saturation * chroma, lightness)))
+    fun accentTone(lightness: Float, chroma: Float = 1f) =
+        Color(ColorUtils.HSLToColor(floatArrayOf(accentHsl[0], accentSat * chroma, lightness)))
     fun on(color: Color): Color = if (
         ColorUtils.calculateContrast(android.graphics.Color.WHITE, color.toArgb()) >= 4.5
     ) Color.White else Color(0xFF101010)
-    val primary = tone(if (dark) .78f else .32f)
+    val primary = accentTone(if (dark) .78f else .32f)
     val secondary = tone(if (dark) .76f else .34f, .45f)
     val container = tone(if (dark) .23f else .88f)
     val surface = tone(if (dark) .085f else .975f, .28f)
     val ink = tone(if (dark) .96f else .10f, .12f)
     val variant = tone(if (dark) .18f else .91f, .28f)
-    val muted = tone(if (dark) .80f else .31f, .18f)
+    val muted = tone(if (dark) .76f else .34f, .18f)
     val base = if (dark) darkColorScheme() else lightColorScheme()
     return base.copy(
         primary = primary, onPrimary = on(primary),

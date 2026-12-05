@@ -513,16 +513,19 @@ private fun LyricsPanel(
 
 private fun formatTime(ms: Long): String = String.format(Locale.ROOT, "%d:%02d", ms / 60_000, (ms / 1000) % 60)
 
-/** Saturates the album hue so completed lyrics remain distinct from neutral text. */
+/** Derives readable active-lyric color from the album theme without forcing pink on neutral art. */
 @Composable
 internal fun rememberLyricAccent(dark: Boolean): Color {
     val primary = MaterialTheme.colorScheme.primary
     return remember(primary, dark) {
         val hsl = FloatArray(3)
         ColorUtils.colorToHSL(primary.toArgb(), hsl)
-        if (hsl[1] < .1f) hsl[0] = 330f
-        hsl[1] = hsl[1].coerceAtLeast(.75f)
-        hsl[2] = if (dark) .72f else .36f
+        if (hsl[1] < .04f) {
+            hsl[1] = 0f
+            hsl[2] = if (dark) .94f else .14f
+        } else {
+            hsl[2] = if (dark) .78f else .34f
+        }
         Color(ColorUtils.HSLToColor(hsl))
     }
 }
