@@ -50,4 +50,14 @@ data class AppUiState(
     val likesSyncError: String? = null,
     val likesCloudSynced: Boolean = false,
     val darkMode: Boolean = true,
+    val sdkListening: com.kinderman.pudinzinho.data.spotify.SdkListeningState =
+        com.kinderman.pudinzinho.data.spotify.SdkListeningState(),
+    val sdkContent: List<com.spotify.protocol.types.ListItem> = emptyList(),
+    val sdkContentLoading: Boolean = false,
+    val sdkContentError: Boolean = false,
+    val sdkContentTitle: String? = null,
+    val sdkContentParent: com.spotify.protocol.types.ListItem? = null,
+    val sdkContentOffset: Int = 0,
+    val sdkContentMore: Boolean = false,
+    val sdkContentCanGoBack: Boolean = false,
 )

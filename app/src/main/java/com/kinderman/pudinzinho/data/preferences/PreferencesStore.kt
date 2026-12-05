@@ -22,6 +22,12 @@ class PreferencesStore(
             raw.edit { putBoolean(KEY_DARK, value) }
         }
 
+    var mediaListenerPrompted: Boolean
+        get() = raw.getBoolean("media-listener-prompted", false)
+        set(value) {
+            raw.edit { putBoolean("media-listener-prompted", value) }
+        }
+
     fun lyricOffsetMs(trackUri: String): Long = raw.getLong("$KEY_OFFSET_PREFIX$trackUri", 0L)
 
     fun lyricDraft(trackUri: String) = LyricsContribution(

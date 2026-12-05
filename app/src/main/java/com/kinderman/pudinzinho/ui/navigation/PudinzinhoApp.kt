@@ -70,7 +70,7 @@ import com.kinderman.pudinzinho.ui.theme.rememberAlbumVisuals
 import kotlinx.serialization.Serializable
 
 @Serializable
-enum class Screen : NavKey { Home, Search, Together, Memories, Player, Settings, Playlist }
+enum class Screen : NavKey { Home, Search, WebLibrary, Together, Memories, Player, Settings, Playlist }
 
 private data class Tab(val screen: Screen, val label: String, val icon: ImageVector)
 
@@ -234,21 +234,37 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                 entryProvider = entryProvider {
                                     entry<Screen> { screen ->
                                         when (screen) {
-                                            Screen.Home -> HomeScreen(
+                                            Screen.Home -> {
+                                                val position by model.position.collectAsStateWithLifecycle()
+                                                HomeScreen(
                                                 state,
                                                 login,
                                                 { navigate(Screen.Memories) },
                                                 { navigate(Screen.Search) },
                                                 { navigate(Screen.Player) },
-                                                refreshRecap = model::refreshWeeklyRecap,
+                                                refreshRecap = model::refreshSdkStatistics,
                                                 googleLogin = { model.signInGoogle(context) },
                                                 googleLogout = { model.signOutGoogle(context) },
                                                 spotifyLogout = model::logout,
+                                                playback = displayPlayback,
+                                                positionMs = position,
+                                                connectSdk = model::reconnect,
+                                                settings = { navigate(Screen.Settings) },
                                             )
-                                            Screen.Search -> SearchScreen(
+                                            }
+                                            Screen.Search, Screen.WebLibrary -> com.kinderman.pudinzinho.ui.library.SdkLibraryScreen(
+                                                state, playback.connected,
+                                                { uri -> model.play(uri); navigate(Screen.Player) },
+                                                model::loadSdkContent, model::playSdkContent, model::reconnect,
+                                                login,
+                                                model::addToQueue, model::addToSequence,
+                                                backContent = model::backSdkContent,
+                                                browseWeb = model::browse,
+                                                artwork = model::sdkContentArtwork,
+                                                webContent = { SearchScreen(
                                                 state,
                                                 model::search,
-                                                { uri -> model.play(uri); navigate(Screen.Player) },
+                                                { uri -> model.playLibraryTrack(uri); navigate(Screen.Player) },
                                                 login,
                                                 model::browse,
                                                 model::moreTracks,
@@ -260,6 +276,8 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                                 model::removeSequence,
                                                 model::copyNativeQueue,
                                                 model::playSequence,
+                                                embedded = true,
+                                            ) },
                                             )
                                             Screen.Together -> TogetherScreen(
                                                 state,

@@ -49,7 +49,8 @@ fun SettingsScreen(
     ) {
         Text("Do nosso jeitinho", style = MaterialTheme.typography.headlineLarge)
         Text("Kinderman & Lyndsay", style = MaterialTheme.typography.titleLarge)
-        Text(state.partner?.let { "Conectada como ${it.name}" } ?: "Conecte sua conta para ouvir e explorar as playlists.")
+        Text(state.partner?.let { "Conectada como ${it.name}" }
+            ?: stringResource(R.string.spotify_library_account_hint))
         if (!configured) {
             Text(
                 "A conexão Spotify será habilitada quando o Client ID for configurado nesta versão.",
@@ -57,6 +58,10 @@ fun SettingsScreen(
             )
         }
         AccountSetupCard(state, googleLogin, googleLogout, login, logout)
+        state.playbackApiError?.let {
+            Text(stringResource(R.string.spotify_api_status), style = MaterialTheme.typography.titleMedium)
+            Text(it, color = MaterialTheme.colorScheme.error)
+        }
         HorizontalDivider()
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -65,7 +70,7 @@ fun SettingsScreen(
             }
             Switch(checked = state.darkMode, onCheckedChange = darkMode)
         }
-        FloatingLyricsSettings(state.partner != null)
+        FloatingLyricsSettings()
         Text(stringResource(R.string.lyrics_lookup_disclosure), style = MaterialTheme.typography.bodySmall)
         SharedLikesSettings(state, exportLikes, importLikes, clearSharedLikes)
         Couple.members.forEach { member ->

@@ -4,6 +4,154 @@ import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebas
 import { doc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, collection, query, where, Timestamp, writeBatch, serverTimestamp } from 'firebase/firestore';
 import assert from 'node:assert/strict';
 
+const sdkPlayRef = db => doc(db, `observedRecaps/${kinderman}/plays/${'a'.repeat(64)}`);
+function sdkPlay() {
+  return { ...play(), playedAt: Timestamp.fromMillis(Date.now() - 1000), recordedAt: serverTimestamp(),
+    album: 'Album', listenedMs: 500, observedUntil: Timestamp.now() };
+}
+async function seedSdk(db, data = sdkPlay()) {
+  const batch = writeBatch(db);
+  batch.set(doc(db, `observedRecaps/${kinderman}`), { updatedAt: serverTimestamp() });
+  batch.set(sdkPlayRef(db), data);
+  return batch.commit();
+}
+
+test('SDK observations use Google ownership without a Spotify token and isolate mutable timing', async () => {
+  const db = account('kindbarros@gmail.com');
+  const peer = account('lyndsaym49@gmail.com');
+  await assertSucceeds(seedSdk(db));
+  await assertSucceeds(getDoc(sdkPlayRef(peer)));
+  await assertSucceeds(getDocs(query(collection(peer, `observedRecaps/${kinderman}/plays`),
+    where('recordedAt', '>=', Timestamp.fromMillis(0)))));
+  await assertSucceeds(updateDoc(sdkPlayRef(db), { listenedMs: 800, observedUntil: Timestamp.now(), recordedAt: serverTimestamp() }));
+  await assertFails(updateDoc(sdkPlayRef(peer), { listenedMs: 900, recordedAt: serverTimestamp() }));
+  for (const patch of [{ listenedMs: 100 }, { listenedMs: -1 }, { listenedMs: 86400001 },
+    { trackUri: `spotify:track:${'b'.repeat(22)}` }, { playedAt: Timestamp.now() }, { extra: true }]) {
+    await assertFails(updateDoc(sdkPlayRef(db), { ...patch, recordedAt: serverTimestamp() }));
+  }
+});
+
+test('SDK observations reject missing fields, fabricated clocks and unverified identities', async () => {
+  const db = account('kindbarros@gmail.com');
+  for (const patch of [{ album: 4 }, { artistsJson: 'x'.repeat(6001) }, { listenedMs: 500000 },
+    { observedUntil: Timestamp.fromMillis(Date.now() + 86400000) }, { recordedAt: Timestamp.fromMillis(0) }]) {
+    await assertFails(seedSdk(db, { ...sdkPlay(), ...patch }));
+  }
+  for (const denied of [environment.unauthenticatedContext().firestore(), account('other@gmail.com'),
+    account('kindbarros@gmail.com', false), account('kindbarros@gmail.com', true, 'password')]) {
+    await assertFails(seedSdk(denied));
+    await assertFails(getDoc(sdkPlayRef(denied)));
+  }
+});
+
+test('SDK now-playing validates position and limits update frequency with server timestamps', async () => {
+  const db = account('kindbarros@gmail.com');
+  const peer = account('lyndsaym49@gmail.com');
+  const ref = owner => doc(owner, `observedNowPlaying/${kinderman}`);
+  const data = { trackUri: `spotify:track:${'a'.repeat(22)}`, title: 'Song', artist: 'Artist', album: 'Album',
+    observedAt: Timestamp.now(), updatedAt: serverTimestamp(), durationMs: 60000, positionMs: 1000, playing: true };
+  await assertSucceeds(setDoc(ref(db), data));
+  await assertSucceeds(getDoc(ref(peer)));
+  await assertFails(setDoc(ref(peer), data));
+  await assertFails(updateDoc(ref(db), { positionMs: 2000, updatedAt: serverTimestamp() }));
+  await environment.withSecurityRulesDisabled(async context => {
+    await updateDoc(ref(context.firestore()), { updatedAt: Timestamp.fromMillis(Date.now() - 30000) });
+  });
+  await assertFails(setDoc(ref(db), { ...data, positionMs: 60001 }));
+  await assertFails(setDoc(ref(db), { ...data, playing: 'yes' }));
+  await assertSucceeds(setDoc(ref(db), { ...data, positionMs: 2000, playing: false }));
+});
+
+const publicationQuota = db => doc(db, 'lyricsPublicationQuota/global');
+const publication = (db, key) => doc(db, `lyricsPublications/${key}`);
+const utcDay = (offset = 0) => Timestamp.fromMillis(Math.floor(Date.now() / 86400000) * 86400000 + offset * 86400000);
+function reserveLyrics(db, key, count = 1, day = utcDay(), blockedUntil = utcDay()) {
+  const batch = writeBatch(db);
+  batch.set(publicationQuota(db), { dayStart: day, count, lastAt: serverTimestamp(), lastKey: key, blockedUntil });
+  batch.set(publication(db, key), {
+    trackUri: `spotify:track:${'a'.repeat(22)}`, title: 'Song', artist: 'Artist', album: 'Album',
+    durationMs: 60000, fingerprint: 'f'.repeat(64), status: 'reserved', reservedAt: serverTimestamp(),
+  });
+  return batch.commit();
+}
+async function seedPublicationQuota(count, day = utcDay(), blockedUntil = utcDay()) {
+  await environment.withSecurityRulesDisabled(async context => setDoc(publicationQuota(context.firestore()), {
+    dayStart: day, count, lastAt: Timestamp.fromMillis(Date.now() - 600001),
+    lastKey: 'e'.repeat(64), blockedUntil,
+  }));
+}
+
+test('lyrics publication requires atomic reservation and preserves immutable metadata on completion', async () => {
+  const db = account('kindbarros@gmail.com');
+  const peer = account('lyndsaym49@gmail.com');
+  const key = 'a'.repeat(64);
+  await assertSucceeds(reserveLyrics(db, key));
+  await assertSucceeds(getDoc(publication(peer, key)));
+  await assertSucceeds(updateDoc(publication(db, key), { status: 'submitted', finishedAt: serverTimestamp() }));
+  for (const patch of [{ status: 'reserved' }, { title: 'tampered' }, { fingerprint: 'b'.repeat(64) },
+    { finishedAt: Timestamp.fromMillis(0) }, { extra: true }]) {
+    await assertFails(updateDoc(publication(db, key), patch));
+  }
+  await assertFails(deleteDoc(publication(db, key)));
+  await assertFails(deleteDoc(publicationQuota(db)));
+  await assertFails(reserveLyrics(db, key, 2));
+});
+
+test('shared lyrics quota allows the tenth reservation and rejects the eleventh or same-day reset', async () => {
+  const db = account('kindbarros@gmail.com');
+  await seedPublicationQuota(9);
+  await assertSucceeds(reserveLyrics(db, 'a'.repeat(64), 10));
+  await seedPublicationQuota(10);
+  await assertFails(reserveLyrics(db, 'b'.repeat(64), 11));
+  await assertFails(reserveLyrics(db, 'b'.repeat(64), 1));
+  await seedPublicationQuota(10, utcDay(-1));
+  await assertSucceeds(reserveLyrics(db, 'c'.repeat(64), 1));
+});
+
+test('simultaneous phones cannot reserve the same remaining quota twice', async () => {
+  await seedPublicationQuota(9);
+  const attempts = await Promise.allSettled([
+    reserveLyrics(account('kindbarros@gmail.com'), 'a'.repeat(64), 10),
+    reserveLyrics(account('lyndsaym49@gmail.com'), 'b'.repeat(64), 10),
+  ]);
+  assert.equal(attempts.filter(x => x.status === 'fulfilled').length, 1);
+  assert.equal((await getDoc(publicationQuota(account('kindbarros@gmail.com')))).data().count, 10);
+});
+
+test('lyrics quota enforces spacing, Retry-After backoff and timestamp integrity', async () => {
+  const db = account('kindbarros@gmail.com');
+  await assertSucceeds(reserveLyrics(db, 'a'.repeat(64)));
+  await assertFails(reserveLyrics(db, 'b'.repeat(64), 2));
+  const until = Timestamp.fromMillis(Date.now() + 3600000);
+  await assertSucceeds(updateDoc(publicationQuota(db), { blockedUntil: until }));
+  await assertFails(updateDoc(publicationQuota(db), { blockedUntil: utcDay() }));
+  await seedPublicationQuota(1, utcDay(), until);
+  await assertFails(reserveLyrics(db, 'b'.repeat(64), 2, utcDay(), until));
+  await seedPublicationQuota(1);
+  await assertFails(updateDoc(publicationQuota(db), { count: 2, lastAt: serverTimestamp() }));
+  await assertFails(reserveLyrics(db, 'b'.repeat(64), 2, utcDay(-1)));
+});
+
+test('lyrics publication metadata is restricted to verified paired Google accounts and strict schemas', async () => {
+  const db = account('kindbarros@gmail.com');
+  const key = 'a'.repeat(64);
+  for (const denied of [environment.unauthenticatedContext().firestore(), account('other@gmail.com'),
+    account('kindbarros@gmail.com', false), account('kindbarros@gmail.com', true, 'password')]) {
+    await assertFails(reserveLyrics(denied, key));
+    await assertFails(getDoc(publicationQuota(denied)));
+    await assertFails(getDoc(publication(denied, key)));
+  }
+  await assertFails(setDoc(publication(db, key), {
+    trackUri: `spotify:track:${'a'.repeat(22)}`, title: 'Song', artist: 'Artist', album: 'Album',
+    durationMs: 60000, fingerprint: 'f'.repeat(64), status: 'reserved', reservedAt: serverTimestamp(),
+  }));
+  await assertSucceeds(reserveLyrics(db, key));
+  for (const patch of [{ title: 'x'.repeat(201) }, { durationMs: '60000' }, { status: 'submitted' },
+    { ownerUid: 'other' }, { fingerprint: 1 }, { reservedAt: Timestamp.fromMillis(0) }]) {
+    await assertFails(updateDoc(publication(db, key), patch));
+  }
+});
+
 let environment;
 const likesPart = (db, owner, id = '000') => doc(db, `sharedLikes/${owner}/parts/${id}`);
 const likesData = () => ({ revision: 'a'.repeat(36), uris: `spotify:track:${'a'.repeat(22)}` });

@@ -27,7 +27,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 
 @Composable
-fun FloatingLyricsSettings(connected: Boolean) {
+fun FloatingLyricsSettings() {
     val context = LocalContext.current
     val active by FloatingLyricsService.active.collectAsState()
     fun start() {
@@ -38,7 +38,7 @@ fun FloatingLyricsSettings(connected: Boolean) {
         }
     }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted && connected && Settings.canDrawOverlays(context)) start()
+        if (granted && Settings.canDrawOverlays(context)) start()
         else Toast.makeText(context, "A notificação é necessária para controlar e encerrar a janela.", Toast.LENGTH_LONG).show()
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -52,7 +52,6 @@ fun FloatingLyricsSettings(connected: Boolean) {
         Switch(
             checked = active,
             modifier = Modifier.semantics { contentDescription = "Ativar letra flutuante" },
-            enabled = connected || active,
             onCheckedChange = { enabled ->
                 if (!enabled) {
                     context.stopService(Intent(context, FloatingLyricsService::class.java))

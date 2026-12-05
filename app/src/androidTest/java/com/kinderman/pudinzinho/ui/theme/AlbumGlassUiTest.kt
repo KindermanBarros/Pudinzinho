@@ -13,6 +13,7 @@ import androidx.test.platform.io.PlatformTestStorageRegistry
 import com.kinderman.pudinzinho.MainActivity
 import com.kinderman.pudinzinho.PudinzinhoApplication
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -22,6 +23,11 @@ import kotlin.math.abs
 class AlbumGlassUiTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
     private val files = mutableListOf<File>()
+
+    @Before fun dismissOptionalMediaPrompt() {
+        val dismiss = compose.onAllNodesWithText("Agora não")
+        if (dismiss.fetchSemanticsNodes().isNotEmpty()) dismiss[0].performClick()
+    }
 
     @Test fun artworkFrostUsesRealCoverBehindPlayer() {
         val container = (compose.activity.application as PudinzinhoApplication).container
@@ -36,7 +42,7 @@ class AlbumGlassUiTest {
             container.player.applyWebPlayback(WebPlayback(track, false, 1000, null,
                 SystemClock.elapsedRealtime()), container.player.revision)
         }
-        compose.onNodeWithText("Frost reference").performClick()
+        compose.onNodeWithTag("mini-player").performClick()
         compose.onNodeWithContentDescription("Capa de Frost album").assertIsDisplayed()
         compose.waitUntil(10_000) {
             val image = compose.onNodeWithTag("album-background").captureToImage().asAndroidBitmap()
@@ -72,7 +78,7 @@ class AlbumGlassUiTest {
         }
         waitForTone(warm = true)
         capture("mini-player-glass")
-        compose.onNodeWithText("Nossa música").performClick()
+        compose.onNodeWithTag("mini-player").performClick()
         compose.onNodeWithText("pudinzinho").assertDoesNotExist()
         compose.onNodeWithContentDescription("Capa de Álbum quente").assertIsDisplayed()
         compose.onNode(hasContentDescription("Configurações") and hasAnyAncestor(hasTestTag("player-header")))

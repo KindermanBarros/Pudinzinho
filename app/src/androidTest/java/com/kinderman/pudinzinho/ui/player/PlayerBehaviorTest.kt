@@ -39,6 +39,21 @@ class PlayerBehaviorTest {
         "spotify:track:test", "Fixed song", "Artist", "Album", 180_000,
     ))
 
+    @Test fun playbackCanConnectBeforeWebApiLogin() {
+        var connections = 0
+        compose.setContent {
+            PudinzinhoTheme {
+                PlayerScreen(AppUiState(partner = null), PlaybackState(), 0,
+                    {}, {}, {}, {}, {}, {}, { connections++ })
+            }
+        }
+        compose.onNodeWithText("Conectar reprodução").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(1, connections) }
+        val hold = InstrumentationRegistry.getArguments().getString("screenshotHoldMs")
+            ?.toLongOrNull()?.coerceIn(0, 45_000) ?: 0
+        if (hold > 0) Thread.sleep(hold)
+    }
+
     @Test fun offsetButtonsAdjustByOneHundredMilliseconds() {
         var offset = 0L
         compose.mainClock.autoAdvance = false

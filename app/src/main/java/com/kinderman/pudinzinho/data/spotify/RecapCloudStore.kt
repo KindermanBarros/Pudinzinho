@@ -29,6 +29,7 @@ class RecapCloudStore(
     private val history: ListeningHistoryStore,
     private val preferences: SharedPreferences,
     projectId: String,
+    private val collection: String = "recaps",
 ) {
     private val mutex = Mutex()
     private val root = "projects/$projectId/databases/(default)/documents"
@@ -44,8 +45,9 @@ class RecapCloudStore(
             catch (error: Exception) { if (downloadFailure == null) downloadFailure = error }
         }
         val plays = history.read(accountId, nowMs)
-        val known = readKnown(accountId).intersect(plays.map(::eventId).toSet()).toMutableSet()
-        val pending = plays.filter { eventId(it) !in known }
+        val known = readKnown(accountId).intersect(plays.map(::knownKey).toSet()).toMutableSet()
+        val changed = plays.filter { knownKey(it) !in known }
+        val pending = if (collection == "observedRecaps") changed.take(200) else changed
         for (batch in pending.chunked(200)) {
             val writes = JSONArray()
             batch.forEach { play ->
@@ -56,24 +58,29 @@ class RecapCloudStore(
                     .put("artistsJson", string(artists))
                     .put("durationMs", JSONObject().put("integerValue", play.durationMs.toString()))
                     .put("playedAt", timestamp(Instant.ofEpochMilli(play.playedAtMs).toString()))
+                if (collection == "observedRecaps") {
+                    fields.put("album", string(play.album.take(200)))
+                        .put("listenedMs", JSONObject().put("integerValue", (play.listenedMs ?: 0).toString()))
+                        .put("observedUntil", timestamp(Instant.ofEpochMilli(play.observedUntilMs ?: play.playedAtMs).toString()))
+                }
                 writes.put(JSONObject().put("update", JSONObject()
-                    .put("name", "$root/recaps/$accountId/plays/${eventId(play)}").put("fields", fields))
+                    .put("name", "$root/$collection/$accountId/plays/${eventId(play)}").put("fields", fields))
                     .put("updateTransforms", transform("recordedAt")))
             }
             writes.put(metadataWrite(accountId))
             request("$base:commit", "POST", JSONObject().put("writes", writes), token)
-            known.addAll(batch.map(::eventId))
+            known.addAll(batch.map(::knownKey))
             preferences.edit { putString("cloud-known:$accountId", JSONArray(known.toList()).toString()) }
         }
-        if (pending.isEmpty()) request("$base:commit", "POST",
+        if (pending.isEmpty() && collection == "recaps") request("$base:commit", "POST",
             JSONObject().put("writes", JSONArray().put(metadataWrite(accountId))), token)
         history.merge(accountId, emptyList(), nowMs)
-        deleteOldObservations(accountId, nowMs, token)
+        if (pending.isNotEmpty() || collection == "recaps") deleteOldObservations(accountId, nowMs, token)
         downloadFailure?.let { throw it }
     }
 
     private suspend fun fetchUpdates(accountId: String, nowMs: Long, token: String) {
-        val metadata = try { JSONObject(request("$base/recaps/$accountId", "GET", null, token)) }
+        val metadata = try { JSONObject(request("$base/$collection/$accountId", "GET", null, token)) }
         catch (error: HttpFailure) {
             if (error.status != 404) throw error
             preferences.edit { remove("cloud-cursor:$accountId"); remove("cloud-known:$accountId") }
@@ -94,7 +101,7 @@ class RecapCloudStore(
             cursor?.let { query.put("startAt", it) }
             val page = query(accountId, query, token)
             for (document in page) {
-                parse(document)?.let { incoming += it; known += eventId(it) }
+                parse(document)?.let { incoming += it; known += knownKey(it) }
             }
             require(incoming.size <= 20_000) { "Recap history exceeds the supported sync size" }
             cursor = page.lastOrNull()?.let {
@@ -105,7 +112,7 @@ class RecapCloudStore(
         } while (page.size == 500)
         val kept = history.merge(accountId, incoming, nowMs, Instant.parse(updated).toEpochMilli())
         val deferred = incoming.any { it.playedAtMs > nowMs }
-        known.retainAll(kept.map(::eventId).toSet())
+        known.retainAll(kept.map(::knownKey).toSet())
         preferences.edit {
             if (!deferred) putString("cloud-cursor:$accountId", updated)
             putString("cloud-known:$accountId", JSONArray(known.toList()).toString())
@@ -130,14 +137,23 @@ class RecapCloudStore(
         ListeningPlay(text("trackUri"), text("title"),
             (0 until artists.length()).map { artists.getString(it).take(200) },
             Instant.parse(fields.getJSONObject("playedAt").getString("timestampValue")).toEpochMilli(),
-            fields.getJSONObject("durationMs").getLong("integerValue"))
+            fields.getJSONObject("durationMs").getLong("integerValue"),
+            fields.optJSONObject("album")?.optString("stringValue").orEmpty(),
+            fields.optJSONObject("listenedMs")?.getLong("integerValue"),
+            fields.optJSONObject("observedUntil")?.getString("timestampValue")?.let { Instant.parse(it).toEpochMilli() })
     }.getOrNull()
 
     private suspend fun query(accountId: String, query: JSONObject, token: String): List<JSONObject> {
-        val result = JSONArray(request("$base/recaps/$accountId:runQuery", "POST",
+        val result = JSONArray(request("$base/$collection/$accountId:runQuery", "POST",
             JSONObject().put("structuredQuery", query), token))
         return (0 until result.length()).mapNotNull { result.getJSONObject(it).optJSONObject("document") }
     }
+
+    private fun knownKey(play: ListeningPlay): String = if (collection == "observedRecaps") {
+        eventId(play) + ":" + MessageDigest.getInstance("SHA-256")
+            .digest(ListeningHistoryStore.encode(listOf(play)).toByteArray())
+            .joinToString("") { "%02x".format(it) }
+    } else eventId(play)
 
     private fun readKnown(accountId: String): Set<String> = runCatching {
         val values = JSONArray(preferences.getString("cloud-known:$accountId", "[]"))
@@ -153,9 +169,14 @@ class RecapCloudStore(
             .put("artist", string(track.artist.take(200)))
             .put("album", string(track.album.take(200)))
             .put("observedAt", timestamp(Instant.ofEpochMilli(track.observedAtMs).toString()))
+        if (collection == "observedRecaps") fields
+            .put("durationMs", JSONObject().put("integerValue", track.durationMs.toString()))
+            .put("positionMs", JSONObject().put("integerValue", track.positionMs.toString()))
+            .put("playing", JSONObject().put("booleanValue", track.playing))
+        val nowCollection = if (collection == "observedRecaps") "observedNowPlaying" else "lastPlayed"
         val writes = JSONArray().put(
             JSONObject()
-                .put("update", JSONObject().put("name", "$root/lastPlayed/$accountId").put("fields", fields))
+                .put("update", JSONObject().put("name", "$root/$nowCollection/$accountId").put("fields", fields))
                 .put("updateTransforms", transform("updatedAt"))
         )
         request("$base:commit", "POST", JSONObject().put("writes", writes), token)
@@ -164,7 +185,7 @@ class RecapCloudStore(
     suspend fun fetchLastPlayed(accountId: String): LastPlayedTrack? {
         val token = auth.accessToken()
         val body = try {
-            request("$base/lastPlayed/$accountId", "GET", null, token)
+            request("$base/${if (collection == "observedRecaps") "observedNowPlaying" else "lastPlayed"}/$accountId", "GET", null, token)
         } catch (error: HttpFailure) {
             if (error.status == 404) return null
             throw error
@@ -177,11 +198,16 @@ class RecapCloudStore(
         val album = fields.optJSONObject("album")?.optString("stringValue").orEmpty()
         val observedAt = fields.optJSONObject("observedAt")?.optString("timestampValue")
             ?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() } ?: 0L
-        return LastPlayedTrack(uri, title, artist, album, observedAt)
+        return LastPlayedTrack(uri, title, artist, album, observedAt,
+            fields.optJSONObject("durationMs")?.optLong("integerValue") ?: 0,
+            fields.optJSONObject("positionMs")?.optLong("integerValue") ?: 0,
+            fields.optJSONObject("playing")?.optBoolean("booleanValue") ?: false,
+            fields.optJSONObject("updatedAt")?.optString("timestampValue")?.let {
+                runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() } ?: 0)
     }
 
     private fun metadataWrite(accountId: String) = JSONObject()
-        .put("update", JSONObject().put("name", "$root/recaps/$accountId").put("fields", JSONObject()))
+        .put("update", JSONObject().put("name", "$root/$collection/$accountId").put("fields", JSONObject()))
         .put("updateTransforms", transform("updatedAt"))
 
     private fun transform(field: String) = JSONArray().put(JSONObject()
@@ -198,7 +224,7 @@ class RecapCloudStore(
     private suspend fun request(url: String, method: String, body: JSONObject?, token: String): String =
         http.newCall(Request.Builder().url(url).identify().header("Authorization", "Bearer $token")
             .method(method, body?.toString()?.toRequestBody("application/json".toMediaType()))
-            .build()).awaitText()
+            .build()).awaitText(maxBytes = 8 * 1024 * 1024)
 
     companion object {
         internal fun eventId(play: ListeningPlay): String = MessageDigest.getInstance("SHA-256")
