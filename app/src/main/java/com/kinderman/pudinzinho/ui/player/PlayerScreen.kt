@@ -522,9 +522,10 @@ internal fun rememberLyricAccent(dark: Boolean): Color {
         ColorUtils.colorToHSL(primary.toArgb(), hsl)
         if (hsl[1] < .04f) {
             hsl[1] = 0f
-            hsl[2] = if (dark) .94f else .14f
+            hsl[2] = if (dark) .96f else .10f
         } else {
-            hsl[2] = if (dark) .78f else .34f
+            hsl[1] = (hsl[1] * 1.25f).coerceIn(.45f, .88f)
+            hsl[2] = if (dark) .74f else .32f
         }
         Color(ColorUtils.HSLToColor(hsl))
     }

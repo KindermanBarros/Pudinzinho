@@ -114,15 +114,19 @@ class FloatingLyricsService : Service() {
                     .collectLatest { (track, cover) ->
                         val dark = container.preferences.darkMode
                         val fallback = AlbumPalette.fromPixels(intArrayOf(), dark)
-                        val palette = try {
-                            val bitmap = if (track == null) null else container.artwork.load(track, cover)
-                            bitmap?.let { bitmapAlbumPalette(it, dark) } ?: fallback
+                        val bitmap = try {
+                            if (track == null) null else container.artwork.load(track, cover)
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (_: Exception) {
-                            fallback
+                            null
+                        }
+                        val palette = bitmap?.let { bitmapAlbumPalette(it, dark) } ?: fallback
+                        val texture = bitmap?.let {
+                            com.kinderman.pudinzinho.ui.theme.artworkFrostTexture(it, 0.35f, 96, 96)
                         }
                         albumColors = albumColorScheme(palette, dark)
+                        panel?.setArtworkTexture(texture)
                         panel?.setAlbumColors(requireNotNull(albumColors))
                         render()
                     }
@@ -334,8 +338,8 @@ class FloatingLyricsService : Service() {
                 if (!expanded) compactBounds = bounds
                 updateWindow()
             },
-            onScale = { scale ->
-                bounds = bounds.scale(scale, screenWidth, screenHeight, dp(280), dp(240))
+            onScale = { scaleX, scaleY ->
+                bounds = bounds.scale(scaleX, scaleY, screenWidth, screenHeight, dp(280), dp(240))
                 if (!expanded) compactBounds = bounds
                 updateWindow()
             },

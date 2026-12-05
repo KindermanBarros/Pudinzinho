@@ -48,7 +48,7 @@ internal class FloatingLyricsView(
     context: Context,
     private val onMove: (Int, Int) -> Unit,
     private val onResize: (Int, Int, Int) -> Unit,
-    private val onScale: (Float) -> Unit,
+    private val onScale: (Float, Float) -> Unit,
     private val onGestureEnd: () -> Unit,
     private val onMinimize: () -> Unit,
     private val onExpand: () -> Unit,
@@ -59,7 +59,7 @@ internal class FloatingLyricsView(
         context = context,
         onMove = { _, _ -> },
         onResize = { _, _, _ -> },
-        onScale = {},
+        onScale = { _, _ -> },
         onGestureEnd = {},
         onMinimize = {},
         onExpand = {},
@@ -98,8 +98,8 @@ internal class FloatingLyricsView(
         setLinkTextColor(primary)
         visibility = GONE
     }
-    private val mode = control("♪", R.string.floating_full, onMode)
-    private val expand = control("⤢", R.string.floating_expand, onExpand)
+    private val mode = control(R.drawable.ic_floating_lyrics, R.string.floating_full, onMode)
+    private val expand = control(R.drawable.ic_floating_expand, R.string.floating_expand, onExpand)
     private val bubble = ImageView(context).apply {
         setImageResource(R.drawable.floating_pudding)
         setPadding(dp(10), dp(10), dp(10), dp(10))
@@ -112,12 +112,14 @@ internal class FloatingLyricsView(
     private var showingFullLyrics = false
     private var activeRange: IntRange? = null
     private var activeFilledEnd: Int = -1
+    private var artworkTexture: android.graphics.Bitmap? = null
+    private var touchingLyrics = false
     private var chromeAlpha = 1f
     private var idleAnimator: ValueAnimator? = null
     private val idleTimeoutMs = 5_000L
     private val idleRunnable = Runnable { animateChromeAlpha(0.2f) }
-    private lateinit var headerRow: LinearLayout
-    private lateinit var footerRow: LinearLayout
+    private val headerRow: LinearLayout
+    private val footerRow: LinearLayout
     private var edges = 0
     private var moving = false
     private var scaling = false
@@ -131,7 +133,17 @@ internal class FloatingLyricsView(
         context,
         object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
-                if (!minimized) onScale(detector.scaleFactor)
+                if (!minimized) {
+                    val spanX = detector.currentSpanX
+                    val spanY = detector.currentSpanY
+                    val factor = detector.scaleFactor
+                    val (fx, fy) = when {
+                        spanX > spanY * 1.6f -> factor to 1f
+                        spanY > spanX * 1.6f -> 1f to factor
+                        else -> factor to factor
+                    }
+                    onScale(fx, fy)
+                }
                 return true
             }
         },
@@ -150,8 +162,8 @@ internal class FloatingLyricsView(
             addView(detail)
         }
         headerRow.addView(titles, LinearLayout.LayoutParams(0, dp(52), 1f))
-        headerRow.addView(control("−", R.string.floating_minimize, onMinimize))
-        headerRow.addView(control("×", R.string.floating_hide, onClose))
+        headerRow.addView(control(R.drawable.ic_floating_minimize, R.string.floating_minimize, onMinimize))
+        headerRow.addView(control(R.drawable.ic_floating_close, R.string.floating_hide, onClose))
         column.addView(headerRow)
         column.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         column.addView(credits, LinearLayout.LayoutParams(-1, -2))
@@ -172,7 +184,7 @@ internal class FloatingLyricsView(
     private fun label(size: Float, color: Int) = TextView(context).apply {
         textSize = size
         setTextColor(color)
-        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        typeface = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.pixelify_regular)
         includeFontPadding = false
     }
 
@@ -182,21 +194,28 @@ internal class FloatingLyricsView(
         setStroke(dp(1), primary and 0x00FFFFFF or 0x55000000)
     }
 
-    private fun control(glyph: String, description: Int, action: () -> Unit) =
-        label(22f, primary).apply {
-            text = glyph
+    private fun control(iconRes: Int, description: Int, action: () -> Unit) =
+        android.widget.ImageButton(context).apply {
+            setImageResource(iconRes)
+            setColorFilter(primary)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
             contentDescription = context.getString(description)
             tooltipText = contentDescription
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
             background = RippleDrawable(
                 ColorStateList.valueOf(0x33F2ADC6),
                 null,
-                rounded(Color.WHITE, dp(24).toFloat()),
+                rounded(Color.WHITE, dp(18).toFloat()),
             )
             isFocusable = true
             setOnClickListener { action() }
         }
+
+    fun setArtworkTexture(texture: android.graphics.Bitmap?) {
+        artworkTexture = texture
+        background = frostedBackground(dp(26).toFloat())
+        bubble.background = bubbleGradient()
+    }
 
     fun setAlbumColors(colors: ColorScheme) {
         val replacements = mapOf(primary to colors.primary.toArgb(),
@@ -204,11 +223,17 @@ internal class FloatingLyricsView(
         primary = colors.primary.toArgb()
         ink = colors.onSurface.toArgb()
         muted = colors.onSurfaceVariant.toArgb()
+        verse.setShadowLayer(dp(4).toFloat(), 0f, dp(1).toFloat(), if (dark) 0xCC000000.toInt() else 0x55FFFFFF)
         surface = colors.surface.toArgb()
         variant = colors.surfaceVariant.toArgb()
         fun recolor(group: ViewGroup) {
             for (i in 0 until group.childCount) {
                 val child = group.getChildAt(i)
+                if (child is android.widget.ImageButton) {
+                    child.setColorFilter(primary)
+                    (child.background as? RippleDrawable)?.setColor(
+                        ColorStateList.valueOf(primary and 0x00FFFFFF or 0x33000000))
+                }
                 if (child is TextView) {
                     replacements[child.currentTextColor]?.let(child::setTextColor)
                     (child.background as? RippleDrawable)?.setColor(
@@ -218,7 +243,7 @@ internal class FloatingLyricsView(
             }
         }
         recolor(column)
-        bubble.background = rounded(variant, dp(32).toFloat())
+        bubble.background = bubbleGradient()
         background = if (minimized) rounded(variant, dp(32).toFloat()) else frostedPanel(dp(24).toFloat())
         applyChromeAlpha(chromeAlpha)
         activeRange = null
@@ -247,7 +272,6 @@ internal class FloatingLyricsView(
         }
         verse.textSize = if (expanded) 30f else 24f
         verse.setTextColor(if (full) ink else primary)
-        expand.text = if (expanded) "⤡" else "⤢"
         expand.contentDescription = context.getString(
             if (expanded) R.string.floating_contract else R.string.floating_expand
         )
@@ -308,7 +332,9 @@ internal class FloatingLyricsView(
                 val end = filledEnd.coerceIn(range.first, range.last + 1)
                 if (end > range.first) {
                     text?.setSpan(ForegroundColorSpan(primary), range.first, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    text?.setSpan(StyleSpan(Typeface.BOLD), range.first, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                text?.let {
+                    it.setSpan(StyleSpan(Typeface.BOLD), range.first, (range.last + 1).coerceAtMost(it.length), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
             } else if (filledEnd > 0) {
                 text?.setSpan(ForegroundColorSpan(primary), 0, filledEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -352,12 +378,15 @@ internal class FloatingLyricsView(
             dragged = false
             scaling = false
             edges = if (minimized) 0 else {
-                (if (event.x < dp(12)) 1 else 0) or
-                    (if (event.x > width - dp(12)) 2 else 0) or
-                    (if (event.y < dp(8)) 4 else 0) or
-                    (if (event.y > height - dp(12)) 8 else 0)
+                (if (event.x < dp(16)) 1 else 0) or
+                    (if (event.x > width - dp(16)) 2 else 0) or
+                    (if (event.y < dp(12)) 4 else 0) or
+                    (if (event.y > height - dp(16)) 8 else 0)
             }
-            moving = minimized || (edges == 0 && event.y < dp(60) && event.x < width - dp(110))
+            touchingLyrics = showingFullLyrics && !minimized && edges == 0 &&
+                event.x >= scroll.left && event.x <= scroll.right &&
+                event.y >= scroll.top && event.y <= scroll.bottom
+            moving = minimized
         }
         if (!minimized && event.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
             scaling = true
@@ -371,6 +400,15 @@ internal class FloatingLyricsView(
                 onGestureEnd()
             }
             return true
+        }
+        if (!touchingLyrics && !moving && edges == 0 && event.actionMasked == MotionEvent.ACTION_MOVE &&
+            (abs(event.rawX - downX) > slop || abs(event.rawY - downY) > slop)
+        ) {
+            moving = true
+            dragged = true
+            val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
+            super.dispatchTouchEvent(cancel)
+            cancel.recycle()
         }
         if (moving || edges != 0) {
             when (event.actionMasked) {
@@ -441,8 +479,23 @@ internal class FloatingLyricsView(
         }
     }
 
+    private fun bubbleGradient(): Drawable = GradientDrawable(
+        GradientDrawable.Orientation.TL_BR,
+        intArrayOf(
+            (primary and 0x00FFFFFF) or 0xEE000000.toInt(),
+            (variant and 0x00FFFFFF) or 0xEE000000.toInt(),
+            (surface and 0x00FFFFFF) or 0xF5000000.toInt(),
+        ),
+    ).apply {
+        cornerRadius = dp(32).toFloat()
+        setStroke(dp(1.5f.toInt()), (primary and 0x00FFFFFF) or 0x99000000.toInt())
+    }
+
+    private fun frostedBackground(radius: Float): Drawable =
+        FrostedPanelDrawable(surface, variant, primary, radius, dp(1).toFloat(), dark, artworkTexture)
+
     private fun frostedPanel(radius: Float): Drawable =
-        FrostedPanelDrawable(surface, variant, primary, radius, dp(1).toFloat(), dark)
+        FrostedPanelDrawable(surface, variant, primary, radius, dp(1).toFloat(), dark, artworkTexture)
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
@@ -453,9 +506,12 @@ internal class FloatingLyricsView(
         private val radius: Float,
         private val borderWidth: Float,
         private val dark: Boolean,
+        private val artworkTexture: android.graphics.Bitmap? = null,
     ) : Drawable() {
         private var currentAlpha = 255
         private val rect = RectF()
+        private val clipPath = android.graphics.Path()
+        private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -474,7 +530,16 @@ internal class FloatingLyricsView(
                 0f, 0f, w, h,
                 surfaceColor, variantColor, Shader.TileMode.CLAMP,
             )
-            fillPaint.alpha = currentAlpha
+            fillPaint.alpha = if (artworkTexture != null) (currentAlpha * 0.42f).toInt() else currentAlpha
+            artworkTexture?.takeUnless { it.isRecycled }?.let { tex ->
+                clipPath.reset()
+                clipPath.addRoundRect(rect, radius, radius, android.graphics.Path.Direction.CW)
+                canvas.save()
+                canvas.clipPath(clipPath)
+                bitmapPaint.alpha = currentAlpha
+                canvas.drawBitmap(tex, null, rect, bitmapPaint)
+                canvas.restore()
+            }
             canvas.drawRoundRect(rect, radius, radius, fillPaint)
 
             val glowColor = (accentColor and 0x00FFFFFF) or (if (dark) 0x38000000 else 0x26000000)
