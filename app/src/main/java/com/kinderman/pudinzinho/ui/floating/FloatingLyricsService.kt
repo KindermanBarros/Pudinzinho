@@ -90,7 +90,7 @@ class FloatingLyricsService : Service() {
         if (!started) {
             started = true
             notifications.createNotificationChannel(
-                NotificationChannel(CHANNEL, getString(R.string.floating_channel), NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL, getString(R.string.floating_channel), NotificationManager.IMPORTANCE_MIN)
             )
             startForeground(ID, notification())
             restoreGeometry()
@@ -477,7 +477,7 @@ class FloatingLyricsService : Service() {
         )
         val open = action(RESTORE, 0)
         return Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_floating_lyrics)
+            .setSmallIcon(R.drawable.ic_notification_none)
             .setContentTitle(getString(R.string.floating_notification))
             .setContentText(
                 getString(
