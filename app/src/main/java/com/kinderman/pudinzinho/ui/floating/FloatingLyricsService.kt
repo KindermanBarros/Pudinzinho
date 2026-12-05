@@ -126,6 +126,7 @@ class FloatingLyricsService : Service() {
                             com.kinderman.pudinzinho.ui.theme.artworkFrostTexture(it, 0.35f, 96, 96)
                         }
                         albumColors = albumColorScheme(palette, dark)
+                        com.kinderman.pudinzinho.ui.theme.LauncherIconSwitcher.update(palette)
                         panel?.setArtworkTexture(texture)
                         panel?.setAlbumColors(requireNotNull(albumColors))
                         render()

@@ -54,7 +54,7 @@ internal fun rememberAlbumVisuals(
     val track = playback.track
     val fallback = remember(dark) { AlbumPalette.fromPixels(intArrayOf(), dark) }
     val neutralLoading = remember(dark) { AlbumPalette.fromPixels(intArrayOf(0xFF202020.toInt()), dark) }
-    val cacheKey = track?.let { "${it.imageUrl ?: it.uri}:$dark" }
+    val cacheKey = track?.let { "${it.imageUrl?.takeIf(String::isNotBlank) ?: it.uri}:$dark" }
     val cached = remember(cacheKey) { cacheKey?.let { albumPaletteCache.get(it) } }
     var palette by remember(dark) { mutableStateOf(cached ?: if (track == null) fallback else neutralLoading) }
     var artwork by remember { mutableStateOf(playback.cover) }
@@ -72,6 +72,7 @@ internal fun rememberAlbumVisuals(
                         }
                     artwork = bitmap
                     palette = nextPalette
+                    LauncherIconSwitcher.update(nextPalette)
                 } else {
                     palette = fallback
                 }
