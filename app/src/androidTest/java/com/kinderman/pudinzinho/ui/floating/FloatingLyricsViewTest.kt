@@ -56,7 +56,7 @@ class FloatingLyricsViewTest {
                         FloatingLyricsView(ctx,
                             onMove = { _, _ -> moves++ },
                             onResize = { _, _, _ -> resizes++ },
-                            onScale = { scales++ }, onGestureEnd = {},
+                            onScale = { _, _ -> scales++ }, onGestureEnd = {},
                             onMinimize = { minimized = !minimized; update() },
                             onExpand = { expanded = !expanded; update() },
                             onMode = { full = !full; update() }, onClose = { closes++ })

@@ -524,8 +524,8 @@ internal fun rememberLyricAccent(dark: Boolean): Color {
             hsl[1] = 0f
             hsl[2] = if (dark) .96f else .10f
         } else {
-            hsl[1] = (hsl[1] * 1.25f).coerceIn(.45f, .88f)
-            hsl[2] = if (dark) .74f else .32f
+            hsl[1] = (hsl[1] * 1.45f).coerceIn(.65f, .95f)
+            hsl[2] = if (dark) .72f else .34f
         }
         Color(ColorUtils.HSLToColor(hsl))
     }
