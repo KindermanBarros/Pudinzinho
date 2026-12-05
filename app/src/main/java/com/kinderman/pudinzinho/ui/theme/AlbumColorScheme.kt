@@ -15,7 +15,7 @@ internal fun albumColorScheme(palette: AlbumPalette, dark: Boolean): ColorScheme
     val accentHsl = FloatArray(3)
     ColorUtils.colorToHSL(palette.accent, accentHsl)
     val saturation = if (hsl[1] < .04f) 0f else hsl[1].coerceAtMost(.65f)
-    val accentSat = if (accentHsl[1] < .04f) 0f else accentHsl[1].coerceAtMost(.70f)
+    val accentSat = if (accentHsl[1] < .04f) 0f else (accentHsl[1] * 1.35f).coerceIn(.55f, .90f)
     fun tone(lightness: Float, chroma: Float = 1f) =
         Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], saturation * chroma, lightness)))
     fun accentTone(lightness: Float, chroma: Float = 1f) =
