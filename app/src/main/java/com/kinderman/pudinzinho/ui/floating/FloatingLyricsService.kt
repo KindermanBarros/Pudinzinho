@@ -476,9 +476,8 @@ class FloatingLyricsService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val open = action(RESTORE, 0)
-        val icon = Icon.createWithResource(this, R.drawable.icon_pudding)
         return Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.icon_pudding)
+            .setSmallIcon(R.drawable.ic_floating_lyrics)
             .setContentTitle(getString(R.string.floating_notification))
             .setContentText(
                 getString(
@@ -494,13 +493,13 @@ class FloatingLyricsService : Service() {
             .setOnlyAlertOnce(true)
             .addAction(
                 Notification.Action.Builder(
-                    icon,
+                    null as Icon?,
                     getString(if (minimized || hidden) R.string.floating_restore else R.string.floating_minimize),
                     action(if (minimized || hidden) RESTORE else TOGGLE, 1),
                 ).build()
             )
             .addAction(
-                Notification.Action.Builder(icon, getString(R.string.floating_close), action(STOP, 2)).build()
+                Notification.Action.Builder(null as Icon?, getString(R.string.floating_close), action(STOP, 2)).build()
             )
             .build()
     }
