@@ -15,6 +15,10 @@ import com.kinderman.pudinzinho.ui.state.PudinzinhoViewModel
 import java.security.MessageDigest
 
 class MainActivity : ComponentActivity() {
+    override fun onStop() {
+        super.onStop()
+        com.kinderman.pudinzinho.ui.theme.LauncherIconSwitcher.applyPending(applicationContext)
+    }
     private var handledCallbackFingerprint: String? = null
     private val model: PudinzinhoViewModel by viewModels {
         object : ViewModelProvider.Factory {
