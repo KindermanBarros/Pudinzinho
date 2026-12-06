@@ -1,6 +1,7 @@
 ﻿package com.kinderman.pudinzinho.ui.home
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -113,84 +114,18 @@ internal fun SdkNowPlaying(
 }
 
 @Composable
-internal fun SdkListeningPanel(state: AppUiState, history: () -> Unit, refresh: () -> Unit) {
-    val stats = state.sdkListening
-    val recap = stats.localRecap
-    val self = GoogleAccountPolicy.partner(state.googleEmail, true, "google.com")
-    val name = self?.name ?: stringResource(R.string.sdk_you)
-    Column(Modifier.fillMaxWidth().testTag("sdk-local-statistics"), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text(stringResource(R.string.sdk_stats_title), style = MaterialTheme.typography.headlineSmall)
-        Text(stringResource(R.string.sdk_stats_coverage), style = MaterialTheme.typography.bodySmall)
-        SummaryCard(name, recap)
-        if (recap != null && recap.playCount > 0) {
-            StatsCard(stringResource(R.string.sdk_stats_activity)) {
-                val max = (recap.dailyPlays.maxOrNull() ?: 0).coerceAtLeast(1)
-                recap.dailyPlays.forEachIndexed { index, count ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val label = when (val days = 6 - index) {
-                            0 -> stringResource(R.string.sdk_day_today, count)
-                            1 -> stringResource(R.string.sdk_day_yesterday, count)
-                            else -> stringResource(R.string.sdk_stats_day, days, count)
-                        }
-                        Text(label, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
-                        LinearProgressIndicator(progress = { count.toFloat() / max }, modifier = Modifier.weight(1f))
-                    }
-                }
-            }
-            RankingCard(R.string.sdk_top_tracks, name, recap.tracks)
-            RankingCard(R.string.sdk_top_artists, name, recap.artists)
-            RankingCard(R.string.sdk_top_albums, name, recap.albums)
-        }
-        if (self != null) {
-            Couple.members.filter { it != self }.forEach { peer ->
-                val theirs = stats.recaps[peer.spotifyId]
-                SummaryCard(peer.name, theirs)
-                if (theirs != null && theirs.playCount > 0) {
-                    RankingCard(R.string.sdk_top_tracks, peer.name, theirs.tracks)
-                    RankingCard(R.string.sdk_top_artists, peer.name, theirs.artists)
-                    RankingCard(R.string.sdk_top_albums, peer.name, theirs.albums)
-                }
-            }
-            Text(stringResource(R.string.sdk_google_attribution, self.name), style = MaterialTheme.typography.bodySmall)
-        }
-        Row {
-            TextButton(onClick = history) { Text(stringResource(R.string.sdk_open_history)) }
-            TextButton(onClick = refresh) { Text(stringResource(R.string.sdk_refresh)) }
-        }
-        if (stats.syncFailed) Text(stringResource(R.string.sdk_sync_failed), color = MaterialTheme.colorScheme.error)
-    }
-}
+internal fun SdkListeningPanel(
+    state: AppUiState,
+    history: () -> Unit,
+    refresh: () -> Unit,
+    play: (String) -> Unit = {},
+) = ListeningInsightsPanel(state, history, refresh, play)
 
 @Composable
-private fun SummaryCard(name: String, recap: WeeklyRecap?) {
-    StatsCard(name) {
-        if (recap == null || recap.playCount == 0) Text(stringResource(R.string.sdk_stats_empty))
-        else {
-            Text(stringResource(R.string.sdk_stats_counts, recap.playCount, recap.uniqueTracks),
-                style = MaterialTheme.typography.titleMedium)
-            Text(stringResource(R.string.sdk_stats_minutes, recap.observedListeningMs / 60_000))
-            Text(stringResource(R.string.sdk_stats_artists_albums, recap.uniqueArtists, recap.uniqueAlbums))
-            Text(stringResource(R.string.sdk_stats_days, recap.dailyPlays.count { it > 0 }))
-            val hour = recap.hourlyPlays.indices.maxByOrNull { recap.hourlyPlays[it] } ?: 0
-            Text(stringResource(R.string.sdk_stats_hour, hour))
-        }
-    }
-}
-
-@Composable
-private fun RankingCard(title: Int, name: String, items: List<ListeningRank>) {
-    if (items.isEmpty()) return
-    StatsCard(stringResource(R.string.sdk_named_ranking, stringResource(title), name)) {
-        items.forEachIndexed { index, item ->
-            Text(stringResource(R.string.sdk_ranking, index + 1, item.name, item.plays),
-                style = MaterialTheme.typography.bodyMedium)
-        }
-    }
-}
-
-@Composable
-private fun StatsCard(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.fillMaxWidth().memoryFrost(RoundedCornerShape(24.dp), MaterialTheme.colorScheme.primary)
+internal fun StatsCard(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxWidth()
+        .background(MaterialTheme.colorScheme.surface.copy(alpha = .4f), RoundedCornerShape(24.dp))
+        .memoryFrost(RoundedCornerShape(24.dp), MaterialTheme.colorScheme.primary)
         .padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(title, style = MaterialTheme.typography.titleLarge)
         content()

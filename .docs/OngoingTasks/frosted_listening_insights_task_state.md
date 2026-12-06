@@ -1,0 +1,55 @@
+# Frosted listening insights and frugal sync - InDevReview - 4
+
+- Date time: 2026-12-06 12:37 America/La_Paz
+- Task objective: Improve Home and Spotify/library information design while retaining the app's frosted glass, palette and Pixelify styles. Compare paired listening using cached SDK observations and Spotify history, with six-hour automatic background refresh and non-blocking manual background refresh. Continue SDK observations while backgrounded and preserve Recents during launcher-icon changes.
+- Open questions: None. Developer confirmed six-hour automatic refresh and the existing frosted design. Manual requests coalesce, reuse recent data and respect a conservative 15-minute minimum plus server Retry-After.
+- Shared dependencies and references:
+    - D1. Existing Compose/Material3, Coil, Navigation3, WeeklyRecap, SDK observations, ListeningHistoryStore and authenticated Firestore recap sync; existing/confirmed from PROJECT_CONTEXT and source. No external dependency added.
+    - D2. Android JobScheduler/JobService: persisted six-hour periodic job plus coalesced manual job; new native platform use, confirmed from developer.android.com/reference/android/app/job/JobInfo.Builder and JobService. Requires normal ACCESS_NETWORK_STATE and RECEIVE_BOOT_COMPLETED permissions; service protected by BIND_JOB_SERVICE. OS schedules execution subject to network/battery restrictions.
+    - D3. Spotify recently-played: one request with limit 50 per accepted refresh; existing endpoint, confirmed from Spotify rate-limit/recent-history docs. No per-track metadata fan-out, top-artist requests, automatic pagination or full liked-library reads. App/server limits remain authoritative.
+- Sub-tasks:
+    - 1 Validate aggregation and sync policy with tests - InDevReview
+        - Cover same-owner SDK/Web overlap deduplication without collapsing repeat plays, honest observed time, shared tracks/artists, six-hour automatic gates and manual/server cooldowns. Add network/persistence/security tests for one bounded batch and background scheduling.
+        - Dependencies: See D1-D3
+        - Technology and module changes: Changed :core comparison/reducer and refresh policy; :app tests.
+        - Definition of done:
+            - [x] Regression tests fail before implementation and pass after it.
+    - 2 Implement cached insights and grouped background refresh - InDevReview
+        - Reuse isolated source stores; combine for presentation without moving anonymous observations or merging account ownership; keep anonymous history visible in a separate device summary. Persist attempt/cooldown gates, single-flight sync and optional artwork already in history payloads. Revalidate identity after suspended fetches; new OAuth authorization clears old identity until profile verification. Remove the recap-to-full-liked-library coupling. Skip Web playback polling while SDK is ready; bound disconnected fallback to 15 seconds and preserve server cooldowns. Schedule owned native background jobs, including manual work that survives Activity closure; protect new component/permissions.
+        - Dependencies: See D1-D3; sub-task 1
+        - Technology and module changes: Added native JobScheduler and normal permissions per D2; added :app data coordinator/service and :core projection. Update TECH_STACK, PROJECT_CONTEXT, README and SDK statistics docs; no Firebase schema/rule changes.
+        - Definition of done:
+            - [x] Automatic/manual refresh uses at most one Spotify history call per accepted cycle and honors persisted cooldowns/recreation.
+            - [x] Existing cached data remains readable offline and under failures.
+    - 3 Refine frosted Home and library components - InDevReview
+        - Preserve the existing design system while improving metric hierarchy, readable metadata, cached cover highlights, seven-day activity and paired comparisons. Reuse existing library callbacks and cache; no network calls from new rendering components. Keep scroll/selection state and accessibility labels; inspect compact and large-text layouts.
+        - Dependencies: See D1; sub-tasks 1-2
+        - Technology and module changes: Changed existing :app home/library UI; no new UI framework or experimental APIs. Update design guide with new component behavior and review captures.
+        - Definition of done:
+            - [x] Both sources, partial coverage, comparisons and last-refresh state are clear and truthful.
+            - [x] Screens retain frosted/glass styling and readable compact layouts.
+    - 4 Validate, document and hand off - InDevReview
+        - Run VALIDATION JVM/lint/build/device checks, screenshot export verification, scheduler/HTTP guard tests and applicable intent/Play-policy audits. Capture Android/adb screenshots and inspect them without replacing reference images. Append history, update applicable docs, enter InDevReview and update the existing PR for review.
+        - Dependencies: See D1-D3; sub-tasks 1-3
+        - Technology and module changes: None
+        - Definition of done:
+            - [x] Required checks pass and limitations/manual account validation are recorded.
+    - 5 Keep background observations and launcher task continuity - InDevReview
+        - Developer requested continued background statistics and that switching icons retain the task in Recents. Preserve SDK-only observation without extra Spotify Web polling, own background connection/collection lifecycles and expose a stop action if an ongoing service is required. Verify launcher aliases do not remove or duplicate the task during icon changes.
+        - Dependencies: D1-D3 and existing SDK leases/launcher aliases; background service design recorded before implementation.
+        - Technology and module changes: Existing native Android service/launcher APIs; no library added. Update relevant stack/behavior documentation and regression tests.
+        - Definition of done:
+            - [x] Background observations persist while UI is stopped without duplicate recording or extra Spotify Web polling.
+            - [x] Icon switching preserves the same app task in Recents and the selected launcher icon.
+    - 6 Continue observed statistics while app is in background - InDevReview
+        - Reuse SpotifyPlayer leases and one SdkListeningStore observation collector shared by VM, overlay and a new private foreground service. Keep a visible notification with Stop and persisted opt-out; refresh only SDK snapshots and existing bounded Google cloud sync. Start only from a visible Activity, without extra Web playback/history polling. Verify ownership, service security, notifications and background collection; capture adb screenshot.
+        - Dependencies: See D1; existing FOREGROUND_SERVICE/SPECIAL_USE/POST_NOTIFICATIONS; specialUse service type confirmed by Android service-types documentation. No new library.
+        - Technology and module changes: Added :app ListeningTrackingService specialUse foreground component and lifecycle-owned shared observation collection. Update TECH_STACK, README, PROJECT_CONTEXT and SDK statistics docs.
+        - Definition of done:
+            - [x] Background service retains SDK/store leases and release/Stop respects other owners.
+            - [x] Single collector, persisted opt-out, visible notification and no extra Web polling are tested.
+            - [x] Required validation and adb notification capture pass.
+
+- Validation: 104 JVM tests and all 164 Android tests passed; lintDebug, debug/test/release builds passed. Screenshot verifier accepted 24 PNGs; Home compact/large text, library, settings and native adb notification captures were inspected. Intent/service/account review and advisory Play audit completed; doc links/line limits and diff checks passed.
+- Limitations: no real Spotify account, physical-device background/Doze/reboot longevity, model download/translation-quality or external share-target validation. Six-hour scheduling remains OS-constrained; history coverage is partial. Firestore rules unchanged, emulator tests not repeated.
+- Review: existing PR #8; no merge/release or version change in this task. Developer approval is required for Done.

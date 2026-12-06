@@ -5,7 +5,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.kinderman.pudinzinho.core.PlaybackAnchor
 import com.kinderman.pudinzinho.data.auth.GoogleAuth
 import com.kinderman.pudinzinho.data.auth.SecureStore
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
@@ -90,4 +93,34 @@ class SdkListeningStoreTest {
         assertEquals(firstCalls, calls)
         assertEquals(1, ListeningHistoryStore(prefs).read("device", now).size)
     }
+    @Test fun observationLeasesShareOneCollectorAndSurviveOneOwnerLeaving() = runBlocking {
+        val local = store()
+        val updates = MutableSharedFlow<PlaybackState>(replay = 1)
+        val activity = Any()
+        val service = Any()
+        local.acquireObservation(activity, updates)
+        local.acquireObservation(service, updates)
+        try {
+            withTimeout(5000) { updates.subscriptionCount.first { it == 1 } }
+            updates.emit(snapshot(0))
+            withTimeout(5000) { local.state.first { it.history.size == 1 } }
+            local.releaseObservation(activity)
+            assertEquals(1, updates.subscriptionCount.value)
+            advance()
+            updates.emit(snapshot(5000, paused = true))
+            withTimeout(5000) { local.state.first { it.history.singleOrNull()?.listenedMs == 5000L } }
+            assertEquals(0, calls)
+        } finally {
+            local.releaseObservation(activity)
+            local.releaseObservation(service)
+        }
+        withTimeout(5000) { updates.subscriptionCount.first { it == 0 } }
+        local.acquireObservation(activity, updates)
+        try {
+            withTimeout(5000) { updates.subscriptionCount.first { it == 1 } }
+        } finally { local.releaseObservation(activity) }
+        withTimeout(5000) { updates.subscriptionCount.first { it == 0 } }
+        Unit
+    }
+
 }

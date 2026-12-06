@@ -65,9 +65,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.kinderman.pudinzinho.R
 import com.kinderman.pudinzinho.data.spotify.MusicCollection
 import com.kinderman.pudinzinho.data.spotify.MusicPlaylist
 import com.kinderman.pudinzinho.data.spotify.MusicTrack
@@ -77,6 +79,7 @@ import com.kinderman.pudinzinho.ui.components.MessageBanner
 import com.kinderman.pudinzinho.ui.share.MusicSharing
 import com.kinderman.pudinzinho.ui.state.AppUiState
 import com.kinderman.pudinzinho.ui.theme.rememberArtworkAccent
+import java.util.Locale
 
 @Composable
 fun SearchScreen(
@@ -384,24 +387,37 @@ internal fun TrackCard(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (track.imageUrl == null) Box(
-                Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center,
+                Modifier.size(72.dp).clip(RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.Rounded.MusicNote, null, Modifier.size(30.dp), tint = accent)
             } else AsyncImage(
                 model = track.imageUrl,
-                contentDescription = "Capa de ${track.album}",
-                modifier = Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)),
+                contentDescription = stringResource(R.string.library_insight_cover, track.album),
+                modifier = Modifier.size(72.dp).clip(RoundedCornerShape(16.dp)),
                 contentScale = ContentScale.Crop,
                 onSuccess = { coverDrawable = it.result.drawable },
             )
-            Column(Modifier.weight(1f)) {
-                Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
                     track.artist,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                )
+                if (track.album.isNotBlank()) Text(
+                    track.album,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (track.durationMs > 0) Text(
+                    String.format(Locale.ROOT, "%d:%02d", track.durationMs / 60_000,
+                        track.durationMs / 1000 % 60),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 subtitle?.let { Text(it, style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }

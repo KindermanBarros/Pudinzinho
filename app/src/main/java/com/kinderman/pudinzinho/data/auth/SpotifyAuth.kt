@@ -81,11 +81,9 @@ class SpotifyAuth(
             .add("redirect_uri", BuildConfig.SPOTIFY_REDIRECT_URI)
             .add("client_id", clientId)
             .add("code_verifier", pending.getString("verifier")).build()
-        val previousPartnerId = store.read("token")?.let(::JSONObject)?.optString("partner_id")
-            ?.takeIf { it.isNotBlank() }
         withContext(NonCancellable) {
             try {
-                saveToken(tokenRequest(body), null, pending.optString("scope").ifBlank { SCOPES }, previousPartnerId)
+                saveToken(tokenRequest(body), null, pending.optString("scope").ifBlank { SCOPES }, null)
             } catch (e: HttpFailure) {
                 throw IllegalStateException("O Spotify recusou a conclusão do login (HTTP ${e.status}). Inicie a conexão novamente.", e)
             }

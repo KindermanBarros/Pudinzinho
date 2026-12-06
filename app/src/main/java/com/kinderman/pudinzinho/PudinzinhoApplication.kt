@@ -31,15 +31,21 @@ import java.util.concurrent.TimeUnit
 
 class PudinzinhoApplication : Application() {
     val container by lazy { AppContainer(this) }
+
+    override fun onCreate() {
+        super.onCreate()
+        com.kinderman.pudinzinho.data.spotify.ListeningInsightsSyncService.schedule(this)
+    }
 }
 
 class AppContainer(
-    application: Application,
+    private val application: Application,
     http: OkHttpClient = OkHttpClient.Builder()
         .callTimeout(20, TimeUnit.SECONDS)
         .connectTimeout(10, TimeUnit.SECONDS)
         .build(),
     spotifyClientId: String = BuildConfig.SPOTIFY_CLIENT_ID,
+    private val enableStatisticsJobs: Boolean = true,
 ) {
     private val http = http.newBuilder()
         .addInterceptor(com.kinderman.pudinzinho.data.network.ApiRequestGuard())
@@ -87,4 +93,22 @@ class AppContainer(
         resources.getString(R.string.firebase_project_id), "observedRecaps")
     val sdkListening = com.kinderman.pudinzinho.data.spotify.SdkListeningStore(
         googleAuth, sdkHistory, sdkCloud, sdkPreferences)
+    val insights = com.kinderman.pudinzinho.data.spotify.ListeningInsightsRepository(
+        listeningHistory, preferences.raw, { sdkListening.state.value },
+        { auth.state.value.takeIf { it.hasToken }?.partner?.spotifyId },
+        { googleAuth.session.value?.partner?.spotifyId },
+        spotify::recentListeningHistory,
+        { account, now -> recapCloud.sync(account, now) },
+        canReadSpotify = { auth.hasScope("user-read-recently-played") },
+    )
+
+    fun requestStatisticsSync(manual: Boolean = false) {
+        if (!enableStatisticsJobs || (!insights.shouldSync(manual) &&
+                !(manual && googleAuth.session.value != null))) return
+        insights.markQueued(true)
+        val scheduled = runCatching {
+            com.kinderman.pudinzinho.data.spotify.ListeningInsightsSyncService.request(application, manual)
+        }.getOrDefault(false)
+        if (!scheduled) insights.markQueued(false, failed = true)
+    }
 }
