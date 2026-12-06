@@ -178,5 +178,10 @@
     <string name="lyrics_line_timing">Por verso</string>
     <string name="lyrics_credit_export">Letras de %1$s · %2$s\n%3$s\n%4$s</string>
     <string name="lyrics_lookup_disclosure">As fontes recebem os dados da música para buscar letras. Letras sincronizadas são contribuídas publicamente ao LRCLIB em segundo plano, até 10 por dia. O Firebase registra o estado e o horário para evitar envios repetidos.</string>
+    <string name="lyrics_page_original">Original</string>
+    <string name="lyrics_page_translated">Tradução (PT-BR)</string>
+    <string name="lyrics_translating">Traduzindo letra para português…</string>
+    <string name="lyrics_translation_failed">Não foi possível traduzir a letra.</string>
+    <string name="lyrics_translation_retry">Tentar traduzir novamente</string>
     <string name="spotify_library_account_hint">Conecte sua conta para explorar as playlists.</string>
 </resources>

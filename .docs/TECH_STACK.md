@@ -45,3 +45,5 @@ Lyrics lookup uses structured concurrent coroutines with six-second provider bud
 Player fluid artwork uses platform AGSL RuntimeShader (API 33+) followed by RenderEffect Gaussian blur; API 26-32 uses the same moving-layer/twist/Gaussian pipeline on a small CPU buffer. Native APIs only, no new dependencies. Material roles use the existing album extraction and AndroidX ColorUtils.
 
 Provider session recovery reuses the existing Android Keystore-backed SecureStore in its own lyrics namespace, off the UI thread. Tokens and server cooldowns persist privately across recreation; no new library, permission or cloud data. The local token reuse window is at most 24 hours and rejection triggers one bounded refresh.
+
+On-device lyrics translation to Brazilian Portuguese uses ML Kit Translation (`com.google.mlkit:translate:17.0.3`) and Language Identification (`com.google.mlkit:language-id:17.0.6`), verified from Google Maven on 2026-12-06. Models download on demand on device; no new backend or permission.
