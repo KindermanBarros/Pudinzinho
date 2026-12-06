@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -87,6 +89,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kinderman.pudinzinho.R
+import com.kinderman.pudinzinho.core.LyricsDocument
 import com.kinderman.pudinzinho.core.LyricsTimeline
 import com.kinderman.pudinzinho.data.spotify.PlaybackState
 import com.kinderman.pudinzinho.ui.components.MessageBanner
@@ -112,6 +115,7 @@ fun PlayerScreen(
     openSettings: () -> Unit = {},
     addLyrics: () -> Unit = {},
     audioProfile: AudioPipelineProfile = AudioPipelineProfile(),
+    translateLyrics: (Boolean) -> Unit = {},
 ) {
     val track = playback.track
     if (track == null) {
@@ -145,6 +149,15 @@ fun PlayerScreen(
 
     val listState = rememberSaveable(track.uri, saver = LazyListState.Saver) { LazyListState() }
     val plainScrollState = rememberSaveable(track.uri, saver = ScrollState.Saver) { ScrollState(0) }
+    val translatedListState = rememberSaveable(track.uri, "translated", saver = LazyListState.Saver) { LazyListState() }
+    val translatedPlainScrollState = rememberSaveable(track.uri, "translated", saver = ScrollState.Saver) { ScrollState(0) }
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
+    val canSwipeTranslation = state.lyrics != null && !state.lyrics.instrumental
+    LaunchedEffect(pagerState.currentPage, state.lyricsTrackUri, state.lyrics) {
+        if (pagerState.currentPage == 1 && canSwipeTranslation) {
+            translateLyrics(false)
+        }
+    }
     var following by rememberSaveable(track.uri) { mutableStateOf(true) }
     var controlsVisible by rememberSaveable(track.uri) { mutableStateOf(true) }
     var interaction by remember(track.uri) { mutableStateOf(0L) }
@@ -213,11 +226,59 @@ fun PlayerScreen(
                     }
                 },
         ) {
-            LyricsPanel(
-                state, lyricPosition, track.uri, track.durationMs, canSeek, onLyricClick,
-                retryLyrics, listState, plainScrollState, following, { following = it },
-                Modifier.fillMaxSize().padding(horizontal = 24.dp),
-            )
+            HorizontalPager(
+                state = pagerState,
+                userScrollEnabled = canSwipeTranslation,
+                modifier = Modifier.fillMaxSize().testTag("lyrics-pager"),
+            ) { page ->
+                if (page == 0) {
+                    LyricsPanel(
+                        document = state.lyrics,
+                        loading = state.lyricsLoading,
+                        loadingMessage = "Procurando as palavras dessa música…",
+                        error = state.lyricsError,
+                        darkMode = state.darkMode,
+                        lyricOffsetMs = state.lyricOffsetMs,
+                        positionMs = lyricPosition,
+                        trackUri = track.uri,
+                        trackDurationMs = track.durationMs,
+                        canSeek = canSeek,
+                        onLyricClick = onLyricClick,
+                        retry = retryLyrics,
+                        retryLabel = "Tentar novamente",
+                        listState = listState,
+                        plainScrollState = plainScrollState,
+                        following = following,
+                        setFollowing = { following = it },
+                        pageLabel = if (canSwipeTranslation) stringResource(R.string.lyrics_page_original) else null,
+                        listTestTag = "lyrics-list",
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
+                    )
+                } else {
+                    LyricsPanel(
+                        document = state.translatedLyrics,
+                        loading = state.lyricsTranslating || state.lyricsLoading,
+                        loadingMessage = stringResource(R.string.lyrics_translating),
+                        error = state.lyricsTranslationError ?: state.lyricsError,
+                        darkMode = state.darkMode,
+                        lyricOffsetMs = state.lyricOffsetMs,
+                        positionMs = lyricPosition,
+                        trackUri = track.uri,
+                        trackDurationMs = track.durationMs,
+                        canSeek = canSeek,
+                        onLyricClick = onLyricClick,
+                        retry = { translateLyrics(true) },
+                        retryLabel = stringResource(R.string.lyrics_translation_retry),
+                        listState = translatedListState,
+                        plainScrollState = translatedPlainScrollState,
+                        following = following,
+                        setFollowing = { following = it },
+                        pageLabel = stringResource(R.string.lyrics_page_translated),
+                        listTestTag = "lyrics-translated-list",
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
+                    )
+                }
+            }
             if (!following) {
                 Surface(
                     modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 20.dp)
@@ -414,25 +475,32 @@ private fun OffsetControls(offsetMs: Long, adjust: (Long) -> Unit) {
 
 @Composable
 private fun LyricsPanel(
-    state: AppUiState,
+    document: LyricsDocument?,
+    loading: Boolean,
+    loadingMessage: String,
+    error: String?,
+    darkMode: Boolean,
+    lyricOffsetMs: Long,
     positionMs: Long,
     trackUri: String,
     trackDurationMs: Long,
     canSeek: Boolean,
     onLyricClick: (Long) -> Unit,
     retry: () -> Unit,
+    retryLabel: String,
     listState: LazyListState,
     plainScrollState: ScrollState,
     following: Boolean,
     setFollowing: (Boolean) -> Unit,
+    pageLabel: String? = null,
+    listTestTag: String = "lyrics-list",
     modifier: Modifier = Modifier,
 ) {
-    val document = state.lyrics
-    val accent = rememberLyricAccent(state.darkMode)
+    val accent = rememberLyricAccent(darkMode)
     val dragged by listState.interactionSource.collectIsDraggedAsState()
 
-    val active = remember(document, positionMs, state.lyricOffsetMs) {
-        LyricsTimeline.activeLine(document?.lines.orEmpty(), positionMs, state.lyricOffsetMs)
+    val active = remember(document, positionMs, lyricOffsetMs) {
+        LyricsTimeline.activeLine(document?.lines.orEmpty(), positionMs, lyricOffsetMs)
     }
     LaunchedEffect(dragged) { if (dragged) setFollowing(false) }
     LaunchedEffect(active, following, trackUri) {
@@ -441,16 +509,16 @@ private fun LyricsPanel(
             listState.animateScrollToItem(active, -(viewport / 3))
         }
     }
-    val emptyPanel = document == null || document.instrumental || state.lyricsError != null
+    val emptyPanel = document == null || document.instrumental || error != null
     Column(modifier.fillMaxHeight().then(
         if (emptyPanel) Modifier.verticalScroll(plainScrollState) else Modifier,
     )) {
-        if (state.lyricsLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         when {
-            state.lyricsLoading && document == null -> Text("Procurando as palavras dessa música…", Modifier.padding(vertical = 24.dp))
-            state.lyricsError != null -> {
-                Text(state.lyricsError, Modifier.padding(vertical = 16.dp))
-                OutlinedButton(onClick = retry) { Text("Tentar novamente") }
+            loading && document == null -> Text(loadingMessage, Modifier.padding(vertical = 24.dp))
+            error != null -> {
+                Text(error, Modifier.padding(vertical = 16.dp))
+                OutlinedButton(onClick = retry) { Text(retryLabel) }
             }
             document == null -> {
                 Text("Ainda não encontramos a letra desta gravação.", Modifier.padding(vertical = 24.dp))
@@ -458,7 +526,13 @@ private fun LyricsPanel(
             }
             document.instrumental -> Text("Uma música sem palavras também diz muito. ♡", Modifier.padding(vertical = 24.dp))
             document.lines.isEmpty() -> {
-
+                pageLabel?.let { label ->
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Text(
                     document.plainText,
                     Modifier.weight(1f).verticalScroll(plainScrollState).padding(vertical = 24.dp),
@@ -466,16 +540,19 @@ private fun LyricsPanel(
                 )
             }
             else -> {
+                val timingLabel = stringResource(
+                    if (document.lines.any { it.hasWordTiming }) R.string.lyrics_word_timing
+                    else R.string.lyrics_line_timing,
+                )
                 Text(
-                    stringResource(if (document.lines.any { it.hasWordTiming })
-                        R.string.lyrics_word_timing else R.string.lyrics_line_timing),
+                    text = if (pageLabel != null) "$pageLabel · $timingLabel" else timingLabel,
                     modifier = Modifier.testTag("lyrics-timing-mode"),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.weight(1f).testTag("lyrics-list"),
+                    modifier = Modifier.weight(1f).testTag(listTestTag),
                     contentPadding = PaddingValues(top = 40.dp, bottom = 180.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
@@ -485,17 +562,17 @@ private fun LyricsPanel(
                         contentType = { _, _ -> "lyric_line" },
                     ) { index, line ->
                         val progress = LyricsTimeline.charProgress(
-                            document.lines, index, positionMs, trackDurationMs, state.lyricOffsetMs,
+                            document.lines, index, positionMs, trackDurationMs, lyricOffsetMs,
                         )
                         FillingLyricText(
                             text = line.text.ifBlank { "..." },
                             charProgress = progress,
                             accent = accent,
-                            isPastLine = line.endMs?.let { positionMs + state.lyricOffsetMs >= it }
+                            isPastLine = line.endMs?.let { positionMs + lyricOffsetMs >= it }
                                 ?: (index < active),
                             modifier = Modifier.fillMaxWidth()
                                 .clickable(enabled = canSeek) {
-                                    val targetMs = (line.startMs - state.lyricOffsetMs)
+                                    val targetMs = (line.startMs - lyricOffsetMs)
                                         .coerceIn(0L, trackDurationMs.coerceAtLeast(0L))
                                     setFollowing(true)
                                     onLyricClick(targetMs)

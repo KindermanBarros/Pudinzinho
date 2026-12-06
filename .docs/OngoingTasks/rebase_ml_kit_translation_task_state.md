@@ -1,0 +1,25 @@
+# Rebase ML Kit translation and open PR - InProgress - 1
+
+- Date time: 2026-12-06 09:37 America/La_Paz
+- Task objective: Capture the other agent's ML Kit lyrics translation, rebase only its new changes onto origin/main and open a new reviewable PR.
+- Open questions: None; preserve the existing translation behavior and app version 0.1.5.
+- Shared dependencies and references: D1. ML Kit Translation 17.0.3 and Language Identification 17.0.6; confirmed existing agent selections in TECH_STACK and Google Maven references. D2. Existing Compose/JUnit4/AndroidJUnitRunner and manual constructor injection; validation commands in VALIDATION. No additional dependencies planned.
+- Sub-tasks:
+    - 1 Isolate and rebase translation - InProgress
+        - Snapshot only translation production/test/dependency/docs files, commit on the prior PR head, then rebase that new commit onto the squash in origin/main. Preserve Firebase and already-merged UI test edits in the original checkout.
+        - Dependencies: See D1, D2
+        - Technology and module changes: Added ML Kit dependencies to :app as selected by the other agent; no new decisions.
+        - Definition of done:
+            - [ ] PR diff contains only translation and its documentation on current main.
+    - 2 Validate rebased work - ToDo
+        - Run JVM tests, lint, debug/test/release builds and instrumented tests; capture and inspect emulator screenshots. Correct only integration failures needed to make the rebased feature reviewable.
+        - Dependencies: See D1, D2
+        - Technology and module changes: None
+        - Definition of done:
+            - [ ] Required checks pass; document any unavailable real-model/account validation.
+    - 3 Document and publish PR - ToDo
+        - Update relevant docs, append history and hand off as InDevReview; fetch/rebase before pushing the lab branch and open a PR against main using the project template.
+        - Dependencies: See D1, D2
+        - Technology and module changes: None
+        - Definition of done:
+            - [ ] New PR URL available with validation evidence and limitations.
