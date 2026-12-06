@@ -22,7 +22,7 @@ class PudinzinhoScreenshotTest {
         var opened = false
         compose.setContent { PudinzinhoTheme(dark = false) { Surface(Modifier.fillMaxSize()) { HomeScreen(AppUiState(restoring = false), {}, { opened = true }, {}, {}) } } }
         compose.onNodeWithText("Hey, pudinzinho ♡").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Ilustração do presente original").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Ilustração do presente original").performScrollTo().assertIsDisplayed()
         screenshot("welcome-light")
         compose.onNodeWithText("Abrir nossas lembranças").performScrollTo().performClick()
         compose.runOnIdle { check(opened) }

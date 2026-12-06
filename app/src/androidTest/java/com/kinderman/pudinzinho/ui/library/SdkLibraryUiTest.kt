@@ -27,6 +27,8 @@ class SdkLibraryUiTest {
                 false, { played = it }, { _, _ -> reads++ }, {}, {}, {})
         } } }
         val label = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.sdk_filter_history)
+        val recent = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.sdk_local_recent)
+        compose.onNodeWithText(recent).performScrollTo().performClick()
         compose.onNodeWithText(label).performTextInput("Our")
         compose.onNodeWithText("Our song").assertIsDisplayed()
         compose.onNodeWithText("Other").assertDoesNotExist()
@@ -46,11 +48,11 @@ class SdkLibraryUiTest {
                 { item, _ -> parent = item; reads++ }, { played = it }, {}, {})
         } } }
         compose.onNodeWithText("No Spotify").performClick()
-        compose.onNodeWithTag("sdk-music-lists").performScrollToNode(hasContentDescription("Abrir lista"))
-        compose.onNodeWithContentDescription("Abrir lista").performClick()
-        compose.runOnIdle { assertEquals(folder, parent); assertEquals(2, reads) }
-        compose.onNodeWithTag("sdk-music-lists").performScrollToNode(hasContentDescription("Tocar"))
-        compose.onNodeWithContentDescription("Tocar").performClick()
+        compose.onNodeWithTag("sdk-music-lists").performScrollToNode(hasText("Folder"))
+        compose.onNodeWithText("Folder").performClick()
+        compose.runOnIdle { assertEquals(folder, parent); assertEquals(1, reads) }
+        compose.onNodeWithTag("sdk-music-lists").performScrollToNode(hasText("Song"))
+        compose.onNodeWithText("Song").performClick()
         compose.runOnIdle { assertEquals(song, played) }
     }
 }
