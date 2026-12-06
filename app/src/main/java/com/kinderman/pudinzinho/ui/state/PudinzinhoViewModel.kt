@@ -165,8 +165,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         }
         viewModelScope.launch {
             playback.distinctUntilChangedBy { it.track?.uri }.collectLatest { state ->
-        lyricsJob?.cancel()
-        translateJob?.cancel()
+                lyricsJob?.cancel()
                 translateJob?.cancel()
                 val offset = state.track?.let { container.preferences.lyricOffsetMs(it.uri) } ?: 0
                 mutableState.update {
