@@ -4,7 +4,7 @@ Parent: [PROJECT_CONTEXT](../PROJECT_CONTEXT.md). Stack: [TECH_STACK](../TECH_ST
 
 ## Available without Spotify Web login
 
-Home shows now playing and seven-day listening insights in full-width frosted cards: measured minutes, counts, partner comparison, shared songs/artists, top recording and daily/hourly activity. Missing partner data and unmeasured minutes remain explicit. Local SDK observations work without Web login; authorized Spotify imports enrich the cached presentation. Recent/top local music supports filtering/playback; ContentApi supplies recommendations/child lists. Full Web search/library remains optional.
+Home starts with the paired now-playing cards, before seven-day listening insights in full-width frosted cards: measured minutes, counts, partner comparison, shared songs/artists, top recording and daily/hourly activity. Missing partner data and unmeasured minutes remain explicit. Local SDK observations work without Web login; authorized Spotify imports enrich the cached presentation. Recent/top local music supports filtering/playback; ContentApi supplies recommendations/child lists. Full Web search/library remains optional.
 
 The SDK does not provide complete account history or prove account identity. Only confirmed SDK snapshots are recorded while Activity, explicit floating-service or background-tracking leases maintain the connection. Time is credited conservatively from monotonic time and advancing playback position; pauses, seeks and gaps over 15 seconds are not credited. Recent reconnects/process restoration within 30 seconds retain the observed session. These are observations, not official Spotify play counts or complete listening time.
 
@@ -16,7 +16,7 @@ Verified paired Google identity alone owns newly observed SDK cloud data. This a
 
 `observedRecaps/{pairedId}` contains server `updatedAt`; `/plays/{sha256}` contains track URI/title/artists JSON, album, track duration, observed start/end, observed milliseconds and server `recordedAt`. Existing RecapCloudStore uses an isolated collection/preference namespace, fingerprints mutable observations, skips unchanged writes and sends at most 200 pending observations per cycle. Old records are pruned using the existing seven-day policy.
 
-`observedNowPlaying/{pairedId}` contains track URI/title/artist/album, duration, position, playing, observed time and server update time. Rules enforce owner writes, paired reads, exact fields/bounds and at least 15 seconds between now-playing writes. A remote record is shown as live only within 90 seconds; otherwise it is a last observation.
+`observedNowPlaying/{pairedId}` contains track URI/title/artist/album, duration, position, playing, observed time and server update time. Rules enforce owner writes, paired reads, exact fields/bounds and at least 15 seconds between now-playing writes. A remote record is shown as live only within 90 seconds; otherwise it is a last observation. The visible live label expires on the existing local timer even without another cloud response; track changes replace the cached card contents, including while a service retains observation ownership.
 
 Cloud sync has one owned job and a persisted 30-second minimum between attempts; failures wait at least a minute and respect numeric Retry-After. It runs during Activity/floating-service/background-tracking leases and bounded native insights jobs. Missing Google login sends no SDK history to Firebase. Progress animation is local, not a per-second database write. Both phones need this version for SDK sharing.
 
@@ -57,7 +57,7 @@ Core observation and HTTP budget tests, Android persistence/Google-only sync/unc
 
 ## Nossa Trilha browsing
 
-The unified library starts on No Spotify: Buscar ? No Spotify ? Curtidas ? queue/recent/top and local rankings. Web-only chips are disabled without authorization, and local recent history is hidden when Web access is available. SDK child navigation restores cached pages on Back.
+The unified library has a plain header retaining loaded/local counts and starts on No Spotify: Buscar ? No Spotify ? Curtidas ? queue/recent/top and local rankings. Web-only chips are disabled without authorization, and local recent history is hidden when Web access is available. SDK child navigation restores cached pages on Back.
 
 SDK ContentApi caches 32 pages for five minutes and serializes requests. Web collection pages use a separate 32-entry, five-minute cache (queue: 30 seconds), keyed by account, collection, query, playlist and cursor; identical active loads are ignored. Pagination remains explicit. Returning to the SDK tab preserves its loaded content.
 

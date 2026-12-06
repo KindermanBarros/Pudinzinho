@@ -1,4 +1,4 @@
-# Frosted listening insights and frugal sync - InDevReview - 4
+# Frosted listening insights and frugal sync - InDevReview - 7
 
 - Date time: 2026-12-06 12:37 America/La_Paz
 - Task objective: Improve Home and Spotify/library information design while retaining the app's frosted glass, palette and Pixelify styles. Compare paired listening using cached SDK observations and Spotify history, with six-hour automatic background refresh and non-blocking manual background refresh. Continue SDK observations while backgrounded and preserve Recents during launcher-icon changes.
@@ -50,6 +50,18 @@
             - [x] Single collector, persisted opt-out, visible notification and no extra Web polling are tested.
             - [x] Required validation and adb notification capture pass.
 
-- Validation: 104 JVM tests and all 164 Android tests passed; lintDebug, debug/test/release builds passed. Screenshot verifier accepted 24 PNGs; Home compact/large text, library, settings and native adb notification captures were inspected. Intent/service/account review and advisory Play audit completed; doc links/line limits and diff checks passed.
+- Validation: 104 JVM tests and all 167 Android tests passed; lintDebug, debug/test/release builds passed. Screenshot verifier accepted 25 PNGs; Home compact/large text, library, settings and native adb notification captures were inspected. Intent/service/account review and advisory Play audit completed; doc links/line limits and diff checks passed.
 - Limitations: no real Spotify account, physical-device background/Doze/reboot longevity, model download/translation-quality or external share-target validation. Six-hour scheduling remains OS-constrained; history coverage is partial. Firestore rules unchanged, emulator tests not repeated.
 - Review: existing PR #8; no merge/release or version change in this task. Developer approval is required for Done.
+
+    - 7 Restore paired now playing and plain settings/header - InDevReview
+        - Review correction: reuse SdkNowPlaying before ListeningInsightsPanel so both current-song cards appear at the top of Home. Preserve existing stale/last-observation labels and all cached data flows; add no requests. Expire the remote live label after its existing 90-second freshness window even without a new event. Verify live UI replacement on both track changes and a new SDK track after the Activity observation lease is released. Remove only the frosted wrappers around background-statistics settings and Nossa Trilha header, retaining controls, counts, metadata and track cards.
+        - Dependencies: D1, existing PlaybackState and paired lastPlayed cache.
+        - Technology and module changes: Home ordering/live-label expiry, settings/header modifiers and regression tests; update design/listening docs and append review history.
+        - Definition of done:
+            - [x] Both song cards precede the insights section without scrolling; fresh and stale peer status remain accurate.
+            - [x] Required validation and native screenshot review pass.
+
+            - [x] Settings control and Nossa Trilha header are plain; existing controls and metadata remain unchanged.
+
+- Review validation: top-song ordering, both card replacements, 90-second live-label expiration and background lease track changes passed. Settings/library plain wrappers captured and inspected. Full required commands passed (104 JVM, 167 Android, 25 exported PNGs); real Spotify/physical background behavior remains untested. Skills applied: android-cli and testing-setup.

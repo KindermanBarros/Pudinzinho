@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -28,7 +26,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.kinderman.pudinzinho.R
 import com.kinderman.pudinzinho.data.spotify.ListeningTrackingService
-import com.kinderman.pudinzinho.ui.components.memoryFrost
 
 @Composable
 internal fun BackgroundStatisticsSettings() {
@@ -45,8 +42,7 @@ internal fun BackgroundStatisticsSettings() {
         allowed = granted
         if (granted && enabled) ListeningTrackingService.startIfAllowed(context)
     }
-    Column(Modifier.fillMaxWidth()
-        .memoryFrost(RoundedCornerShape(24.dp), MaterialTheme.colorScheme.primary).padding(16.dp),
+    Column(Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(title, Modifier.weight(1f),

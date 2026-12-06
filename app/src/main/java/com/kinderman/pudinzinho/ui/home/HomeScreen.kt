@@ -81,8 +81,8 @@ fun HomeScreen(
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        SdkListeningPanel(state, search, refreshStatistics, playTrack)
         SdkNowPlaying(state, playback, positionMs, player, connectSdk, googleLogin)
+        SdkListeningPanel(state, search, refreshStatistics, playTrack)
         Text(stringResource(R.string.sdk_cloud_optional), style = MaterialTheme.typography.bodySmall)
         if (state.googleEmail != null) {
             Text(state.googleEmail, style = MaterialTheme.typography.labelSmall)

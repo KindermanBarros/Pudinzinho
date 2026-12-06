@@ -109,6 +109,10 @@ class SdkListeningStoreTest {
             advance()
             updates.emit(snapshot(5000, paused = true))
             withTimeout(5000) { local.state.first { it.history.singleOrNull()?.listenedMs == 5000L } }
+            advance()
+            val next = track.copy(uri = "spotify:track:${"b".repeat(22)}", title = "Next song")
+            updates.emit(snapshot(0).copy(track = next))
+            withTimeout(5000) { local.state.first { it.history.lastOrNull()?.trackUri == next.uri } }
             assertEquals(0, calls)
         } finally {
             local.releaseObservation(activity)
