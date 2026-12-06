@@ -184,3 +184,8 @@ At the developer?s explicit request, replace the previous service name in code i
 **Date:** 2026-12-06 · **Time:** 00:19 · America/La_Paz
 
 Updated :app instrumented tests to compare cleaned lyric content, verify successful artwork caching, scroll welcome/statistics elements into view, and use the SDK library's current tabs/cards and callback counts. Added editorial-cleanup/cache regression coverage and updated VALIDATION and the task plan. All 145 Android tests, core/app JVM tests, lint, debug/test/release builds and 15 PNG exports passed in an isolated checkout. Firestore's 20 tests passed in the original checkout. Fixed-signing Python checks passed 3/4 locally; the remaining POSIX permission assertion is unsupported on Windows and awaits Linux CI. Real-account Spotify playback was not exercised. Skills: android-cli, testing-setup, play-policy-insights. Release version clarification remains pending because v0.1.0 already exists and PR 7 configures 0.1.5.
+
+## Confirm release 0.1.5 integration
+**Date:** 2026-12-06 · **Time:** 00:34 · America/La_Paz
+
+Recorded the developer confirmation to continue with 0.1.5, preserving the existing v0.1.0 release. PR 7 CI run 47607630712 passed all four signing tests, builds/JVM tests/lint, 145 API 35 Android tests and 15 PNG exports. Updated the task-state release decision and CI evidence before the authorized squash integration. No application or build configuration changes.
