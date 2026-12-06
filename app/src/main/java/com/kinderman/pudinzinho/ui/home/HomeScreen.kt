@@ -62,6 +62,8 @@ fun HomeScreen(
     positionMs: Long = 0,
     connectSdk: () -> Unit = {},
     settings: () -> Unit = {},
+    refreshStatistics: () -> Unit = refreshRecap,
+    playTrack: (String) -> Unit = {},
 ) {
     LaunchedEffect(state.googleEmail) { refreshRecap() }
     Column(
@@ -72,15 +74,15 @@ fun HomeScreen(
         Text("UM CANTINHO SÓ NOSSO", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(
             if (state.partner == null) "Hey, pudinzinho ♡" else "Oi, ${state.partner.name} ♡",
-            style = MaterialTheme.typography.displaySmall,
+            style = MaterialTheme.typography.headlineMedium,
         )
         Text(
             "Tem músicas que dizem o que a saudade sente.",
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        SdkListeningPanel(state, search, refreshStatistics, playTrack)
         SdkNowPlaying(state, playback, positionMs, player, connectSdk, googleLogin)
-        SdkListeningPanel(state, search, refreshRecap)
         Text(stringResource(R.string.sdk_cloud_optional), style = MaterialTheme.typography.bodySmall)
         if (state.googleEmail != null) {
             Text(state.googleEmail, style = MaterialTheme.typography.labelSmall)

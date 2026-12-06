@@ -32,13 +32,13 @@ class WeeklyRecapUiTest {
                 playback = PlaybackState(connected = true, track = MusicTrack(play.trackUri, play.title,
                     "Artista", "Album", 180_000), paused = false), positionMs = 90_000)
         } } }
-        compose.onNodeWithTag("sdk-home-now-playing").assertIsDisplayed()
-        compose.onNodeWithText("Nossa musica").assertIsDisplayed()
+        compose.onNodeWithTag("sdk-home-now-playing").performScrollTo().assertIsDisplayed()
+        compose.onNode(hasText("Nossa musica") and hasAnyAncestor(hasTestTag("sdk-home-now-playing"))).assertIsDisplayed()
         compose.onNodeWithText("Conectar meu Spotify").assertDoesNotExist()
         val resources = InstrumentationRegistry.getInstrumentation().targetContext.resources
         compose.onNodeWithText(resources.getString(R.string.sdk_stats_counts, 1, 1))
             .performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText(resources.getString(R.string.sdk_stats_minutes, 1)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("insights-minutes").performScrollTo().assertTextEquals("1")
         capture("sdk-statistics-local")
     }
 

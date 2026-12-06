@@ -63,4 +63,6 @@ data class AppUiState(
     val sdkContentOffset: Int = 0,
     val sdkContentMore: Boolean = false,
     val sdkContentCanGoBack: Boolean = false,
+    val insights: com.kinderman.pudinzinho.data.spotify.ListeningInsightsState =
+        com.kinderman.pudinzinho.data.spotify.ListeningInsightsState(),
 )

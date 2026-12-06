@@ -243,6 +243,8 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                                 { navigate(Screen.Search) },
                                                 { navigate(Screen.Player) },
                                                 refreshRecap = model::refreshSdkStatistics,
+                                                refreshStatistics = model::requestStatisticsRefresh,
+                                                playTrack = { uri -> model.play(uri); navigate(Screen.Player) },
                                                 googleLogin = { model.signInGoogle(context) },
                                                 googleLogout = { model.signOutGoogle(context) },
                                                 spotifyLogout = model::logout,

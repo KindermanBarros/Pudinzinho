@@ -62,6 +62,19 @@ class SpotifyLoginTest {
         }
     }
 
+    @Test fun newAuthorizationDoesNotRetainThePreviousAccountsIdentity() = runBlocking {
+        val fixture = OAuthFixture(Couple.memberB.spotifyId)
+        val http = OkHttpClient.Builder().addInterceptor(fixture).build()
+        val auth = SpotifyAuth(store, http, clientId)
+        fixture.authorization = auth.authorizationUri()
+        auth.complete(callback(fixture.authorization))
+        auth.rememberPartner(Couple.memberA)
+        fixture.authorization = auth.authorizationUri()
+        auth.complete(callback(fixture.authorization))
+        assertNull(auth.state.value.partner)
+        assertEquals(Couple.memberB, SpotifyRepository(auth, http).currentPartner())
+    }
+
     @Test fun mismatchedStateNeverSendsTheCodeToSpotify() = runBlocking {
         val fixture = OAuthFixture(Couple.memberA.spotifyId)
         val auth = SpotifyAuth(store, OkHttpClient.Builder().addInterceptor(fixture).build(), clientId)

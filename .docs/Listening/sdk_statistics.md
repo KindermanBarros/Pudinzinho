@@ -4,21 +4,33 @@ Parent: [PROJECT_CONTEXT](../PROJECT_CONTEXT.md). Stack: [TECH_STACK](../TECH_ST
 
 ## Available without Spotify Web login
 
-Home shows now playing, SDK cover/metadata, pause/progress and supplied library state. Seven-day observed statistics include starts, distinct songs/artists/albums, observed minutes, top songs/artists/albums and daily/hourly activity. Recent/top local music supports filtering/playback; ContentApi exposes Spotify-provided recommendations and child lists. Full Web search/library remains optional.
+Home shows now playing and seven-day listening insights in full-width frosted cards: measured minutes, counts, partner comparison, shared songs/artists, top recording and daily/hourly activity. Missing partner data and unmeasured minutes remain explicit. Local SDK observations work without Web login; authorized Spotify imports enrich the cached presentation. Recent/top local music supports filtering/playback; ContentApi supplies recommendations/child lists. Full Web search/library remains optional.
 
-The SDK does not provide complete account history or prove account identity. Only confirmed SDK snapshots are recorded while Activity/explicit floating-service leases maintain the connection. Time is credited conservatively from monotonic time and advancing playback position; pauses, seeks and gaps over 15 seconds are not credited. Recent reconnects/process restoration within 30 seconds retain the observed session. These are observations, not official Spotify play counts or complete listening time.
+The SDK does not provide complete account history or prove account identity. Only confirmed SDK snapshots are recorded while Activity, explicit floating-service or background-tracking leases maintain the connection. Time is credited conservatively from monotonic time and advancing playback position; pauses, seeks and gaps over 15 seconds are not credited. Recent reconnects/process restoration within 30 seconds retain the observed session. These are observations, not official Spotify play counts or complete listening time.
 
 ## Local and Google sharing
 
 `SdkListeningTracker` is pure core logic. `SdkListeningStore` uses private `sdk_listening` preferences and existing ListeningHistoryStore, bounded to seven days/10,000 events. Local checkpoints are coalesced to 15 seconds, with pause/track/disconnect flushes; abrupt process loss can lose the latest interval. Anonymous device history stays local and is not retroactively assigned after Google login.
 
-Verified paired Google identity alone owns newly observed cloud data, as explicitly requested. The app states that this attribution can differ from the Spotify account open on the device. SDK data never mixes with imported Web history. Old Web history/shared-likes guards remain; their automatic five-minute history refresh and duplicate legacy last-played upload were removed from Home.
+Verified paired Google identity alone owns newly observed SDK cloud data. This attribution can differ from the Spotify account open on the device. SDK and imported Spotify history remain in separate storage namespaces. ListeningInsights merges them only for presentation under the same owner: matching recording intervals keep one play, measured observations enrich imported entries, and separate replays retain their timestamps. Shared-song/artist comparisons use cached histories. Anonymous device observations stay local. Imported-history cloud sync and shared likes retain paired-account guards; no five-minute Web history loop runs on Home.
 
 `observedRecaps/{pairedId}` contains server `updatedAt`; `/plays/{sha256}` contains track URI/title/artists JSON, album, track duration, observed start/end, observed milliseconds and server `recordedAt`. Existing RecapCloudStore uses an isolated collection/preference namespace, fingerprints mutable observations, skips unchanged writes and sends at most 200 pending observations per cycle. Old records are pruned using the existing seven-day policy.
 
 `observedNowPlaying/{pairedId}` contains track URI/title/artist/album, duration, position, playing, observed time and server update time. Rules enforce owner writes, paired reads, exact fields/bounds and at least 15 seconds between now-playing writes. A remote record is shown as live only within 90 seconds; otherwise it is a last observation.
 
-Cloud sync has one owned job and a persisted 30-second minimum between attempts; failures wait at least a minute and respect numeric Retry-After. It runs during Activity/floating-service leases, not from an independent background worker. Missing Google login sends no SDK history to Firebase. Progress animation is local, not a per-second database write. Both phones need this version for SDK sharing.
+Cloud sync has one owned job and a persisted 30-second minimum between attempts; failures wait at least a minute and respect numeric Retry-After. It runs during Activity/floating-service/background-tracking leases and bounded native insights jobs. Missing Google login sends no SDK history to Firebase. Progress animation is local, not a per-second database write. Both phones need this version for SDK sharing.
+
+## Scheduled and manual insights refresh
+
+ListeningInsightsSyncService owns persisted JobScheduler jobs: a periodic six-hour job requires network and battery-not-low, while manual requests use a separate network-constrained job and can survive Activity closure. Android chooses the actual execution time; six hours is an inexact cadence, not an exact alarm. Work is bounded to 90 seconds and cancelled with the service/job lifecycle.
+
+ListeningSyncPolicy persists attempt gates before HTTP: scheduled imports wait six hours, manual imports at least 15 minutes, and failures respect the later of 15 minutes or numeric/HTTP-date Retry-After. One mutex coalesces repository work; cached data remains visible during failure or cooldown. Foreground rendering refreshes local projections without per-card HTTP. Healthy SDK connections skip Web playback status polling; disconnected fallback waits at least 15 seconds, with server cooldowns taking precedence even for forced reads.
+
+Each eligible Spotify import makes one `me/player/recently-played` request with `limit=50` and an overlapping `after` cursor, merges at most 50 entries and never follows a next-page cursor. Existing history, SDK observations and response artwork provide metrics and covers; there is no per-track metadata fan-out. Google identity matching the authorized Spotify owner gates imported-history cloud sync, which can proceed from cached data after a Spotify failure. SDK cloud sync remains separately governed by its existing Google-only policy.
+
+## Continuous background observations
+
+ListeningTrackingService keeps an SDK lease after the screen stops and shares a single observation collector with Activity/floating callers. SDK snapshot checks run every ten seconds; existing guarded Google sync checks run every 30 seconds. It adds no Web playback polling. The private specialUse foreground service has an ongoing notification with Stop; Stop persists an opt-out, configurable in Settings. Android 13+ notification permission is requested from Settings before background tracking. The service starts only from visible UI after SDK readiness; Android/user process termination can interrupt observation, and it does not silently restart after force-stop.
 
 ## API request audit
 

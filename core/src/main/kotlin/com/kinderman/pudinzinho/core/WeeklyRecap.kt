@@ -9,6 +9,7 @@ data class ListeningPlay(
     val album: String = "",
     val listenedMs: Long? = null,
     val observedUntilMs: Long? = null,
+    val imageUrl: String? = null,
 )
 
 data class ListeningRank(val name: String, val plays: Int)
