@@ -93,9 +93,7 @@ fun SdkLibraryScreen(
             !state.sdkContentError) content(null, false)
     }
     val header: @Composable () -> Unit = {
-        Column(Modifier.fillMaxWidth()
-            .memoryFrost(RoundedCornerShape(28.dp), MaterialTheme.colorScheme.primary)
-            .padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.sdk_music_lists), style = MaterialTheme.typography.headlineLarge)
             Text(stringResource(R.string.sdk_library_subtitle), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -58,6 +58,7 @@ internal fun SdkNowPlaying(
                 now = System.currentTimeMillis()
                 delay(1000)
             }
+            now = System.currentTimeMillis()
         }
     }
     val live = last?.playing == true && now - last.updatedAtMs in 0..90_000
