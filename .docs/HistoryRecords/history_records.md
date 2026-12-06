@@ -194,3 +194,8 @@ Recorded the developer confirmation to continue with 0.1.5, preserving the exist
 **Date:** 2026-12-06 · **Time:** 09:52 · America/La_Paz
 
 Isolated the other agent's :app ML Kit translation, tests and dependency setup, then rebased only that feature onto main bc3e21d after the 0.1.5 squash. Preserved original checkout/Firebase changes and inherited the merged UI fixes. Adjusted timing-label assertions for the Original prefix, added translated-page swipe/seek screenshot coverage and removed duplicate cancellation. Updated README, PROJECT_CONTEXT, TECH_STACK, VALIDATION and task planning. Passed 94 JVM tests, 146 Android tests, lint, debug/test/release builds and 16 PNG export checks; adb screenshot visually inspected. Real ML Kit model download/translation quality and real Spotify accounts were not exercised; unchanged Firestore rules checks were not repeated. Skills: android-cli, testing-setup. Task enters InDevReview for a new PR, without merging or publishing another release.
+
+## Publish rebased translation PR
+**Date:** 2026-12-06 · **Time:** 09:53 · America/La_Paz
+
+Opened PR #8 against main from lab/ml-kit-lyrics-translation-pr after successful local validation (94 JVM tests, 146 Android tests, lint, debug/test/release builds and 16 PNG exports). Recorded the PR URL in the InDevReview task. Original checkout and unrelated Firebase changes remain preserved; no merge or release performed. CI runs automatically for the PR.
