@@ -44,7 +44,7 @@ class LyricsSourceUiTest {
             }
         }
         compose.mainClock.advanceTimeBy(1000)
-        compose.onNodeWithText("Por palavra").assertIsDisplayed()
+        compose.onNodeWithText("Por palavra", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Letras de Unison").assertIsDisplayed().performClick()
         compose.onNodeWithText("Enviadas por Curator").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(listOf(credit.providerUrl, credit.contributorUrl), opened) }
@@ -60,8 +60,8 @@ class LyricsSourceUiTest {
                     playback, 11_000, {}, {}, {}, {}, {}, {}, {})
             } }
         }
-        compose.onNodeWithText("Por verso").assertIsDisplayed()
-        compose.onNodeWithText("Por palavra").assertDoesNotExist()
+        compose.onNodeWithText("Por verso", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Por palavra", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Letras de Unison").assertDoesNotExist()
         hold()
     }
