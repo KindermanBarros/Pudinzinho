@@ -51,3 +51,21 @@ Os testes automatizados não autorizam contas pessoais. Antes de considerar a in
 ## Próxima entrega
 
 Dedicações entre celulares e recomendações personalizadas continuam pendentes. O vínculo do casal é fixo; o backend futuro precisa autorizar as duas identidades no servidor, sem depender exclusivamente da lista de IDs no APK. Não antecipar essas funcionalidades como concluídas ao integrar esta fundação.
+
+## Consultas de reprodução e músicas (0.1.5)
+
+- `GET /me/player`: faixa, posição, pausa e dispositivo ativo. `GET /me/player/currently-playing` é alternativa quando a conta não permite a consulta completa.
+- `GET /search`: busca de faixas, dez itens por página.
+- `GET /me/tracks`: curtidas, com paginação.
+- `GET /me/top/tracks`: afinidade dos últimos seis meses, com paginação; não é um motor de recomendações do casal.
+- `GET /me/player/recently-played`: histórico, com cursor `before`.
+- `GET /me/player/queue`: fila atual.
+- `GET /playlists/{id}/items`: músicas da playlist, com paginação e suporte ao campo `item` e ao legado `track`.
+
+Escopos adicionais: `user-read-playback-state`, `user-read-currently-playing`, `user-library-read`, `user-top-read`, `user-read-recently-played`. A sessão guarda os escopos concedidos; atualização de token não inventa permissões ausentes. A interface oferece nova autorização para sessões antigas.
+
+A API é consultada ao retomar e a cada 15 segundos com a Activity aberta. O SDK mantém eventos e consultas a cada cinco segundos. A API alimenta música/letra quando o SDK não está conectado; não habilita controles sem conexão App Remote. Jobs são cancelados no logout e ao parar a Activity. HTTP 204 é estado vazio, 401 renova token uma vez, e 429 respeita `Retry-After` sem repetir chamadas durante a espera.
+
+Referências: [playback](https://developer.spotify.com/documentation/web-api/reference/get-information-about-the-users-current-playback), [itens de playlists](https://developer.spotify.com/documentation/web-api/reference/get-playlists-items), [endpoints atuais](https://developer.spotify.com/documentation/web-api/references/changes/february-2026).
+
+HTTP 429 preserva `error.reason = QUOTA_EXCEEDED` em leitura limitada a 16 KiB; o corpo da resposta nunca vira texto de interface. Mensagens distinguem cota esgotada e limite temporário, exibem `Retry-After` em segundos e informam quando o cabeçalho está ausente/inválido. Durante o bloqueio local, o repositório mantém o motivo e retorna o tempo restante arredondado para cima. Busca/biblioteca, ações, resumo semanal e configurações exibem os detalhes; configurações mostram também falhas da consulta de reprodução. [Contrato de quotas](https://developer.spotify.com/documentation/web-api/concepts/quota-modes).

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Public client configuration obtained from Firebase CLI; contains no client secret. -->
+<resources>
+    <string name="firebase_project_id" translatable="false">pudinzinho</string>
+    <string name="firebase_api_key" translatable="false">AIzaSyBbnZRwIHg8zkN_9sN5WcNwUxXiuH4HIsg</string>
+    <string name="google_web_client_id" translatable="false">841040865805-9o07gge7mfa2aoebb0at0vs3i8oflib2.apps.googleusercontent.com</string>
+</resources>

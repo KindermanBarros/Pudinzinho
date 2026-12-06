@@ -1,0 +1,58 @@
+package com.kinderman.pudinzinho.ui.library
+
+import androidx.compose.material3.Surface
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.platform.app.InstrumentationRegistry
+import com.kinderman.pudinzinho.R
+import com.kinderman.pudinzinho.core.ListeningPlay
+import com.kinderman.pudinzinho.data.spotify.SdkListeningState
+import com.kinderman.pudinzinho.ui.state.AppUiState
+import com.kinderman.pudinzinho.ui.theme.PudinzinhoTheme
+import com.spotify.protocol.types.ListItem
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+
+class SdkLibraryUiTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test fun localMusicCanBeFilteredAndPlayedWithoutAnyAccountOrSdkRead() {
+        val song = ListeningPlay("spotify:track:${"a".repeat(22)}", "Our song", listOf("Artist"), 1000, 60_000)
+        var played: String? = null
+        var reads = 0
+        compose.setContent { PudinzinhoTheme { Surface {
+            SdkLibraryScreen(AppUiState(sdkListening = SdkListeningState(history = listOf(song,
+                song.copy(trackUri = "spotify:track:${"b".repeat(22)}", title = "Other", playedAtMs = 2000)))),
+                false, { played = it }, { _, _ -> reads++ }, {}, {}, {})
+        } } }
+        val label = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.sdk_filter_history)
+        val recent = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.sdk_local_recent)
+        compose.onNodeWithText(recent).performScrollTo().performClick()
+        compose.onNodeWithText(label).performTextInput("Our")
+        compose.onNodeWithText("Our song").assertIsDisplayed()
+        compose.onNodeWithText("Other").assertDoesNotExist()
+        compose.onNodeWithText("Our song").performClick()
+        compose.runOnIdle { assertEquals(song.trackUri, played); assertEquals(0, reads) }
+        compose.onNodeWithText("Conectar meu Spotify").assertDoesNotExist()
+    }
+
+    @Test fun sdkFoldersAndPlayableItemsUseSdkCallbacks() {
+        val folder = ListItem("folder", "spotify:playlist:${"a".repeat(22)}", null, "Folder", "", false, true)
+        val song = ListItem("song", "spotify:track:${"b".repeat(22)}", null, "Song", "Artist", true, false)
+        var parent: ListItem? = null
+        var played: ListItem? = null
+        var reads = 0
+        compose.setContent { PudinzinhoTheme { Surface {
+            SdkLibraryScreen(AppUiState(sdkContent = listOf(folder, song)), true, {},
+                { item, _ -> parent = item; reads++ }, { played = it }, {}, {})
+        } } }
+        compose.onNodeWithText("No Spotify").performClick()
+        compose.onNodeWithTag("sdk-music-lists").performScrollToNode(hasText("Folder"))
+        compose.onNodeWithText("Folder").performClick()
+        compose.runOnIdle { assertEquals(folder, parent); assertEquals(1, reads) }
+        compose.onNodeWithTag("sdk-music-lists").performScrollToNode(hasText("Song"))
+        compose.onNodeWithText("Song").performClick()
+        compose.runOnIdle { assertEquals(song, played) }
+    }
+}
