@@ -6,12 +6,14 @@ O primeiro Pudinzinho foi criado por Kinderman; o segundo, pela Lyndsay. Este é
 ## Primeira entrega
 
 - Identidade blush/creme/framboesa, tema escuro ameixa por padrão e navegação adaptativa (barra no celular, trilho em telas largas).
-- Lembranças offline com sorteio sem repetição por ciclo e favoritos locais.
+- Lembranças da Marina: 60 cartões nativos em vidro fosco, trechos e capas offline, favoritos e sorteio sem repetição; toque para ouvir no trecho sincronizado.
 - OAuth Spotify com Authorization Code + PKCE, verificação de state, renovação e armazenamento AES-GCM com Android Keystore.
 - Reconhecimento das duas contas predefinidas depois de consultar `/me`.
 - Spotify App Remote **real**, versão 0.8.0: reprodução, pausa, navegação, busca de posição e reconexão pelo ciclo de vida.
-- Busca de músicas e biblioteca com paginação, incluindo playlists colaborativas retornadas pelo Spotify.
-- Letras LRCLIB com alternativa lyrics.ovh. Parser LRC, relógio monotônico, destaque por linha, rolagem automática, navegação manual e ajuste de tempo por faixa.
+- Recentes, mais tocadas e listas fornecidas pelo SDK sem login na Web API; busca completa e biblioteca com playlists colaborativas permanecem opcionais.
+- Erros da API distinguem cota esgotada (`QUOTA_EXCEEDED`) de limite temporário e mostram `Retry-After` em segundos; falhas da consulta de reprodução ficam visíveis nas configurações.
+- Letras Unison por ID Spotify (TTML), depois LRCLIB (Lyricsfile/YAML ou LRC), M-Provider (somente por palavra), NetEase (YRC/LRC) e lyrics.ovh. Prioridade entre as fontes: por palavra, por verso, texto; sem resultado, letra indisponível. Relógio monotônico, rolagem automática e ajuste por faixa. [Fontes e formatos](.docs/Lyrics/lyrics_sources.md).
+- Tela inicial com now playing e estatísticas dos sete dias observados pelo SDK, sem login na API; histórico local e compartilhamento usando só Google. Rankings, minutos acompanhados e atividade diária/horária não representam o histórico completo do Spotify. Cache privado de letras e contribuições LRCLIB com cota de 10/dia. [Dados e limites de requisição](.docs/Listening/sdk_statistics.md).
 - GitHub Actions: testes, lint, APK debug e testes de interface com capturas.
 
 ## Contas
@@ -21,11 +23,11 @@ O primeiro Pudinzinho foi criado por Kinderman; o segundo, pela Lyndsay. Este é
 | Kinderman | `31owpvi6woahif2uq4jcpu6q2r5m` |
 | Lyndsay | `lyndsay000` |
 
-A lista local personaliza a experiência e rejeita outros perfis no cliente. Não substitui autorização de backend; o serviço compartilhado será implementado em uma próxima etapa. Nenhuma senha, token ou Client Secret é incluído no código.
+A lista local personaliza a experiência e rejeita outros perfis no cliente. A sincronização entre os dois aparelhos usa login Google (Credential Manager + Firebase Auth REST) restrito a `kindbarros@gmail.com` e `lyndsaym49@gmail.com` com correspondência obrigatória à conta Spotify, gravando apenas no Firestore (`pudinzinho`, `southamerica-east1`, billing desativado). Nenhuma senha, token ou Client Secret é incluído no código.
 
 ## Abrir e executar
 
-1. Abra a raiz no Android Studio com JDK 17 e Android SDK 36. Android mínimo: 8.0 (API 26).
+1. Abra a raiz no Android Studio com JDK 17 e Android SDK 37. Android mínimo: 8.0 (API 26).
 2. Copie `local.properties.example` para `local.properties`, preservando `sdk.dir` caso o Android Studio já o tenha criado.
 3. Preencha `SPOTIFY_CLIENT_ID` com o Client ID da aplicação Spotify. Também pode usar a variável de ambiente ou `-PSPOTIFY_CLIENT_ID=...`.
 4. No Spotify Developer Dashboard configure:
@@ -73,8 +75,8 @@ Não configurar Client Secret, senhas das contas ou tokens Spotify. O app usa PK
 ## Organização
 
 - `core/`: modelos das duas contas, PKCE, parser LRC e relógio/timeline, com testes JVM.
-- `app/.../data/`: autenticação, sessão, Web API, SDK e provedores de letras.
-- `app/.../ui/`: Compose, Navigation 3, temas e ViewModel.
+- `app/.../data/`: subpacotes `auth/`, `network/`, `preferences/`, `spotify/`, `lyrics/` e `memories/`.
+- `app/.../ui/`: subpacotes `theme/`, `components/`, `navigation/`, `state/`, `home/`, `memories/`, `library/`, `player/`, `settings/`, `share/` e `floating/`.
 - `app/src/main/assets/memories/`: 60 cartões originais.
 - `docs/plan.md`: fluxo, requisitos e sequência de entregas.
 
@@ -86,7 +88,7 @@ Dependências são fixadas em `gradle/libs.versions.toml`. O SDK oficial está e
 - Preferências musicais e recomendações personalizadas.
 - Seleção persistente de playlists do casal e link do Match/Blend.
 - Detalhes/edição de playlists e seleção de trechos.
-- Novos provedores, suporte TTML/tempos por palavra e busca manual de correspondência.
+- Novos provedores, suporte TTML e busca manual de correspondência.
 - Mais validação em tablet, dobrável, fonte ampliada e aparelho real com as duas contas.
 
 ## Créditos
@@ -94,3 +96,25 @@ Dependências são fixadas em `gradle/libs.versions.toml`. O SDK oficial está e
 Ilustração e cartões: projeto original de [marizitoss](https://github.com/marizitoss/pudinzinho), mantidos como parte do presente do casal. Pixelify Sans: licença OFL incluída em `docs/licenses`. SDK Spotify: licença incluída no mesmo diretório.
 
 A preparação para merge e os critérios de validação estão em [docs/integration.md](docs/integration.md).
+
+### Letra flutuante
+
+A janela usa a paleta do app e letras grandes. Arraste o cabeçalho para mover, faça pinça ou arraste as bordas para redimensionar. Expandir aumenta a janela e a fonte; minimizar mantém um pudim circular arrastável, e tocar nele restaura a letra. Tamanho e posições ficam salvos. O SDK acompanha música, pausa e posição mesmo fora do app enquanto a sobreposição está ativa; a API é o fallback quando o SDK está desconectado. Desativar a letra encerra o serviço.
+
+O compartilhamento de música usa um único ícone e envia o cartão PNG junto com o link. A capa é recuperada na exportação quando não está em cache. A navegação usa ícones com descrições de acessibilidade; o cabeçalho recolhido mantém os controles anterior, play/pausa e próxima ao lado do título.
+
+No modo de letra completa da janela flutuante, o verso atual fica destacado e a rolagem acompanha a música, incluindo seeks e o ajuste de sincronização.
+
+O X fecha apenas a janela flutuante. O modo permanece ativo e a notificação permite reabrir a letra com um toque; desativar continua disponível na notificação e nas configurações.
+
+Se a API não encontrar um dispositivo, os comandos compatíveis tentam a conexão do SDK antes de mostrar erro. A recuperação automática é silenciosa; a autorização do Spotify só abre pela ação explícita de conectar.
+
+O fundo do player usa cópias da própria capa, distorcidas e desfocadas, com movimento lento, transição entre álbuns e contraste para leitura. Sem capa, usa um fundo neutro. A capa permanece no card de letras; compartilhar/configurações ficam nesse card, e a barra superior sai da tela do player. Mini-player e navegação compacta usam vidro translúcido sobre o mesmo fundo.
+
+Os controles inferiores usam 78% de opacidade no tema escuro e 84% no claro; desaparecem após 5 segundos sem interação ou ao rolar para baixo e voltam ao rolar para cima. O cabeçalho fixo exibe título, artista e álbum. A letra usa relógio por quadro e posição/velocidade reais. TTML, Lyricsfile e Enhanced LRC usam os tempos fornecidos; letras só por linha destacam o verso inteiro, sem inventar tempos por palavra. O brilho deixa as letras em destaque colorido; pausas aparecem como `...`. A latência de áudio continua estimada, com ajuste manual de 100 ms. O mini-player avança ao deslizar à esquerda e volta à faixa anterior à direita.
+
+O cartão PNG usa o mesmo shader de fundo em um quadro fixo, com alternativa fosca sem capa. Contribuições de letra aceitam texto e tempos LRC opcionais: adicionar, revisar e enviar ao LRCLIB. Os rascunhos persistem no aparelho; falhas de envio permitem tentar novamente.
+
+Intervalos instrumentais respeitam os fins de palavra/verso e marcadores vazios fornecidos. O preenchimento para no fim informado e o intervalo aparece como `...`, inclusive no encerramento da faixa. Sem fim explícito, usa-se o próximo tempo disponível; a cadência cantada não é estimada e o áudio não é analisado. Letras Unison levam links da fonte e do colaborador no player, na janela flutuante e no compartilhamento.
+
+A página inicial separa o estado de sincronização, o resumo da semana e os dados de cada pessoa em cartões de largura inteira. Google e Spotify correspondentes, conectados nos dois celulares, sincronizam a semana e os IDs das curtidas pelo Firestore (`pudinzinho`, `southamerica-east1`) ao abrir, a cada 5 minutos em primeiro plano e por “Sincronizar agora”. Uma falha do Spotify permite tentar o Firebase com dados salvos. “Nossas” cruza as curtidas recebidas automaticamente; exportar/importar arquivos continua disponível. Na biblioteca, cada cartão usa a própria capa ([guia de design](.docs/DesignSystem/design_guide.md)). Sem backend próprio ou billing.

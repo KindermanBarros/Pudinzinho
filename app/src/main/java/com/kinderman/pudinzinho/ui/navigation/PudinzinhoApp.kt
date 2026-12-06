@@ -1,0 +1,357 @@
+package com.kinderman.pudinzinho.ui.navigation
+
+import android.app.Activity
+import android.content.Intent
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.ui.NavDisplay
+import com.kinderman.pudinzinho.data.spotify.MusicCollection
+import com.kinderman.pudinzinho.ui.components.MessageBanner
+import com.kinderman.pudinzinho.ui.components.MiniPlayer
+import com.kinderman.pudinzinho.ui.home.HomeScreen
+import com.kinderman.pudinzinho.ui.library.PlaylistTracksScreen
+import com.kinderman.pudinzinho.ui.library.SearchScreen
+import com.kinderman.pudinzinho.ui.library.TogetherScreen
+import com.kinderman.pudinzinho.ui.memories.MemoriesScreen
+import com.kinderman.pudinzinho.ui.player.PlayerScreen
+import com.kinderman.pudinzinho.ui.player.LyricsContributionDialog
+import com.kinderman.pudinzinho.ui.settings.SettingsScreen
+import com.kinderman.pudinzinho.ui.state.PudinzinhoViewModel
+import com.kinderman.pudinzinho.ui.theme.ArtworkFrostBackground
+import com.kinderman.pudinzinho.ui.theme.PudinzinhoTheme
+import com.kinderman.pudinzinho.ui.theme.rememberAlbumVisuals
+import kotlinx.serialization.Serializable
+
+@Serializable
+enum class Screen : NavKey { Home, Search, WebLibrary, Together, Memories, Player, Settings, Playlist }
+
+private data class Tab(val screen: Screen, val label: String, val icon: ImageVector)
+
+private val tabs = listOf(
+    Tab(Screen.Home, "Início", Icons.Rounded.FavoriteBorder),
+    Tab(Screen.Search, "Descobrir", Icons.Rounded.Search),
+    Tab(Screen.Together, "Nós duas", Icons.Rounded.LibraryMusic),
+    Tab(Screen.Memories, "Lembranças", Icons.Rounded.AutoAwesome),
+)
+
+@Composable
+fun PudinzinhoApp(model: PudinzinhoViewModel) {
+    val state by model.state.collectAsStateWithLifecycle()
+    val playback by model.playback.collectAsStateWithLifecycle()
+    val backStack = rememberNavBackStack(Screen.Home)
+    val current = backStack.last() as Screen
+    val context = LocalContext.current
+
+    LifecycleStartEffect(model) {
+        model.start()
+        onStopOrDispose { model.stop() }
+    }
+    LifecycleResumeEffect(model) {
+        model.resume()
+        onPauseOrDispose { }
+    }
+
+    val openLink: (String) -> Unit = { value ->
+        val intent = Intent(Intent.ACTION_VIEW, value.toUri()).apply {
+            if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(intent) }.onFailure {
+            model.reportError("Não foi possível abrir o navegador para continuar no Spotify.")
+        }
+    }
+    val login = { model.authorizationUri()?.let { openLink(it.toString()) }; Unit }
+    fun navigate(screen: Screen) {
+        if (screen != current) backStack.add(screen)
+    }
+    fun selectTab(screen: Screen) {
+        backStack.clear()
+        if (screen != Screen.Home) backStack.add(Screen.Home)
+        backStack.add(screen)
+    }
+
+    val visuals = rememberAlbumVisuals(playback, state.darkMode)
+    PudinzinhoTheme(state.darkMode, palette = visuals.palette.takeIf { visuals.artwork != null }) {
+        val displayPlayback = playback.copy(cover = visuals.artwork ?: playback.cover)
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onSurface) {
+            key(state.darkMode) {
+                if (current == Screen.Player) {
+                    ArtworkFrostBackground(visuals.artwork, state.darkMode)
+                }
+            }
+            BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                val wide = maxWidth >= 840.dp
+                Row(Modifier.fillMaxSize()) {
+                    if (wide) {
+                        NavigationRail(containerColor = Color.Transparent) {
+                            Spacer(Modifier.height(20.dp))
+                            Icon(Icons.Rounded.Favorite, null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.height(28.dp))
+                            tabs.forEach { tab ->
+                                NavigationRailItem(
+                                    selected = current == tab.screen,
+                                    onClick = { selectTab(tab.screen) },
+                                    icon = { Icon(tab.icon, tab.label) },
+                                    alwaysShowLabel = false,
+                                    colors = NavigationRailItemDefaults.colors(
+                                        indicatorColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f),
+                                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .78f),
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                    Scaffold(
+                        modifier = Modifier.weight(1f),
+                        containerColor = Color.Transparent,
+                        topBar = {
+                            if (current != Screen.Player) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (current == Screen.Settings || current == Screen.Playlist) {
+                                        IconButton(onClick = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) }) {
+                                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Voltar")
+                                        }
+                                    }
+                                    Text(
+                                        "pudinzinho",
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    IconButton(onClick = { navigate(Screen.Settings) }) {
+                                        Icon(Icons.Rounded.Settings, "Configurações")
+                                    }
+                                }
+                            }
+                        },
+                        bottomBar = {
+                            Column {
+                                if (playback.track != null && current != Screen.Player) {
+                                    MiniPlayer(
+                                        displayPlayback,
+                                        model::togglePlayback,
+                                        playback.connected || state.canControlWebPlayback,
+                                        tint = Color(visuals.palette.glow),
+                                        next = model::next,
+                                        previous = model::previous,
+                                        canSkipNext = if (playback.connected) playback.canSkipNext
+                                            else state.canControlWebPlayback && state.canWebSkipNext,
+                                        canSkipPrevious = if (playback.connected) playback.canSkipPrevious
+                                            else state.canControlWebPlayback && state.canWebSkipPrevious,
+                                    ) { navigate(Screen.Player) }
+                                }
+                                if (!wide) {
+                                    NavigationBar(
+                                        modifier = Modifier.height(56.dp).testTag("main-navigation"),
+                                        containerColor = Color.Transparent,
+                                        tonalElevation = 0.dp,
+                                        windowInsets = WindowInsets(0, 0, 0, 0),
+                                    ) {
+                                        tabs.forEach { tab ->
+                                            NavigationBarItem(
+                                                selected = current == tab.screen,
+                                                onClick = { selectTab(tab.screen) },
+                                                icon = { Icon(tab.icon, tab.label) },
+                                                alwaysShowLabel = false,
+                                                colors = NavigationBarItemDefaults.colors(
+                                                    indicatorColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f),
+                                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                                    unselectedIconColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .78f),
+                                                ),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                    ) { padding ->
+                        Column(Modifier.fillMaxSize().padding(padding)) {
+                            if (state.busy) {
+                                Text(
+                                    "Concluindo conexão com o Spotify…",
+                                    Modifier.padding(16.dp),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                            if (state.needsMusicAuthorization && state.partner != null) {
+                                MessageBanner("Autorize o acesso às suas músicas e ao que está tocando.", "Autorizar", login)
+                            }
+                            state.error?.let { MessageBanner(it, "Fechar", model::clearError) }
+                            NavDisplay(
+                                backStack = backStack,
+                                modifier = Modifier.weight(1f),
+                                onBack = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
+                                entryProvider = entryProvider {
+                                    entry<Screen> { screen ->
+                                        when (screen) {
+                                            Screen.Home -> {
+                                                val position by model.position.collectAsStateWithLifecycle()
+                                                HomeScreen(
+                                                state,
+                                                login,
+                                                { navigate(Screen.Memories) },
+                                                { navigate(Screen.Search) },
+                                                { navigate(Screen.Player) },
+                                                refreshRecap = model::refreshSdkStatistics,
+                                                googleLogin = { model.signInGoogle(context) },
+                                                googleLogout = { model.signOutGoogle(context) },
+                                                spotifyLogout = model::logout,
+                                                playback = displayPlayback,
+                                                positionMs = position,
+                                                connectSdk = model::reconnect,
+                                                settings = { navigate(Screen.Settings) },
+                                            )
+                                            }
+                                            Screen.Search, Screen.WebLibrary -> com.kinderman.pudinzinho.ui.library.SdkLibraryScreen(
+                                                state, playback.connected,
+                                                { uri -> model.play(uri); navigate(Screen.Player) },
+                                                model::loadSdkContent, model::playSdkContent, model::reconnect,
+                                                login,
+                                                model::addToQueue, model::addToSequence,
+                                                backContent = model::backSdkContent,
+                                                browseWeb = model::browse,
+                                                artwork = model::sdkContentArtwork,
+                                                webContent = { SearchScreen(
+                                                state,
+                                                model::search,
+                                                { uri -> model.playLibraryTrack(uri); navigate(Screen.Player) },
+                                                login,
+                                                model::browse,
+                                                model::moreTracks,
+                                                model::retryTracks,
+                                                model::showSharedLikes,
+                                                model::addToQueue,
+                                                model::addToSequence,
+                                                model::moveSequence,
+                                                model::removeSequence,
+                                                model::copyNativeQueue,
+                                                model::playSequence,
+                                                embedded = true,
+                                            ) },
+                                            )
+                                            Screen.Together -> TogetherScreen(
+                                                state,
+                                                { model.loadPlaylists(true) },
+                                                model::play,
+                                                openLink,
+                                                login,
+                                            ) {
+                                                model.openPlaylist(it)
+                                                navigate(Screen.Playlist)
+                                            }
+                                            Screen.Playlist -> PlaylistTracksScreen(
+                                                state,
+                                                { uri -> model.playPlaylistTrack(uri); navigate(Screen.Player) },
+                                                model::moreTracks,
+                                                model::retryTracks,
+                                                model::addToQueue,
+                                                model::addToSequence,
+                                            )
+                                            Screen.Memories -> MemoriesScreen { entry -> model.playFromPosition(entry) }
+                                            Screen.Player -> {
+                                                val position by model.position.collectAsStateWithLifecycle()
+                                                val audioProfile by model.audioProfile.collectAsStateWithLifecycle()
+                                                PlayerScreen(
+                                                    state,
+                                                    displayPlayback,
+                                                    position,
+                                                    model::togglePlayback,
+                                                    model::previous,
+                                                    model::next,
+                                                    model::seek,
+                                                    model::adjustOffset,
+                                                    { model.loadLyrics(true) },
+                                                    model::reconnect,
+                                                    model::seekToLyric,
+                                                    openSettings = { navigate(Screen.Settings) },
+                                                    addLyrics = model::beginLyricsContribution,
+                                                    audioProfile = audioProfile,
+                                                )
+                                                state.contribution?.let {
+                                                    LyricsContributionDialog(it, model::editLyricsContribution,
+                                                        model::reviewLyricsContribution, model::submitLyricsContribution,
+                                                        model::closeLyricsContribution)
+                                                }
+                                            }
+                                            Screen.Settings -> SettingsScreen(
+                                                state,
+                                                model.configured,
+                                                login,
+                                                model::logout,
+                                                model::setDarkMode,
+                                                openLink,
+                                                model::clearSharedLikes,
+                                                model::exportSharedLikes,
+                                                model::importSharedLikes,
+                                                googleLogin = { model.signInGoogle(context) },
+                                                googleLogout = { model.signOutGoogle(context) },
+                                            )
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+    LaunchedEffect(current, state.partner) {
+        if (current == Screen.Together) model.loadPlaylists()
+        if (current == Screen.Search && state.partner != null && (state.collection == MusicCollection.Playlist ||
+                (state.collection == MusicCollection.Saved && state.searchResults.isEmpty() && !state.searching && !state.sharedLikes))
+        ) {
+            model.browse(MusicCollection.Saved)
+        }
+    }
+}

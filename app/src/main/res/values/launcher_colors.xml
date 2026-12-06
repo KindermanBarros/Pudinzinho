@@ -1,0 +1,18 @@
+<resources>
+    <color name="launcher_bg_plum">#1E1418</color>
+    <color name="launcher_bg_rose">#2B101D</color>
+    <color name="launcher_bg_crimson">#2A1014</color>
+    <color name="launcher_bg_coral">#2B1510</color>
+    <color name="launcher_bg_amber">#261A0E</color>
+    <color name="launcher_bg_gold">#28210C</color>
+    <color name="launcher_bg_lime">#1D260F</color>
+    <color name="launcher_bg_emerald">#0F2418</color>
+    <color name="launcher_bg_mint">#0F261F</color>
+    <color name="launcher_bg_teal">#0E2226</color>
+    <color name="launcher_bg_cyan">#0D2129</color>
+    <color name="launcher_bg_cobalt">#10182B</color>
+    <color name="launcher_bg_navy">#10152B</color>
+    <color name="launcher_bg_indigo">#1C122A</color>
+    <color name="launcher_bg_violet">#21122B</color>
+    <color name="launcher_bg_charcoal">#181818</color>
+</resources>

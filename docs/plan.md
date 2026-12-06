@@ -48,7 +48,7 @@ Modelos: Partner, MusicPreferences, Dedication, SharedPlaylist e MemoryCard. Ded
 
 ## Entrega 4 — Letras e acabamento
 
-- [ ] Adaptadores adicionais: LiriQo, LrcApi e avaliação do cliente Musixmatch.
+- [ ] Adaptadores adicionais: LiriQo, LrcApi e avaliação do cliente M-Provider.
 - [ ] Parser TTML e destaque por palavra quando existirem tempos nativos.
 - [ ] Busca manual de letra, validação por versão/duração e seleção de correspondência.
 - [x] Capa no player e miniplayer via SDK.
