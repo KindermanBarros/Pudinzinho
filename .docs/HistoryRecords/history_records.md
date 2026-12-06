@@ -189,3 +189,18 @@ Updated :app instrumented tests to compare cleaned lyric content, verify success
 **Date:** 2026-12-06 · **Time:** 00:34 · America/La_Paz
 
 Recorded the developer confirmation to continue with 0.1.5, preserving the existing v0.1.0 release. PR 7 CI run 47607630712 passed all four signing tests, builds/JVM tests/lint, 145 API 35 Android tests and 15 PNG exports. Updated the task-state release decision and CI evidence before the authorized squash integration. No application or build configuration changes.
+
+## Rebase ML Kit lyrics translation and prepare review
+**Date:** 2026-12-06 · **Time:** 09:52 · America/La_Paz
+
+Isolated the other agent's :app ML Kit translation, tests and dependency setup, then rebased only that feature onto main bc3e21d after the 0.1.5 squash. Preserved original checkout/Firebase changes and inherited the merged UI fixes. Adjusted timing-label assertions for the Original prefix, added translated-page swipe/seek screenshot coverage and removed duplicate cancellation. Updated README, PROJECT_CONTEXT, TECH_STACK, VALIDATION and task planning. Passed 94 JVM tests, 146 Android tests, lint, debug/test/release builds and 16 PNG export checks; adb screenshot visually inspected. Real ML Kit model download/translation quality and real Spotify accounts were not exercised; unchanged Firestore rules checks were not repeated. Skills: android-cli, testing-setup. Task enters InDevReview for a new PR, without merging or publishing another release.
+
+## Publish rebased translation PR
+**Date:** 2026-12-06 · **Time:** 09:53 · America/La_Paz
+
+Opened PR #8 against main from lab/ml-kit-lyrics-translation-pr after successful local validation (94 JVM tests, 146 Android tests, lint, debug/test/release builds and 16 PNG exports). Recorded the PR URL in the InDevReview task. Original checkout and unrelated Firebase changes remain preserved; no merge or release performed. CI runs automatically for the PR.
+
+## Share active lyrics page and four verses
+**Date:** 2026-12-06 · **Time:** 10:18 · America/La_Paz
+
+PlayerScreen now passes translated lyrics to the existing share action when its translation page is active; original-page exports retain the original text. PlayerShareActions exports up to four verses instead of three, preserving track checks, blank-line boundaries, the 500-character cap, artwork and credits. Added two chooser-intercepting UI regressions that failed before the change and compare the actual PNG with four-line original/translated cards. Updated README, PROJECT_CONTEXT, VALIDATION and task planning. Passed 94 JVM tests, 148 Android tests, lint, debug/test/release builds and 18 PNG checks; card images and adb screenshot visually inspected. External-app delivery, real ML Kit model quality and real Spotify accounts were not exercised; unchanged Firestore checks were not repeated. Skills: android-cli, testing-setup. Handed off as InDevReview in PR #8.

@@ -71,6 +71,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         Pair<Long, com.kinderman.pudinzinho.data.spotify.TrackPage>>(32)
     private var playlistsJob: Job? = null
     private var lyricsJob: Job? = null
+    private var translateJob: Job? = null
     private var sessionJob: Job? = null
     private var loadedPlaylists = false
     private var cachedSavedTracks: Pair<String, List<MusicTrack>>? = null
@@ -165,12 +166,16 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             playback.distinctUntilChangedBy { it.track?.uri }.collectLatest { state ->
                 lyricsJob?.cancel()
+                translateJob?.cancel()
                 val offset = state.track?.let { container.preferences.lyricOffsetMs(it.uri) } ?: 0
                 mutableState.update {
                     it.copy(
                         lyrics = null,
                         lyricsTrackUri = null,
                         lyricsError = null,
+                        translatedLyrics = null,
+                        lyricsTranslating = false,
+                        lyricsTranslationError = null,
                         lyricOffsetMs = offset,
                         lyricsLoading = false,
                     )
@@ -1084,8 +1089,18 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         if (!refresh && state.value.lyricsTrackUri == track.uri &&
             (lyricsJob?.isActive == true || state.value.lyrics != null)) return
         lyricsJob?.cancel()
+        translateJob?.cancel()
         lyricsJob = viewModelScope.launch {
-            mutableState.update { it.copy(lyricsLoading = true, lyricsError = null, lyricsTrackUri = null) }
+            mutableState.update {
+                it.copy(
+                    lyricsLoading = true,
+                    lyricsError = null,
+                    lyricsTrackUri = null,
+                    translatedLyrics = null,
+                    lyricsTranslating = false,
+                    lyricsTranslationError = null,
+                )
+            }
             try {
                 val lyrics = container.lyrics.find(track, refresh)
                 if (playback.value.track?.uri == track.uri) {
@@ -1101,6 +1116,42 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
             } catch (e: Exception) {
                 mutableState.update {
                     it.copy(lyricsLoading = false, lyricsError = e.userMessage(container.resources) ?: "Não foi possível buscar a letra.")
+                }
+            }
+        }
+    }
+
+    fun translateLyrics(retry: Boolean = false) {
+        val current = state.value
+        val trackUri = current.lyricsTrackUri ?: return
+        val document = current.lyrics ?: return
+        if (document.instrumental) return
+        if (!retry && (current.translatedLyrics != null || current.lyricsTranslating)) return
+        translateJob?.cancel()
+        translateJob = viewModelScope.launch {
+            mutableState.update { it.copy(lyricsTranslating = true, lyricsTranslationError = null) }
+            try {
+                val translated = container.lyricsTranslator.translateToPortuguese(trackUri, document)
+                if (state.value.lyricsTrackUri == trackUri && state.value.lyrics == document) {
+                    mutableState.update {
+                        it.copy(
+                            translatedLyrics = translated,
+                            lyricsTranslating = false,
+                            lyricsTranslationError = null,
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (state.value.lyricsTrackUri == trackUri) {
+                    mutableState.update {
+                        it.copy(
+                            lyricsTranslating = false,
+                            lyricsTranslationError = e.message?.takeIf { it.isNotBlank() }
+                                ?: container.resources.getString(R.string.lyrics_translation_failed),
+                        )
+                    }
                 }
             }
         }

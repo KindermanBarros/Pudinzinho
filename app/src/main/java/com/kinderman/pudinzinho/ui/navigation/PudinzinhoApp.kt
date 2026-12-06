@@ -316,6 +316,7 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                                     openSettings = { navigate(Screen.Settings) },
                                                     addLyrics = model::beginLyricsContribution,
                                                     audioProfile = audioProfile,
+                                                    translateLyrics = model::translateLyrics,
                                                 )
                                                 state.contribution?.let {
                                                     LyricsContributionDialog(it, model::editLyricsContribution,
