@@ -22,8 +22,10 @@
         - Dependencies: See D1, D2
         - Technology and module changes: None
         - Definition of done:
-            - [ ] New PR URL available with validation evidence and limitations.
+            - [x] New PR URL available with validation evidence and limitations.
 
 - Validation evidence: 94 JVM tests and 146 Android tests passed; lint, debug/test/release builds passed; 16 PNG exports verified. The translated player was captured through adb and visually inspected. Unit/UI translation tests use injected output; first model download and real translation quality were not exercised. Firestore unchanged, so rules tests were not repeated.
 - Rebase: only the translation snapshot was rebased from 0298ab1 onto main bc3e21d. Corrected two timing-label assertions, added swipe/seek screenshot coverage and removed a duplicate cancellation call. Original checkout and Firebase work preserved.
 - Skills applied: android-cli and testing-setup.
+
+- Pull request: https://github.com/KindermanBarros/Pudinzinho/pull/8 — base main, branch lab/ml-kit-lyrics-translation-pr; open for developer review.
