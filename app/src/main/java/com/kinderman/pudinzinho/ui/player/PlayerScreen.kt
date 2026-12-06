@@ -197,7 +197,10 @@ fun PlayerScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                PlayerShareActions(state, playback, positionMs, compact = true)
+                PlayerShareActions(
+                    if (pagerState.currentPage == 1) state.copy(lyrics = state.translatedLyrics) else state,
+                    playback, positionMs, compact = true,
+                )
                 IconButton(onClick = addLyrics, modifier = Modifier.size(40.dp)) {
                     Icon(Icons.Rounded.EditNote, stringResource(R.string.lyrics_contribution_add), Modifier.size(20.dp))
                 }
