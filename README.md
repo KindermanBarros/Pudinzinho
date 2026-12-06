@@ -101,7 +101,7 @@ A preparação para merge e os critérios de validação estão em [docs/integra
 
 A janela usa a paleta do app e letras grandes. Arraste o cabeçalho para mover, faça pinça ou arraste as bordas para redimensionar. Expandir aumenta a janela e a fonte; minimizar mantém um pudim circular arrastável, e tocar nele restaura a letra. Tamanho e posições ficam salvos. O SDK acompanha música, pausa e posição mesmo fora do app enquanto a sobreposição está ativa; a API é o fallback quando o SDK está desconectado. Desativar a letra encerra o serviço.
 
-O compartilhamento de música usa um único ícone e envia o cartão PNG junto com o link. A capa é recuperada na exportação quando não está em cache. A navegação usa ícones com descrições de acessibilidade; o cabeçalho recolhido mantém os controles anterior, play/pausa e próxima ao lado do título.
+O compartilhamento de música usa um único ícone e envia o cartão PNG junto com o link. O trecho exporta até quatro versos da aba ativa: original ou tradução. A capa é recuperada na exportação quando não está em cache. A navegação usa ícones com descrições de acessibilidade; o cabeçalho recolhido mantém os controles anterior, play/pausa e próxima ao lado do título.
 
 No modo de letra completa da janela flutuante, o verso atual fica destacado e a rolagem acompanha a música, incluindo seeks e o ajuste de sincronização.
 

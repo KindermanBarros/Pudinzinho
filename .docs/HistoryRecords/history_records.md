@@ -199,3 +199,8 @@ Isolated the other agent's :app ML Kit translation, tests and dependency setup, 
 **Date:** 2026-12-06 · **Time:** 09:53 · America/La_Paz
 
 Opened PR #8 against main from lab/ml-kit-lyrics-translation-pr after successful local validation (94 JVM tests, 146 Android tests, lint, debug/test/release builds and 16 PNG exports). Recorded the PR URL in the InDevReview task. Original checkout and unrelated Firebase changes remain preserved; no merge or release performed. CI runs automatically for the PR.
+
+## Share active lyrics page and four verses
+**Date:** 2026-12-06 · **Time:** 10:18 · America/La_Paz
+
+PlayerScreen now passes translated lyrics to the existing share action when its translation page is active; original-page exports retain the original text. PlayerShareActions exports up to four verses instead of three, preserving track checks, blank-line boundaries, the 500-character cap, artwork and credits. Added two chooser-intercepting UI regressions that failed before the change and compare the actual PNG with four-line original/translated cards. Updated README, PROJECT_CONTEXT, VALIDATION and task planning. Passed 94 JVM tests, 148 Android tests, lint, debug/test/release builds and 18 PNG checks; card images and adb screenshot visually inspected. External-app delivery, real ML Kit model quality and real Spotify accounts were not exercised; unchanged Firestore checks were not repeated. Skills: android-cli, testing-setup. Handed off as InDevReview in PR #8.

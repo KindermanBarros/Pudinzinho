@@ -8,7 +8,7 @@ Run from the repository root. Use gradlew.bat on Windows and gradlew elsewhere.
 - Device: `./gradlew.bat :app:connectedDebugAndroidTest`
 - Firestore rules (emulator, never against `pudinzinho`): `firebase emulators:exec --only firestore --project demo-pudinzinho "npm --prefix firebase test"` (requires JDK 21+ with `JAVA_HOME/bin` on `PATH`)
 
-Core tests cover lyrics, contribution validation, weekly recap, Google account policy, and playback refresh policy. App HttpTest covers HTTP behavior. Instrumented suites cover Spotify login, Google auth, account setup, recap cloud sync, listening history, callbacks, music API, callback launch, music catalog, navigation, lyrics translation swipe/seek and screenshots. Sources are under core/src/test, app/src/test, app/src/androidTest and firebase/.
+Core tests cover lyrics, contribution validation, weekly recap, Google account policy, and playback refresh policy. App HttpTest covers HTTP behavior. Instrumented suites cover Spotify login, Google auth, account setup, recap cloud sync, listening history, callbacks, music API, callback launch, music catalog, navigation, lyrics translation swipe/seek, active-page four-line sharing and screenshots. Sources are under core/src/test, app/src/test, app/src/androidTest and firebase/.
 
 Assert document content after lyric cleanup, cached artwork reuse, and visible SDK card actions. Scroll off-screen elements into view before assertions; select the local-history tab before filtering it.
 
