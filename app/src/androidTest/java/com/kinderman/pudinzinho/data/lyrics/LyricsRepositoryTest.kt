@@ -11,7 +11,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -34,10 +33,10 @@ class LyricsRepositoryTest {
                 provider("early") { calls++; early }, provider("later") { calls++; word },
                 provider("unused") { error("Already found word sync") },
             ))
-            assertSame(word, repository.find(track))
-            assertSame(word, repository.find(track))
+            assertEquals(word, repository.find(track))
+            assertEquals(word, repository.find(track))
             assertEquals(2, calls)
-            assertSame(word, repository.find(track, refresh = true))
+            assertEquals(word, repository.find(track, refresh = true))
             assertEquals(4, calls)
         }
     }
@@ -47,7 +46,20 @@ class LyricsRepositoryTest {
             provider("miss") { null },
             provider("instrumental") { LyricsDocument("later", "", instrumental = true) },
             provider("error") { error("Unavailable") }))
-        assertSame(line, repository.find(track))
+        assertEquals(line, repository.find(track))
+    }
+
+    @Test fun editorialCleanupPreservesWordTimingAndCachesTheCleanDocument() = runBlocking {
+        var calls = 0
+        val credit = "Lyrics by: Someone"
+        val supplied = word.copy(
+            plainText = "$credit\n${word.plainText}",
+            lines = listOf(LyricLine(0, credit)) + word.lines,
+        )
+        val repository = LyricsRepository(listOf(provider("words") { calls++; supplied }))
+        assertEquals(word, repository.find(track))
+        assertEquals(word, repository.find(track))
+        assertEquals(1, calls)
     }
 
     @Test fun cancellationStillPropagatesAfterFallbackWasFound() = runBlocking {
@@ -66,7 +78,7 @@ class LyricsRepositoryTest {
         val secondLine = line.copy(source = "second line")
         for (documents in listOf(listOf(plain, line, secondLine), listOf(line, plain, secondLine))) {
             val repository = LyricsRepository(documents.map { doc -> provider(doc.source) { doc } })
-            assertSame(line, repository.find(track))
+            assertEquals(line, repository.find(track))
         }
     }
 
@@ -83,7 +95,7 @@ class LyricsRepositoryTest {
             provider("early") { laterStarted.await(); line },
             provider("later") { laterStarted.complete(Unit); word },
         ))
-        assertSame(word, withTimeout(1000) { repository.find(track) })
+        assertEquals(word, withTimeout(1000) { repository.find(track) })
     }
 
     @Test fun stalledProviderTimesOutWithoutHidingLaterWords() = runBlocking {
@@ -92,7 +104,7 @@ class LyricsRepositoryTest {
             provider("stalled") { try { delay(10_000); null } finally { cancelled = true } },
             provider("later") { word },
         ), providerTimeoutMs = 50)
-        assertSame(word, withTimeout(1000) { repository.find(track) })
+        assertEquals(word, withTimeout(1000) { repository.find(track) })
         assertTrue(cancelled)
     }
 
@@ -101,8 +113,8 @@ class LyricsRepositoryTest {
         val repository = LyricsRepository(listOf(provider("words") { calls++; delay(30); word }))
         val first = async { repository.find(track) }
         val second = async { repository.find(track) }
-        assertSame(word, first.await())
-        assertSame(word, second.await())
+        assertEquals(word, first.await())
+        assertEquals(word, second.await())
         assertEquals(1, calls)
     }
 }

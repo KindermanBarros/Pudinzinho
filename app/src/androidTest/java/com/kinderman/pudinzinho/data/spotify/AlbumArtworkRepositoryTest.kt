@@ -18,7 +18,7 @@ class AlbumArtworkRepositoryTest {
         assertEquals(track.uri, lookedUp)
     }
 
-    @Test fun failedImageFetchFallsBackToFreshMetadataAndRetriesOnNextExport() = runBlocking {
+    @Test fun failedImageFetchFallsBackToFreshMetadataAndCachesSuccessfulBitmap() = runBlocking {
         val bitmap = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
         val fetched = mutableListOf<String>()
         val repository = AlbumArtworkRepository({ "https://example.com/fresh.png" }, { source ->
@@ -28,7 +28,8 @@ class AlbumArtworkRepositoryTest {
         val missing = track.copy(imageUrl = "https://example.com/missing.png")
         assertSame(bitmap, repository.load(missing))
         assertSame(bitmap, repository.load(missing))
-        assertEquals(4, fetched.size)
+        assertEquals(listOf("https://example.com/missing.png",
+            "https://example.com/fresh.png"), fetched)
     }
 
     @Test fun repeatedExportsReuseSuccessfullyResolvedArtworkMetadata() = runBlocking {

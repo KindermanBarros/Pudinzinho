@@ -60,3 +60,4 @@ Plan every task that modifies files before you edit anything. Questions and read
 ## Ongoing tasks
 
 None. All tasks approved by the developer on 2026-12-05 13:45 America/La_Paz.
+- [UI test repair and release](OngoingTasks/ui_test_release_task_state.md) — InDevReview

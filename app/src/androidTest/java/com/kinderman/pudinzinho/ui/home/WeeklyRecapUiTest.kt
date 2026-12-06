@@ -38,7 +38,7 @@ class WeeklyRecapUiTest {
         val resources = InstrumentationRegistry.getInstrumentation().targetContext.resources
         compose.onNodeWithText(resources.getString(R.string.sdk_stats_counts, 1, 1))
             .performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText(resources.getString(R.string.sdk_stats_minutes, 1)).assertIsDisplayed()
+        compose.onNodeWithText(resources.getString(R.string.sdk_stats_minutes, 1)).performScrollTo().assertIsDisplayed()
         capture("sdk-statistics-local")
     }
 
