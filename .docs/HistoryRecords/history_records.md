@@ -189,3 +189,8 @@ Updated :app instrumented tests to compare cleaned lyric content, verify success
 **Date:** 2026-12-06 · **Time:** 00:34 · America/La_Paz
 
 Recorded the developer confirmation to continue with 0.1.5, preserving the existing v0.1.0 release. PR 7 CI run 47607630712 passed all four signing tests, builds/JVM tests/lint, 145 API 35 Android tests and 15 PNG exports. Updated the task-state release decision and CI evidence before the authorized squash integration. No application or build configuration changes.
+
+## Rebase ML Kit lyrics translation and prepare review
+**Date:** 2026-12-06 · **Time:** 09:52 · America/La_Paz
+
+Isolated the other agent's :app ML Kit translation, tests and dependency setup, then rebased only that feature onto main bc3e21d after the 0.1.5 squash. Preserved original checkout/Firebase changes and inherited the merged UI fixes. Adjusted timing-label assertions for the Original prefix, added translated-page swipe/seek screenshot coverage and removed duplicate cancellation. Updated README, PROJECT_CONTEXT, TECH_STACK, VALIDATION and task planning. Passed 94 JVM tests, 146 Android tests, lint, debug/test/release builds and 16 PNG export checks; adb screenshot visually inspected. Real ML Kit model download/translation quality and real Spotify accounts were not exercised; unchanged Firestore rules checks were not repeated. Skills: android-cli, testing-setup. Task enters InDevReview for a new PR, without merging or publishing another release.
