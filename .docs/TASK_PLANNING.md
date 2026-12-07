@@ -63,3 +63,5 @@ Plan every task that modifies files before you edit anything. Questions and read
 - [Rebase ML Kit translation](OngoingTasks/rebase_ml_kit_translation_task_state.md) — InDevReview
 - [Share translated lyrics](OngoingTasks/share_translated_lyrics_task_state.md) — InDevReview
 - [Frosted listening insights](OngoingTasks/frosted_listening_insights_task_state.md) — InDevReview
+
+- [Cached album covers](OngoingTasks/cached_album_covers_task_state.md) — InDevReview

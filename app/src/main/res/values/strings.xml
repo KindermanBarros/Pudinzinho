@@ -224,4 +224,7 @@
     <string name="background_stats_permission_hint">Autorize notificações para acompanhar em segundo plano. A atualização do histórico a cada 6 horas continua separadamente.</string>
     <string name="insights_device">Neste aparelho</string>
     <string name="insights_device_coverage">Histórico local sem identificação. Não entra no comparativo por pessoa.</string>
+    <string name="album_artwork_disclosure">Para completar capas ausentes, consultamos o MusicBrainz com o nome do álbum e do artista e buscamos a imagem no Cover Art Archive. Os resultados ficam em cache no aparelho.</string>
+    <string name="album_artwork_musicbrainz">MusicBrainz</string>
+    <string name="album_artwork_caa">Cover Art Archive</string>
 </resources>

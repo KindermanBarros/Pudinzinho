@@ -48,6 +48,16 @@ class AlbumArtworkRepositoryTest {
         assertSame(bitmap, repository.load(track, bitmap))
     }
 
+    @Test fun missingAlbumCoverIsSharedAcrossTracksWithoutSpotifyMetadata() = runBlocking {
+        val bitmap = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
+        var albumLookups = 0
+        val repository = AlbumArtworkRepository({ fail("No Spotify metadata expected"); null },
+            { bitmap }, albumArtwork = { albumLookups++; "https://archive.org/cover.jpg" })
+        assertSame(bitmap, repository.load(track))
+        assertSame(bitmap, repository.load(track.copy(uri = "spotify:track:${"b".repeat(22)}")))
+        assertEquals(1, albumLookups)
+    }
+
     @Test fun cancellationDoesNotBecomeMissingArtwork() = runBlocking {
         val repository = AlbumArtworkRepository({ throw CancellationException("cancelled") }, { null })
         try {
