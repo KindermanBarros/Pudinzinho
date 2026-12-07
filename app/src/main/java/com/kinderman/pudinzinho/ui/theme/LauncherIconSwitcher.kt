@@ -28,7 +28,6 @@ internal object LauncherIconSwitcher {
         ".MainActivityCharcoal",
     )
 
-    private var lastAlias: String? = null
     private var pendingAlias: String? = null
 
     fun update(palette: AlbumPalette) {
@@ -37,8 +36,7 @@ internal object LauncherIconSwitcher {
 
     fun applyPending(context: Context) {
         val target = pendingAlias ?: return
-        if (target == lastAlias) return
-        lastAlias = target
+        pendingAlias = null
         val pm = context.packageManager
         val pkg = context.packageName
         val targetComponent = ComponentName(pkg, "$pkg$target")

@@ -39,6 +39,9 @@ data class AppUiState(
     val lyricsTrackUri: String? = null,
     val lyricsLoading: Boolean = false,
     val lyricsError: String? = null,
+    val translatedLyrics: LyricsDocument? = null,
+    val lyricsTranslating: Boolean = false,
+    val lyricsTranslationError: String? = null,
     val lyricOffsetMs: Long = 0,
     val contribution: LyricsContributionState? = null,
     val weeklyRecaps: Map<String, WeeklyRecap> = emptyMap(),
@@ -60,4 +63,6 @@ data class AppUiState(
     val sdkContentOffset: Int = 0,
     val sdkContentMore: Boolean = false,
     val sdkContentCanGoBack: Boolean = false,
+    val insights: com.kinderman.pudinzinho.data.spotify.ListeningInsightsState =
+        com.kinderman.pudinzinho.data.spotify.ListeningInsightsState(),
 )

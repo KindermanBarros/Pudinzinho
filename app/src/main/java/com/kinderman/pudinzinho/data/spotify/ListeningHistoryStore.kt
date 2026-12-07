@@ -38,7 +38,11 @@ class ListeningHistoryStore(private val preferences: SharedPreferences) {
             plays.forEach { play -> put(JSONObject().put("uri", play.trackUri)
                 .put("title", play.title).put("artists", JSONArray(play.artists))
                 .put("at", play.playedAtMs).put("duration", play.durationMs).put("album", play.album)
-                .apply { play.listenedMs?.let { put("listened", it) }; play.observedUntilMs?.let { put("until", it) } }) }
+                .apply {
+                    play.listenedMs?.let { put("listened", it) }
+                    play.observedUntilMs?.let { put("until", it) }
+                    play.imageUrl?.let { put("image", it) }
+                }) }
         }.toString()
 
         fun decode(json: String): List<ListeningPlay> = runCatching {
@@ -51,7 +55,8 @@ class ListeningHistoryStore(private val preferences: SharedPreferences) {
                         (0 until artists.length()).map { artists.getString(it) },
                         item.getLong("at"), item.getLong("duration"), item.optString("album"),
                         item.takeIf { it.has("listened") }?.getLong("listened"),
-                        item.takeIf { it.has("until") }?.getLong("until"))
+                        item.takeIf { it.has("until") }?.getLong("until"),
+                        item.optString("image").takeIf { it.startsWith("https://i.scdn.co/image/") })
                 }.getOrNull()
             }
         }.getOrDefault(emptyList())

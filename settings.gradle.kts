@@ -5,6 +5,8 @@ pluginManagement {
                 includeGroupByRegex("androidx[.].*")
                 includeGroupByRegex("com[.]android.*")
                 includeGroupByRegex("com[.]google[.]android.*")
+                includeGroupByRegex("com[.]google[.]firebase.*")
+                includeGroupByRegex("com[.]google[.]mlkit.*")
                 includeGroupByRegex("com[.]google[.]testing.*")
             }
         }
@@ -20,6 +22,8 @@ dependencyResolutionManagement {
                 includeGroupByRegex("androidx[.].*")
                 includeGroupByRegex("com[.]android.*")
                 includeGroupByRegex("com[.]google[.]android.*")
+                includeGroupByRegex("com[.]google[.]firebase.*")
+                includeGroupByRegex("com[.]google[.]mlkit.*")
                 includeGroupByRegex("com[.]google[.]testing.*")
             }
         }

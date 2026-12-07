@@ -88,10 +88,10 @@ class NavigationSmokeTest {
     @Test fun darkIsTheDefaultAndExplicitLightChoicePersists() {
         val preferences = compose.activity.getSharedPreferences("pudinzinho_preferences", 0)
         compose.onNodeWithContentDescription("Configurações").performClick()
-        compose.onNode(isToggleable() and !hasContentDescription("Ativar letra flutuante"))
+        compose.onNodeWithTag("theme-dark-switch")
             .performScrollTo().assertIsOn().performClick()
         compose.activityRule.scenario.recreate()
-        compose.onNode(isToggleable() and !hasContentDescription("Ativar letra flutuante"))
+        compose.onNodeWithTag("theme-dark-switch")
             .performScrollTo().assertIsOff()
         compose.runOnIdle { assertFalse(preferences.getBoolean("dark", true)) }
         compose.onNodeWithText("Kinderman fez o primeiro Pudinzinho. Lyndsay fez o segundo. Este é o terceiro capítulo da nossa história.")

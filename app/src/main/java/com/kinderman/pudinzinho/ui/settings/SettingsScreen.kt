@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.testTag
 import com.kinderman.pudinzinho.R
 import androidx.compose.ui.unit.dp
 import com.kinderman.pudinzinho.core.Couple
@@ -68,10 +69,19 @@ fun SettingsScreen(
                 Text("Rosa à meia-noite")
                 Text("Ativar tema escuro", style = MaterialTheme.typography.bodySmall)
             }
-            Switch(checked = state.darkMode, onCheckedChange = darkMode)
+            Switch(checked = state.darkMode, onCheckedChange = darkMode,
+                modifier = Modifier.testTag("theme-dark-switch"))
         }
+        BackgroundStatisticsSettings()
         FloatingLyricsSettings()
         Text(stringResource(R.string.lyrics_lookup_disclosure), style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.album_artwork_disclosure), style = MaterialTheme.typography.bodySmall)
+        TextButton(onClick = { openLink("https://musicbrainz.org/") }) {
+            Text(stringResource(R.string.album_artwork_musicbrainz))
+        }
+        TextButton(onClick = { openLink("https://coverartarchive.org/") }) {
+            Text(stringResource(R.string.album_artwork_caa))
+        }
         SharedLikesSettings(state, exportLikes, importLikes, clearSharedLikes)
         Couple.members.forEach { member ->
             ActionCard(member.name, "Abrir perfil Spotify", Icons.Rounded.Person) {
