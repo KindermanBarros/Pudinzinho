@@ -2,6 +2,11 @@ package com.kinderman.pudinzinho
 
 import android.app.Application
 import androidx.core.graphics.drawable.toBitmap
+import androidx.room3.Room
+import androidx.sqlite.driver.AndroidSQLiteDriver
+import com.kinderman.pudinzinho.data.spotify.MusicCacheDatabase
+import com.kinderman.pudinzinho.data.spotify.RoomMusicCache
+import java.io.File
 import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
@@ -67,7 +72,12 @@ class AppContainer(
     val player = SpotifyPlayer(application)
     private val albumCovers = com.kinderman.pudinzinho.data.spotify.MusicBrainzArtworkRepository(
         http, application.getSharedPreferences("album_covers", Application.MODE_PRIVATE))
+    private val musicCacheDatabase = Room.databaseBuilder<MusicCacheDatabase>(
+        application, "music_cache.db").setDriver(AndroidSQLiteDriver()).build()
+    private val musicCache = RoomMusicCache(musicCacheDatabase,
+        File(application.noBackupFilesDir, "album_covers"))
     val artwork = AlbumArtworkRepository(
+        persistentCache = musicCache,
         trackArtwork = { null },
         albumArtwork = albumCovers::coverUrl,
         sdkArtwork = player::trackArtwork,

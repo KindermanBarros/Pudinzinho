@@ -38,3 +38,5 @@
 - Review: existing PR #8; no version/release change. Applied android-cli/testing-setup/play-policy-insights skills. Developer approval is required for Done.
 
 - Completion review: song and album ranking rows now use the same cached cover component; aggregate labels without unique identity retain placeholders. Both ranking reuse and ambiguous-title regression tests passed. Final full validation: 104 JVM/179 Android, lint/builds and 27 PNGs passed.
+
+- Follow-up: [Room music cache](room_music_cache_task_state.md) expands local song/cover storage to 1,000 entries with bounded private files and raises the provider mapping capacity to 1,000; the original 256-entry implementation above describes the initial delivery.
