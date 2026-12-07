@@ -109,7 +109,7 @@ class MusicBrainzArtworkRepository(
             .entries.sortedBy { (_, value) -> runCatching { JSONObject(value as String)
                 .optLong("until") }.getOrDefault(0) }
         preferences.edit(commit = true) {
-            entries.take((entries.size - 255).coerceAtLeast(0)).forEach { remove(it.key) }
+            entries.take((entries.size - 999).coerceAtLeast(0)).forEach { remove(it.key) }
             putString(key, JSONObject().put("until", until).put("url", url).toString())
         }
     }

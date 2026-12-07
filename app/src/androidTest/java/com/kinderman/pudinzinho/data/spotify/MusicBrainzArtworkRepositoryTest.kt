@@ -79,6 +79,18 @@ class MusicBrainzArtworkRepositoryTest {
         assertEquals("releasegroup:\"Album\" AND artist:\"Artist\"", search.queryParameter("query"))
     }
 
+    @Test fun expandedLookupCacheRetainsOneThousandAlbumsWithoutBulkRequests() = runBlocking {
+        val edit = prefs.edit()
+        repeat(999) { index -> edit.putString("album:fixture:$index", JSONObject()
+            .put("until", now + 86_400_000).put("url", "https://archive.org/cover.jpg").toString()) }
+        edit.commit()
+        assertNotNull(repository().coverUrl(track))
+        assertEquals(1000, prefs.all.keys.count { it.startsWith("album:") })
+        assertNotNull(repository().coverUrl(track.copy(album = "Album B")))
+        assertEquals(1000, prefs.all.keys.count { it.startsWith("album:") })
+        assertEquals(4, requests.size)
+    }
+
     @Test fun concurrentInstancesSerializeAllAlbumMetadataCalls() = runBlocking {
         listOf(async { repository().coverUrl(track) },
             async { repository().coverUrl(track.copy(album = "Album B")) }).awaitAll()

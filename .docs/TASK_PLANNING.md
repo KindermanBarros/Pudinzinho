@@ -65,3 +65,5 @@ Plan every task that modifies files before you edit anything. Questions and read
 - [Frosted listening insights](OngoingTasks/frosted_listening_insights_task_state.md) — InDevReview
 
 - [Cached album covers](OngoingTasks/cached_album_covers_task_state.md) — InDevReview
+
+- [Room music cache](OngoingTasks/room_music_cache_task_state.md) — InDevReview
