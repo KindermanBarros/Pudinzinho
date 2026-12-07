@@ -95,6 +95,46 @@ class ListeningInsightsUiTest {
         compose.onNodeWithText("Atualizar em segundo plano").performScrollTo().assertIsDisplayed()
     }
 
+    @Test fun songAndAlbumRankingsReuseTheResolvedAlbumCover() {
+        val bitmap = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
+        var fetches = 0
+        val repository = com.kinderman.pudinzinho.data.spotify.AlbumArtworkRepository(
+            { null }, { fetches++; bitmap })
+        compose.setContent {
+            CompositionLocalProvider(com.kinderman.pudinzinho.ui.components.LocalAlbumArtworkRepository provides repository) {
+                PudinzinhoTheme { Surface(Modifier.fillMaxSize()) { HomeScreen(state(), {}, {}, {}, {}) } }
+            }
+        }
+        compose.onNodeWithTag("insights-song-ranking").performScrollTo().assertIsDisplayed()
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Capa de Nosso álbum") and
+            androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag("insights-song-ranking")))
+            .assertIsDisplayed()
+        compose.onNodeWithTag("insights-album-ranking").performScrollTo().assertIsDisplayed()
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Capa de Nosso álbum") and
+            androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag("insights-album-ranking")))
+            .assertIsDisplayed()
+        compose.runOnIdle { assertEquals(1, fetches) }
+        capture("album-ranking-covers")
+    }
+
+    @Test fun identicalSongRankLabelsDoNotGuessWhichAlbumCoverToShow() {
+        val initial = state()
+        val own = Couple.kinderman.spotifyId
+        val original = initial.insights.histories.getValue(own)
+        val other = original.map { it.copy(trackUri = "spotify:track:${"c".repeat(22)}",
+            album = "Other album", artists = listOf("Other artist")) }
+        val histories = initial.insights.histories + (own to original + other)
+        val view = initial.copy(insights = initial.insights.copy(histories = histories,
+            recaps = histories.mapValues { WeeklyRecap.from(it.value, System.currentTimeMillis()) }))
+        compose.setContent { PudinzinhoTheme { Surface(Modifier.fillMaxSize()) {
+            HomeScreen(view, {}, {}, {}, {})
+        } } }
+        compose.onNodeWithTag("insights-song-ranking").performScrollTo().assertIsDisplayed()
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Capa de Nosso álbum") and
+            androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag("insights-song-ranking")))
+            .assertDoesNotExist()
+    }
+
     private fun capture(name: String) {
         PlatformTestStorageRegistry.getInstance().openOutputFile("screenshots/$name.png").use {
             compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)

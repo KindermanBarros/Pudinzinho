@@ -21,7 +21,7 @@
         - Definition of done:
             - [x] Existing covers require no provider lookup; tracks on one album reuse resolution.
     - 3 Show covers consistently in visible song components - InDevReview
-        - Reuse a shared cover component in track cards, own/partner now-playing and shared/top-song highlights; player/mini-player/export already receive the central artwork. Load only composed/visible songs, cancel obsolete loads and preserve placeholders when missing. Preserve palette callbacks, frosted song cards and the requested plain settings/header. Add source/disclosure text in Settings.
+        - Reuse a shared cover component in track cards, own/partner now-playing and shared/top-song highlights and song/album ranking rows; player/mini-player/export already receive the central artwork. Load only composed/visible songs, cancel obsolete loads and preserve placeholders when missing. Preserve palette callbacks, frosted song cards and the requested plain settings/header. Add source/disclosure text in Settings.
         - Dependencies: D2-D3; sub-task 2
         - Technology and module changes: Native Compose components only; update design guide/README and capture screenshots.
         - Definition of done:
@@ -33,6 +33,8 @@
         - Definition of done:
             - [x] Required checks, captures, policy review and documentation/history complete.
 
-- Validation: 104 JVM and 177 Android tests passed; lint and debug/androidTest/release builds passed. Screenshot verifier accepted 26 PNGs; resolved-cover native adb capture inspected. Provider/bitmap tests passed, including spacing, cache recreation/misses/cooldown/cancellation, album reuse and clearing stale artwork while preserving palette. Advisory Play audit completed with no blocking findings.
+- Validation: 104 JVM and 179 Android tests passed; lint and debug/androidTest/release builds passed. Screenshot verifier accepted 27 PNGs; resolved-cover native adb capture inspected. Provider/bitmap tests passed, including spacing, cache recreation/misses/cooldown/cancellation, album reuse and clearing stale artwork while preserving palette. Advisory Play audit completed with no blocking findings.
 - Limitations: public MusicBrainz smoke returned HTTP 503, so an end-to-end live MusicBrainz search could not be confirmed; the documented CAA thumbnail returned a valid HTTPS archive redirect. Tests use injected responses/bitmaps. Missing/ambiguous albums retain placeholders; no guarantee all albums have covers. Real Spotify/physical-device/offline-cache longevity and unchanged Firestore rules tests were not run.
 - Review: existing PR #8; no version/release change. Applied android-cli/testing-setup/play-policy-insights skills. Developer approval is required for Done.
+
+- Completion review: song and album ranking rows now use the same cached cover component; aggregate labels without unique identity retain placeholders. Both ranking reuse and ambiguous-title regression tests passed. Final full validation: 104 JVM/179 Android, lint/builds and 27 PNGs passed.

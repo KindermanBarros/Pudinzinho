@@ -132,7 +132,7 @@ internal fun ListeningInsightsPanel(
                             verticalAlignment = Alignment.CenterVertically) {
                             InsightArtwork(recording?.let { MusicTrack(it.trackUri, it.title,
                                 it.artists.joinToString(", "), it.album, it.durationMs,
-                                art[it.trackUri] ?: it.imageUrl) }, 48.dp)
+                                art[it.trackUri] ?: it.imageUrl, it.artists) }, 48.dp)
                             Column(Modifier.weight(1f)) {
                                 Text(common.name, style = MaterialTheme.typography.titleMedium,
                                     maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -165,9 +165,11 @@ internal fun ListeningInsightsPanel(
         TopListeningTrack(name, mine, art, play)
         if (recap != null && recap.playCount > 0) {
             ActivityInsight(recap, now)
-            ListeningRanking(stringResource(R.string.sdk_top_tracks), recap.tracks)
+            ListeningRanking(stringResource(R.string.sdk_top_tracks), recap.tracks,
+                Modifier.testTag("insights-song-ranking"), remember(mine, art, recap.tracks) { rankingArtwork(mine, art, recap.tracks, albums = false) })
             ListeningRanking(stringResource(R.string.sdk_top_artists), recap.artists)
-            ListeningRanking(stringResource(R.string.sdk_top_albums), recap.albums)
+            ListeningRanking(stringResource(R.string.sdk_top_albums), recap.albums,
+                Modifier.testTag("insights-album-ranking"), remember(mine, art, recap.albums) { rankingArtwork(mine, art, recap.albums, albums = true) })
         }
         if (peer != null && peerRecap != null && peerRecap.playCount > 0) {
             ListeningSummary(peer.name, peerRecap, theirs.any { it.listenedMs != null } ||
@@ -299,7 +301,7 @@ private fun TopListeningTrack(name: String, history: List<ListeningPlay>, artwor
     StatsCard(stringResource(R.string.insights_top_track, name)) {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
             InsightArtwork(MusicTrack(top.trackUri, top.title, top.artists.joinToString(", "),
-                top.album, top.durationMs, artwork[top.trackUri] ?: top.imageUrl), 96.dp)
+                top.album, top.durationMs, artwork[top.trackUri] ?: top.imageUrl, top.artists), 96.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(top.title, style = MaterialTheme.typography.titleLarge, maxLines = 2,
                     overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
@@ -345,14 +347,20 @@ private fun ActivityInsight(recap: WeeklyRecap, now: Long) {
 }
 
 @Composable
-private fun ListeningRanking(title: String, ranks: List<ListeningRank>) {
+private fun ListeningRanking(
+    title: String,
+    ranks: List<ListeningRank>,
+    modifier: Modifier = Modifier,
+    covers: Map<Pair<String, Int>, MusicTrack?>? = null,
+) {
     if (ranks.isEmpty()) return
-    StatsCard(title) {
+    StatsCard(title, modifier) {
         ranks.forEachIndexed { index, rank ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Text((index + 1).toString(), style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.primary)
+                if (covers != null) InsightArtwork(covers[rank.name to rank.plays], 40.dp)
                 Text(rank.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(rank.plays.toString(), style = MaterialTheme.typography.titleMedium)
@@ -360,3 +368,23 @@ private fun ListeningRanking(title: String, ranks: List<ListeningRank>) {
         }
     }
 }
+
+/** Aggregate labels without a unique recording/artist retain a placeholder rather than a guessed cover. */
+private fun rankingArtwork(
+    history: List<ListeningPlay>,
+    artwork: Map<String, String>,
+    ranks: List<ListeningRank>,
+    albums: Boolean,
+): Map<Pair<String, Int>, MusicTrack?> = history
+    .groupBy { if (albums) it.album else it.trackUri }.values
+    .filter { plays -> ranks.any { it.name == (if (albums) plays.first().album else plays.first().title) &&
+        it.plays == plays.size } }
+    .groupBy { (if (albums) it.first().album else it.first().title) to it.size }
+    .mapValues { (_, choices) ->
+        choices.singleOrNull()?.takeIf { plays ->
+            !albums || plays.map { it.artists.firstOrNull()?.lowercase(Locale.ROOT) }.distinct().size == 1
+        }?.lastOrNull()?.let { play ->
+            MusicTrack(play.trackUri, play.title, play.artists.joinToString(", "), play.album,
+                play.durationMs, artwork[play.trackUri] ?: play.imageUrl, play.artists)
+        }
+    }
