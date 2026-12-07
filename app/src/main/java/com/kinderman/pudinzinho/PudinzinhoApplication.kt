@@ -65,8 +65,11 @@ class AppContainer(
     val lyricsAutoPublisher = LyricsAutoPublisher(lyricsPublisher, LrclibProvider(http),
         application.getSharedPreferences("lyrics_contributions", Application.MODE_PRIVATE), lyricsPublicationStore)
     val player = SpotifyPlayer(application)
+    private val albumCovers = com.kinderman.pudinzinho.data.spotify.MusicBrainzArtworkRepository(
+        http, application.getSharedPreferences("album_covers", Application.MODE_PRIVATE))
     val artwork = AlbumArtworkRepository(
-        trackArtwork = { uri -> spotify.track(uri)?.imageUrl },
+        trackArtwork = { null },
+        albumArtwork = albumCovers::coverUrl,
         sdkArtwork = player::trackArtwork,
         fetch = { url ->
             val result = application.imageLoader.execute(

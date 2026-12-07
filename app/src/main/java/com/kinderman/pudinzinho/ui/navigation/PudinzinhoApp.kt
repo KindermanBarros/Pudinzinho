@@ -34,6 +34,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -53,6 +54,8 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import com.kinderman.pudinzinho.data.spotify.MusicCollection
+import com.kinderman.pudinzinho.PudinzinhoApplication
+import com.kinderman.pudinzinho.ui.components.LocalAlbumArtworkRepository
 import com.kinderman.pudinzinho.ui.components.MessageBanner
 import com.kinderman.pudinzinho.ui.components.MiniPlayer
 import com.kinderman.pudinzinho.ui.home.HomeScreen
@@ -83,6 +86,14 @@ private val tabs = listOf(
 
 @Composable
 fun PudinzinhoApp(model: PudinzinhoViewModel) {
+    val application = LocalContext.current.applicationContext as? PudinzinhoApplication
+    CompositionLocalProvider(LocalAlbumArtworkRepository provides application?.container?.artwork) {
+        PudinzinhoContent(model)
+    }
+}
+
+@Composable
+private fun PudinzinhoContent(model: PudinzinhoViewModel) {
     val state by model.state.collectAsStateWithLifecycle()
     val playback by model.playback.collectAsStateWithLifecycle()
     val backStack = rememberNavBackStack(Screen.Home)
@@ -117,7 +128,7 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
     }
 
     val visuals = rememberAlbumVisuals(playback, state.darkMode)
-    PudinzinhoTheme(state.darkMode, palette = visuals.palette.takeIf { visuals.artwork != null }) {
+    PudinzinhoTheme(state.darkMode, palette = visuals.palette.takeIf { visuals.hasResolvedPalette }) {
         val displayPlayback = playback.copy(cover = visuals.artwork ?: playback.cover)
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onSurface) {
             key(state.darkMode) {

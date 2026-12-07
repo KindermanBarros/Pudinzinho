@@ -26,7 +26,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -37,7 +36,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.kinderman.pudinzinho.R
 import com.kinderman.pudinzinho.core.Couple
 import com.kinderman.pudinzinho.core.GoogleAccountPolicy
@@ -45,6 +43,8 @@ import com.kinderman.pudinzinho.core.ListeningInsights
 import com.kinderman.pudinzinho.core.ListeningPlay
 import com.kinderman.pudinzinho.core.ListeningRank
 import com.kinderman.pudinzinho.core.WeeklyRecap
+import com.kinderman.pudinzinho.data.spotify.MusicTrack
+import com.kinderman.pudinzinho.ui.components.AlbumCover
 import com.kinderman.pudinzinho.ui.state.AppUiState
 import com.kinderman.pudinzinho.ui.theme.Pixelify
 import java.text.DateFormat
@@ -130,7 +130,9 @@ internal fun ListeningInsightsPanel(
                             .clickable(role = Role.Button) { common.trackUri?.let(play) }
                             .padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically) {
-                            InsightArtwork(art[common.trackUri], common.name, 48.dp)
+                            InsightArtwork(recording?.let { MusicTrack(it.trackUri, it.title,
+                                it.artists.joinToString(", "), it.album, it.durationMs,
+                                art[it.trackUri] ?: it.imageUrl) }, 48.dp)
                             Column(Modifier.weight(1f)) {
                                 Text(common.name, style = MaterialTheme.typography.titleMedium,
                                     maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -275,14 +277,16 @@ private fun ComparisonRow(name: String, plays: Int, maximum: Int, peer: Boolean)
 }
 
 @Composable
-private fun InsightArtwork(model: String?, title: String, size: Dp) {
+private fun InsightArtwork(track: MusicTrack?, size: Dp) {
     Box(Modifier.size(size).clip(RoundedCornerShape(16.dp))
         .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = .65f)),
         contentAlignment = Alignment.Center) {
-        if (model != null) AsyncImage(model, stringResource(R.string.insights_cover, title),
-            Modifier.size(size), contentScale = ContentScale.Crop)
-        else Icon(Icons.Rounded.MusicNote, null, Modifier.size(size / 2),
-            tint = MaterialTheme.colorScheme.onPrimaryContainer)
+        val placeholder: @Composable () -> Unit = {
+            Icon(Icons.Rounded.MusicNote, null, Modifier.size(size / 2),
+                tint = MaterialTheme.colorScheme.onPrimaryContainer)
+        }
+        if (track != null) AlbumCover(track, Modifier.size(size), placeholder = placeholder)
+        else placeholder()
     }
 }
 
@@ -294,7 +298,8 @@ private fun TopListeningTrack(name: String, history: List<ListeningPlay>, artwor
     val top = group.last()
     StatsCard(stringResource(R.string.insights_top_track, name)) {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            InsightArtwork(artwork[top.trackUri] ?: top.imageUrl, top.title, 96.dp)
+            InsightArtwork(MusicTrack(top.trackUri, top.title, top.artists.joinToString(", "),
+                top.album, top.durationMs, artwork[top.trackUri] ?: top.imageUrl), 96.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(top.title, style = MaterialTheme.typography.titleLarge, maxLines = 2,
                     overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)

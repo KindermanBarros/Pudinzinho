@@ -1,6 +1,5 @@
 ﻿package com.kinderman.pudinzinho.ui.home
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,7 +20,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -34,6 +33,8 @@ import com.kinderman.pudinzinho.core.GoogleAccountPolicy
 import com.kinderman.pudinzinho.core.ListeningRank
 import com.kinderman.pudinzinho.core.WeeklyRecap
 import com.kinderman.pudinzinho.data.spotify.PlaybackState
+import com.kinderman.pudinzinho.data.spotify.MusicTrack
+import com.kinderman.pudinzinho.ui.components.AlbumCover
 import com.kinderman.pudinzinho.ui.components.memoryFrost
 import com.kinderman.pudinzinho.ui.state.AppUiState
 import kotlinx.coroutines.delay
@@ -68,9 +69,8 @@ internal fun SdkNowPlaying(
             val track = playback.track
             if (track != null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    playback.cover?.takeUnless { it.isRecycled }?.let {
-                        Image(it.asImageBitmap(), null, Modifier.size(64.dp))
-                    }
+                    AlbumCover(track, Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)),
+                        cover = playback.cover)
                     Column(Modifier.weight(1f)) {
                         Text(track.title, style = MaterialTheme.typography.titleMedium)
                         Text(track.artist, style = MaterialTheme.typography.bodyMedium)
@@ -93,9 +93,16 @@ internal fun SdkNowPlaying(
         }
         StatsCard(peer?.name ?: stringResource(R.string.sdk_other_person), Modifier.testTag("sdk-peer-now-playing")) {
             if (last != null) {
-                Text(last.title, style = MaterialTheme.typography.titleMedium)
-                Text(last.artist, style = MaterialTheme.typography.bodyMedium)
-                Text(last.album, style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val track = MusicTrack(last.trackUri, last.title, last.artist, last.album,
+                        last.durationMs, state.sdkListening.artwork[last.trackUri])
+                    AlbumCover(track, Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)))
+                    Column(Modifier.weight(1f)) {
+                        Text(last.title, style = MaterialTheme.typography.titleMedium)
+                        Text(last.artist, style = MaterialTheme.typography.bodyMedium)
+                        Text(last.album, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
                 Text(stringResource(if (live) R.string.sdk_playing else R.string.sdk_last_observation),
                     style = MaterialTheme.typography.labelSmall)
                 if (last.durationMs > 0) {

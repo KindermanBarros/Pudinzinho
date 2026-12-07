@@ -65,15 +65,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import com.kinderman.pudinzinho.R
 import com.kinderman.pudinzinho.data.spotify.MusicCollection
 import com.kinderman.pudinzinho.data.spotify.MusicPlaylist
 import com.kinderman.pudinzinho.data.spotify.MusicTrack
 import com.kinderman.pudinzinho.ui.components.memoryFrost
+import com.kinderman.pudinzinho.ui.components.AlbumCover
 import com.kinderman.pudinzinho.ui.components.ConnectCard
 import com.kinderman.pudinzinho.ui.components.MessageBanner
 import com.kinderman.pudinzinho.ui.share.MusicSharing
@@ -372,8 +371,8 @@ internal fun TrackCard(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
 ) {
-    var coverDrawable by remember(track.imageUrl) { mutableStateOf<Drawable?>(null) }
-    val accent = rememberArtworkAccent(track.imageUrl, coverDrawable, dark)
+    var coverDrawable by remember(track.uri, track.imageUrl) { mutableStateOf<Drawable?>(null) }
+    val accent = rememberArtworkAccent(track.imageUrl ?: track.uri, coverDrawable, dark)
     OutlinedCard(
         onClick = onPlay,
         shape = RoundedCornerShape(20.dp),
@@ -386,17 +385,10 @@ internal fun TrackCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (track.imageUrl == null) Box(
-                Modifier.size(72.dp).clip(RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center,
-            ) {
+            AlbumCover(track, Modifier.size(72.dp).clip(RoundedCornerShape(16.dp)),
+                onSuccess = { coverDrawable = it }) {
                 Icon(Icons.Rounded.MusicNote, null, Modifier.size(30.dp), tint = accent)
-            } else AsyncImage(
-                model = track.imageUrl,
-                contentDescription = stringResource(R.string.library_insight_cover, track.album),
-                modifier = Modifier.size(72.dp).clip(RoundedCornerShape(16.dp)),
-                contentScale = ContentScale.Crop,
-                onSuccess = { coverDrawable = it.result.drawable },
-            )
+            }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
