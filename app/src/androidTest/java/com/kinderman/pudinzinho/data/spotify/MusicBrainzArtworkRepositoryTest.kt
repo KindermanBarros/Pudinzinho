@@ -63,7 +63,8 @@ class MusicBrainzArtworkRepositoryTest {
     @Test fun sameAlbumReusesPersistentCoverAndIdentifiesBothSpacedCalls() = runBlocking {
         val source = repository().coverUrl(track)
         assertEquals("https://archive.org/download/cover/cover-500.jpg", source)
-        assertEquals(source, repository().coverUrl(track.copy(uri = "spotify:track:${"b".repeat(22)}")))
+        assertEquals(source, repository().coverUrl(track.copy(uri = "spotify:track:${"b".repeat(22)}",
+            artist = "Artist, Guest", artists = listOf("Artist", "Guest"))))
         assertEquals(2, requests.size)
         assertTrue(requests[1].first - requests[0].first >= 1000)
         requests.forEach { (_, request) ->
