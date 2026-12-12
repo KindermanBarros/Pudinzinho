@@ -11,6 +11,8 @@ MemoryCardEntry in :core validates the 60 bundled entries; app MemoryCatalog par
 
 Place screens, state, sharing, and floating overlay in app's ui subpackages, integrations and PreferencesStore in data subpackages, and platform-independent logic in core. Mirror production packages in src/test or src/androidTest.
 
+PlaybackSession/QueueEntry and LibraryFilter/LibrarySort in :core own occurrence-based queue edits, revision state, and source-preserving local filtering/sorting. QueueSessionStore in :app persists account-scoped local intentions and managed playlist IDs; ViewModel feeds one global QueueEditor from library/player/mini-player, serializes playback through PlaybackCommandRouter, and backs Nossa Trilha 2.0 search/playlist/album/artist details and memory discovery. The old QueueDraft state/panel was removed. [Session contracts and delivery limitations](Playback/queue_sessions.md).
+
 Spotify requires configured Client ID and authorization; offline memories remain available without it. Confirmed physical-device matrix: Pending. Minimum SDK is not proof of device compatibility.
 
 App Remote authorization is independent of the Web API session. Player reconnect, controls, queue insertion, lyrics, observed statistics and SDK music lists work before Web login. SDK statistics share through verified Google identity alone; anonymous device observations stay local. Web profile/library/history guards remain; explicit Web logout clears playback but retains SDK history. [SDK statistics, cloud schema and request bounds](Listening/sdk_statistics.md).
@@ -42,3 +44,7 @@ WeeklyRecap derives seven-day rankings/activity and optional observed listening 
 External-provider sessions use a separate encrypted SecureStore namespace. Shared acquisition, bounded refresh/retry and persisted cooldowns protect lookups across Activity/overlay calls and app recreation; cancellation and the six-second provider budget remain intact.
 
 Profile HTTP 429 remains a structured HttpFailure so existing Retry-After/quota messages and repository cooldown apply. ViewModel resumes identification using a saved, sufficiently scoped token after a failed profile check, including cached-partner sessions, without creating another PKCE flow. Account verification remains required for personal data. AppContainer accepts optional HTTP/client-ID dependencies for deterministic integration tests.
+
+LyricsTranslator in `data/lyrics/` uses on-device ML Kit Language Identification and Translation to translate lyrics to Brazilian Portuguese on demand, preserving `startMs`/`endMs` line timings and caching results in memory per track. PlayerScreen wraps lyrics in a two-page `HorizontalPager` so swiping left shows the translated lyrics with the same visual design, seek-on-click, and auto-scroll.
+
+SharedGames in `:core` and `GamesStore`/`GamesScreen` in `:app` implement the four standalone Nossos Jogos activities (Dois Lados da Mesma Música, Cápsula de Som, Adivinha Quem Deu Play, Me Mostra Uma) with private reveal, server-time capsule rules in `firestore.rules`, and zero in-game Spotify playback per Spotify TOS. Primary navigation uses four icon-only tabs (Início, Nossa Trilha, Nossos Jogos, Lembranças).

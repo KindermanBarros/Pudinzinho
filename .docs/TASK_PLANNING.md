@@ -59,5 +59,11 @@ Plan every task that modifies files before you edit anything. Questions and read
 
 ## Ongoing tasks
 
-None. All tasks approved by the developer on 2026-12-05 13:45 America/La_Paz.
-- [UI test repair and release](OngoingTasks/ui_test_release_task_state.md) — InDevReview
+- [Fila Inteligente](OngoingTasks/fila_inteligente_task_state.md) — InProgress
+- [Nossa Trilha 2.0](OngoingTasks/nossa_trilha_task_state.md) — InDevReview
+- [Feature delivery planning](OngoingTasks/feature_delivery_task_state.md) — InDevReview
+- [Dois Lados da Mesma Música](OngoingTasks/dois_lados_task_state.md) — InDevReview
+- [Cartinhas com Trilha](OngoingTasks/cartinhas_task_state.md) — ToDo
+- [Lite shared Firebase](OngoingTasks/lite_shared_firebase_task_state.md) — InDevReview
+- [UI test repair and release](OngoingTasks/ui_test_release_task_state.md) — InProgress
+- [Publish optimized release APK](OngoingTasks/optimized_release_task_state.md) — InDevReview
