@@ -1,0 +1,43 @@
+# Fila Inteligente - InProgress - 5
+
+- Date time: 2026-12-12 02:20 America/La_Paz
+- Task objective: Replace the transient editable sequence with a durable occurrence-based session and queue editor, then coordinate supported playback with explicit synchronization, recovery and conflicts.
+- Open questions: Q1. Commit UX → automatically after a short pause (user confirmed). Q2. Managed playlist consent → yes, create private Pudinzinho — Fila when needed (user confirmed). Q3. Active playlist mutation behavior requires a controlled device experiment before choosing the production strategy; do not mutate unrelated playlists.
+- Shared dependencies and references: D1. [Specification and delivery backlog](feature_delivery_task_state.md), feature 10; roadmap order explicitly selected by user. D2. Existing QueueDraft, QueueDraftPanel, AppUiState, PudinzinhoViewModel, SpotifyPlayer, PlaybackCommandRouter and SpotifyRepository: preserve integration, replace transient queue behavior incrementally. D3. Existing :core/JUnit, app SharedPreferences/JSON and Compose instrumentation: pure session tests, account-scoped local persistence and device UI validation; no new libraries or modules.
+- Sub-tasks:
+    - 1 Implement and test local occurrence/session engine - InDevReview
+        - Write failing :core tests for repeated URI occurrence IDs, priority insertions, reorder/remove, undo, original-order restoration, clear, shuffle, cursor/history, revision and stale acknowledgment protection. Implement immutable desired/confirmed state with stable occurrence IDs and bounded validation. No remote action depends on pending Q1/Q2.
+        - Dependencies: See D1, D2, D3.
+        - Technology and module changes: Changed :core responsibilities to include playback queue/session logic; update PROJECT_CONTEXT with delivered behavior. No new dependency.
+        - Definition of done:
+            - [x] Red/green tests cover duplicates, history, edits, priority and stale results.
+            - [x] Local edits remain distinct from confirmed remote state.
+    - 2 Persist and connect sessions - InDevReview
+        - Persist account-scoped sessions using existing local storage, reject malformed input without replacing valid state, retain pending edits across process death and save interrupted playback position/pause/source. Wire ViewModel operations and playback observations into the session engine; avoid per-second writes and duplicate observers. Unit/instrumented tests cover restoration and account changes.
+        - Dependencies: See D2, D3; sub-task 1.
+        - Technology and module changes: Changed :app data/spotify and state; existing private SharedPreferences/JSON only. Update TECH_STACK and PROJECT_CONTEXT for actual persistence contracts.
+        - Definition of done:
+            - [x] Session edits/restoration preserve occurrence IDs, source, cursor and revision.
+            - [x] Account changes isolate state and malformed storage is handled visibly.
+    - 3 Implement serialized playback synchronization - InDevReview
+        - Q1/Q2 resolved. User correction: one queue throughout the app, never a separate native queue and editable sequence. Route all queue additions/priority insertions through the session; reconcile observed Spotify state into it. Verify API contracts/access and active-context behavior. Prefer native contexts/offsets and short URI sequences; persist only owned managed-playlist IDs if needed. Serialize/coalesce changes, preserve pause/position and reconcile ambiguous failures before retry. External changes become adopted state or visible conflicts.
+        - Dependencies: See D2; sub-tasks 1/2; Q1/Q2/Q3 block affected strategies.
+        - Technology and module changes: Changed existing SpotifyRepository/router/ViewModel coordination; no new API library selected. Record confirmed strategy and request behavior in linked project documentation.
+        - Definition of done:
+            - [ ] Mid-playback edits, timestamp start, track 25, unavailable tracks and duplicates tested.
+            - [ ] Offline/rate-limit/ambiguous errors retain local edits and offer retry/discard.
+            - [ ] Device transfer, shuffle/repeat and external edits do not start a command loop.
+    - 4 Add global queue editor - ToDo
+        - Use one queue sheet from library, expanded player and mini-player. Remove QueueDraftPanel, queueDraft state and the separate native-queue catalogue screen. Replace split menus with Tocar agora, Tocar a seguir and Adicionar à fila operating on the same session. Render current/priority/remaining/history with accessible movement, drag/drop, multi-select, undo/clear/shuffle/restore and jump. Show source and pending/confirmed/error state; confirm skipped-item consequences in the jump dialog. Explicit playlist save remains required.
+        - Dependencies: See D2, D3; sub-tasks 1–3 and Q1.
+        - Technology and module changes: Changed :app player/components/library UI; resource-backed Portuguese strings; preserve current navigation and theme.
+        - Definition of done:
+            - [ ] Queue opens/closes without resetting lyrics or stopping playback.
+            - [ ] Editor operations and accessibility covered by Compose tests and adb screenshots.
+    - 5 Validate and hand off - ToDo
+        - Run VALIDATION unit/lint/debug/test/release/connected checks, applicable integration tests and actual Spotify playback on connected phone. Update README, PROJECT_CONTEXT and TECH_STACK where applicable, append history and move to InDevReview with unavailable checks named. Only then start Nossa Trilha implementation.
+        - Dependencies: Sub-tasks 1–4; connected Android phone and authorized Spotify session.
+        - Technology and module changes: Documentation for actual delivered changes only.
+        - Definition of done:
+            - [ ] Required checks and screenshots recorded; limitations explicit.
+            - [ ] Task InDevReview, history appended; developer alone approves Done.
