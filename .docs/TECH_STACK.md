@@ -2,6 +2,8 @@
 
 Snapshot of the current working tree, including existing uncommitted changes.
 
+Queue sessions reuse :core Kotlin/JUnit, existing JSON/SharedPreferences, coroutines and Compose. Account-scoped playback_sessions records are validated and written off-thread; no new library, module, backend or Android permission. Short ordered starts reuse the Web API with position_ms; transport operations share the existing router's mutex. [Contracts and incomplete managed transport](Playback/queue_sessions.md).
+
 SDK-observed statistics reuse App Remote 0.8.0, core Kotlin reducers and private SharedPreferences (seven days/10,000 events). Google-only sharing reuses Firestore REST/rules in isolated SDK collections; no new backend, library or permission. Shared OkHttp host budgets/concurrency caps and server cooldowns bound API requests. SDK ContentApi supplies recommendations/children, not full account history/search. [Schema, retention and request limits](Listening/sdk_statistics.md).
 
 | Item | Value | Source |
@@ -19,7 +21,7 @@ SDK-observed statistics reuse App Remote 0.8.0, core Kotlin reducers and private
 
 Dependencies and exact versions: [catalog](../gradle/libs.versions.toml). Scopes: [app build](../app/build.gradle.kts), [core build](../core/build.gradle.kts). Includes Material 3, Lifecycle, coroutines, serialization, OkHttp, Gson, Coil, JUnit and AndroidX test. Record new dependency decisions here before implementation.
 
-Release enables R8 optimization (`optimization { enable = true }`). No flavors are declared. Debug signing uses PUDINZINHO_DEBUG_KEYSTORE; PUDINZINHO_REQUIRE_FIXED_SIGNING enforces its presence. OAuth uses SPOTIFY_CLIENT_ID. Do not record credential or keystore values.
+Release enables R8 optimization (`optimization { enable = true }`). No flavors are declared. Release is signed with the same permanent configuration; CI verifies/uploads release separately and GitHub releases consume app-release.apk, preserving universal ABI compatibility. Debug signing uses PUDINZINHO_DEBUG_KEYSTORE; PUDINZINHO_REQUIRE_FIXED_SIGNING enforces its presence. OAuth uses SPOTIFY_CLIENT_ID. Do not record credential or keystore values.
 
 Current build and README target SDK 37.
 
@@ -45,3 +47,5 @@ Lyrics lookup uses structured concurrent coroutines with six-second provider bud
 Player fluid artwork uses platform AGSL RuntimeShader (API 33+) followed by RenderEffect Gaussian blur; API 26-32 uses the same moving-layer/twist/Gaussian pipeline on a small CPU buffer. Native APIs only, no new dependencies. Material roles use the existing album extraction and AndroidX ColorUtils.
 
 Provider session recovery reuses the existing Android Keystore-backed SecureStore in its own lyrics namespace, off the UI thread. Tokens and server cooldowns persist privately across recreation; no new library, permission or cloud data. The local token reuse window is at most 24 hours and rejection triggers one bounded refresh.
+
+On-device lyrics translation to Brazilian Portuguese uses ML Kit Translation (`com.google.mlkit:translate:17.0.3`) and Language Identification (`com.google.mlkit:language-id:17.0.6`), verified from Google Maven on 2026-12-06. Models download on demand on device; no new backend or permission.

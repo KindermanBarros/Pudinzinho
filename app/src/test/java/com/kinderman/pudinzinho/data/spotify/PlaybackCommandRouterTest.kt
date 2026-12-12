@@ -4,6 +4,7 @@ import com.kinderman.pudinzinho.data.network.HttpFailure
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -12,6 +13,26 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 class PlaybackCommandRouterTest {
+    @Test fun concurrentCommandsWaitForTheInFlightCommand() = runBlocking {
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val router = PlaybackCommandRouter({ false }, { false })
+        var secondCalls = 0
+        val first = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            router.execute(true, {}, { release.await() })
+        }
+        val second = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            router.execute(true, {}, { secondCalls++ })
+        }
+        try {
+            assertEquals(0, secondCalls)
+        } finally {
+            release.complete(Unit)
+            first.join()
+            second.join()
+        }
+        assertEquals(1, secondCalls)
+    }
+
     @Test fun existingSdkConnectionWorksWithoutWebAuthorizationOrAnotherConnectAttempt() = runBlocking {
         var sdk = 0
         val router = PlaybackCommandRouter({ true }, { fail("Already connected"); false })

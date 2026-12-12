@@ -1,0 +1,25 @@
+# Publish optimized release APK - InDevReview
+
+- Date time: 2026-12-07 13:37 America/La_Paz
+- Task objective: Garantir que releases futuras do Pudinzinho normal distribuam o APK release com R8/resource shrinking e assinatura permanente, preservando o trabalho em andamento.
+- Open questions: None. Sem publicar/commitar; versão atual e compatibilidade universal preservadas.
+- Shared dependencies and references: D1. AGP 9.5.3 e optimization.enable=true existentes. D2. Assinatura fixa e verificador scripts/fixed-signing.py existentes. D3. Workflow .github/workflows/android.yml existente selecionava app-debug.apk na release; artefato de debug continua disponível para desenvolvimento.
+- Sub-tasks:
+    - 1 Corrigir configuração e seleção do artefato - InDevReview
+        - Assinar release com a identidade fixa já configurada; verificar/upload de release separado e download/cópia app-release.apk no job de publicação. Não alterar versão, features ou contas.
+        - Dependencies: See D1, D2, D3
+        - Technology and module changes: Changed configuração :app e workflow CI; nenhuma dependência nova.
+        - Definition of done:
+            - [x] Release job consome somente artefato release verificado.
+    - 2 Validar localmente - InDevReview
+        - Rodar JVM/lintRelease/assembleRelease com assinatura obrigatória; verificar certificado, manifesto sem debuggable e seleção estática do workflow.
+        - Dependencies: See D1, D2, D3
+        - Technology and module changes: None
+        - Definition of done:
+            - [x] Build otimizado assinado passa; diff preserva alterações preexistentes.
+    - 3 Documentar e revisar - InDevReview
+        - Atualizar README/TECH_STACK/VALIDATION e histórico; registrar que CI remoto/publicação não foram executados.
+        - Dependencies: See D1, D2, D3
+        - Technology and module changes: None
+        - Definition of done:
+            - [x] Task InDevReview, sem push/publicação externa.

@@ -1,0 +1,40 @@
+# Cartinhas com Trilha - ToDo
+
+- Date time: 2026-12-12 01:03 America/La_Paz
+- Task objective: Write a private recipient-specific letter at a musical timestamp, discover it from shared playback observation, and revisit it reliably offline with respectful overlay fallback.
+- Open questions: Q1. Delivery order → user selected roadmap order; this task is deferred after Fila Inteligente/Nossa Trilha. Q2. Confirm proposed default: show once per letter; a forward seek past the target defers discovery to the next safe opportunity; repeats require recipient opt-in. Q3. Choose private photo storage within the existing billing-disabled setup; none identified. Q4. Agree recipient access before discovery and sender editing/deletion races, as required by the specification. Q5. Confirm where pending/opened letters appear in existing navigation.
+- Shared dependencies and references: D1. [Delivery plan and specification](feature_delivery_task_state.md): requested scope and inspected integration points. D2. [Dois Lados task](dois_lados_task_state.md): first numbered delivery and private shared-storage foundation; do not duplicate repositories or moment validation. D3. Existing SpotifyPlayer/PlaybackAnchor, FloatingLyricsService and ViewModel lifecycle: playback events/monotonic estimate and overlay permissions; existing/confirmed. D4. Existing GoogleAuth, Firestore REST/rules and private preferences: paired identity, metadata and local persistence; existing/confirmed; photo storage pending Q3. No new library selected.
+- Sub-tasks:
+    - 1 Define and test discovery behavior - ToDo
+        - Resolve Q2/Q4 before implementing dependent behavior. Write failing JVM tests for timestamp crossing from confirmed anchors, pause/resume, track/version changes, forward/backward seeks, repeated occurrences and nearby letters. Keep monotonic estimates separate from confirmed state and use stable letter IDs for durable deduplication.
+        - Dependencies: See D1, D2, D3; Q1/Q2/Q4.
+        - Technology and module changes: Changed :core to include letter discovery behavior; pending actual implementation; document in PROJECT_CONTEXT.
+        - Definition of done:
+            - [ ] Confirmed product behavior covered by deterministic tests.
+            - [ ] Stale playback snapshots, pause and unrelated tracks cannot trigger a letter.
+            - [ ] Nearby letters are not lost or repeatedly auto-opened.
+    - 2 Add recipient-scoped storage, authoring and offline cache - ToDo
+        - Implement validated message/timestamp/recipient metadata, persistent own drafts and retry identities, authoritative discovery/read state, and recipient-eligible local cache. Enforce ownership and allowed edits in Firestore rules. Resolve photo infrastructure before implementing optional attachment upload, private retrieval and deletion. Never publish a device-only photo path as a usable shared attachment.
+        - Dependencies: See D2, D4; sub-task 1; Q3 blocks photo delivery and Q4 blocks visibility/edit transitions.
+        - Technology and module changes: Changed :app data/memories and Firestore schema/tests; photo technology pending, no paid service or new library selected. Record any confirmed storage choice in TECH_STACK before introduction; update schema docs and PROJECT_CONTEXT.
+        - Definition of done:
+            - [ ] Outsiders cannot read/write; sender/recipient permissions and edit races tested.
+            - [ ] Offline drafts, pending saves, discovery deduplication and process death tested.
+            - [ ] Photo attachment works privately across devices with failure/deletion handling.
+    - 3 Integrate composition and discovery with existing player/overlay - ToDo
+        - Add player/lyric composition at the current or manual moment, optional photo and recipient selection. Feed the shared observer into an integrated letter card and permission-eligible floating bubble; no feature polling loop. Respect locked device, opt-out, revoked permission and stopped overlay. Provide in-app discovery fallback, onboarding, dismiss/revisit, replay preferences and save-to-memory. Confirm navigation before implementation.
+        - Dependencies: See D3; sub-tasks 1/2; Q5. Any new manifest/permission change requires the matching installed skills.
+        - Technology and module changes: Changed :app player/state/memories/floating UI using existing Compose/service architecture; no new permission selected. Update README for actual behavior.
+        - Definition of done:
+            - [ ] Sender can author from current playback and fallback timestamp.
+            - [ ] Recipient can discover, dismiss, revisit and save without losing playback.
+            - [ ] Denied overlay permission leaves in-app discovery available.
+            - [ ] Lock screen, opt-out and stopped-service restrictions prevent intrusive opening.
+    - 4 Validate on both devices and hand off - ToDo
+        - Run VALIDATION unit/lint/build/emulator/connected checks, capture Android CLI/adb screenshots and verify accessibility. Exercise external Spotify playback, background delivery, nearby letters, seeking, repeat, offline operation, process death and permission revocation on S24 Ultra and Moto Edge 60 Fusion. Update docs/history and enter developer review with measured limitations.
+        - Dependencies: Sub-tasks 1–3; both target devices and paired-account access.
+        - Technology and module changes: None beyond actual preceding changes.
+        - Definition of done:
+            - [ ] Required automated checks and screenshots pass.
+            - [ ] Both-device background tests recorded; anything unavailable named explicitly.
+            - [ ] Docs/history updated and task enters InDevReview; developer approval alone moves it to Done.

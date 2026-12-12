@@ -67,7 +67,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import com.kinderman.pudinzinho.R
 import coil.compose.AsyncImage
+import com.kinderman.pudinzinho.core.LibraryFilter
+import com.kinderman.pudinzinho.core.LibrarySort
+import com.kinderman.pudinzinho.data.spotify.MusicAlbum
+import com.kinderman.pudinzinho.data.spotify.MusicArtist
 import com.kinderman.pudinzinho.data.spotify.MusicCollection
 import com.kinderman.pudinzinho.data.spotify.MusicPlaylist
 import com.kinderman.pudinzinho.data.spotify.MusicTrack
@@ -89,14 +95,21 @@ fun SearchScreen(
     retry: () -> Unit,
     shared: (Boolean) -> Unit = {},
     addQueue: (MusicTrack) -> Unit = {},
-    addSequence: (MusicTrack) -> Unit = {},
-    moveSequence: (Int, Int) -> Unit = { _, _ -> },
-    removeSequence: (Int) -> Unit = {},
-    copyQueue: () -> Unit = {},
-    playSequence: () -> Unit = {},
+    playNext: (MusicTrack) -> Unit = {},
     embedded: Boolean = false,
+    searchDebounced: (String) -> Unit = {},
+    filterChange: (String) -> Unit = {},
+    sortChange: (LibrarySort) -> Unit = {},
+    openAlbum: (MusicAlbum) -> Unit = {},
+    openArtist: (MusicArtist) -> Unit = {},
+    shuffleCollection: (List<MusicTrack>, String) -> Unit = { _, _ -> },
+    enqueueCollection: (List<MusicTrack>, String) -> Unit = { _, _ -> },
+    playMemoriesDiscovery: () -> Unit = {},
 ) {
-    var query by rememberSaveable { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf(state.catalogQuery) }
+    LaunchedEffect(state.catalogQuery) {
+        if (state.catalogQuery.isNotBlank() && query.isBlank()) query = state.catalogQuery
+    }
     val listState = rememberSaveable(state.collection, state.sharedLikes, saver = LazyListState.Saver) { LazyListState() }
     var headerVisible by rememberSaveable { mutableStateOf(true) }
     LaunchedEffect(state.collection, state.sharedLikes) { headerVisible = true }
@@ -180,16 +193,43 @@ fun SearchScreen(
                         )
                     }
                 }
+                if (state.collection != MusicCollection.Search && state.searchResults.isNotEmpty()) {
+                    LibraryFilterSortBar(
+                        filter = state.libraryFilter,
+                        sort = state.librarySort,
+                        onFilterChange = filterChange,
+                        onSortChange = sortChange,
+                        onShuffle = {
+                            val label = if (state.sharedLikes) "Nossas curtidas" else state.collection.label
+                            shuffleCollection(
+                                LibraryFilter.apply(
+                                    state.searchResults, state.libraryFilter, state.librarySort,
+                                    { it.title }, { it.artist }, { it.album }, { it.durationMs },
+                                ),
+                                label,
+                            )
+                        },
+                        onEnqueueAll = {
+                            val label = if (state.sharedLikes) "Nossas curtidas" else state.collection.label
+                            enqueueCollection(
+                                LibraryFilter.apply(
+                                    state.searchResults, state.libraryFilter, state.librarySort,
+                                    { it.title }, { it.artist }, { it.album }, { it.durationMs },
+                                ),
+                                label,
+                            )
+                        },
+                    )
+                }
             }
-        }
-        if (state.collection == MusicCollection.Queue) {
-            QueueDraftPanel(state, moveSequence, removeSequence, copyQueue, playSequence)
-            Text("Fila atual do Spotify", style = MaterialTheme.typography.titleMedium)
         }
         if (state.collection == MusicCollection.Search) {
             OutlinedTextField(
                 value = query,
-                onValueChange = { query = it },
+                onValueChange = {
+                    query = it
+                    searchDebounced(it)
+                },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("Música ou artista") },
                 singleLine = true,
@@ -201,8 +241,46 @@ fun SearchScreen(
             Button(onClick = { search(query) }, enabled = query.isNotBlank() && !state.searching) {
                 Text("Buscar músicas")
             }
+            if (state.searchAlbums.isNotEmpty()) {
+                Text(stringResource(R.string.library_albums_section), style = MaterialTheme.typography.titleSmall)
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    state.searchAlbums.forEach { album ->
+                        OutlinedButton(onClick = { openAlbum(album) }) {
+                            Text(album.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+            if (state.searchArtists.isNotEmpty()) {
+                Text(stringResource(R.string.library_artists_section), style = MaterialTheme.typography.titleSmall)
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    state.searchArtists.forEach { artist ->
+                        OutlinedButton(onClick = { openArtist(artist) }) {
+                            Text(artist.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+            if (query.isBlank() && state.searchResults.isEmpty()) {
+                OutlinedButton(onClick = playMemoriesDiscovery, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Text(stringResource(R.string.library_discovery_memories_title), style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            stringResource(R.string.library_discovery_memories_reason),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
         }
-        TrackResults(state, play, more, retry, Modifier.weight(1f), addQueue, addSequence, listState)
+        TrackResults(state, play, more, retry, Modifier.weight(1f), addQueue, playNext, listState)
     }
 }
 
@@ -213,23 +291,202 @@ fun PlaylistTracksScreen(
     more: () -> Unit,
     retry: () -> Unit,
     addQueue: (MusicTrack) -> Unit = {},
-    addSequence: (MusicTrack) -> Unit = {},
+    playNext: (MusicTrack) -> Unit = {},
+    filterChange: (String) -> Unit = {},
+    sortChange: (LibrarySort) -> Unit = {},
+    playAll: (List<MusicTrack>, String, String?, Boolean) -> Unit = { _, _, _, _ -> },
+    enqueueAll: (List<MusicTrack>, String) -> Unit = { _, _ -> },
 ) {
+    val playlist = state.selectedPlaylist
+    val displayed = remember(state.searchResults, state.libraryFilter, state.librarySort) {
+        LibraryFilter.apply(
+            state.searchResults, state.libraryFilter, state.librarySort,
+            { it.title }, { it.artist }, { it.album }, { it.durationMs },
+        )
+    }
     Column(
         Modifier.fillMaxSize().padding(horizontal = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(state.selectedPlaylist?.name ?: "Playlist", style = MaterialTheme.typography.headlineMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            playlist?.imageUrl?.let { cover ->
+                AsyncImage(
+                    model = cover,
+                    contentDescription = null,
+                    modifier = Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)),
+                    contentScale = ContentScale.Crop,
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                Text(playlist?.name ?: "Playlist", style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val subtitle = listOfNotNull(
+                    playlist?.owner?.takeIf { it.isNotBlank() },
+                    if (state.searchResults.isNotEmpty()) stringResource(R.string.library_track_count, state.searchResults.size) else null,
+                ).joinToString(" · ")
+                if (subtitle.isNotBlank()) {
+                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (displayed.isNotEmpty()) {
+                Button(onClick = { playAll(displayed, playlist?.name ?: "Playlist", playlist?.uri, false) }) {
+                    Text(stringResource(R.string.library_play_all))
+                }
+                OutlinedButton(onClick = { playAll(displayed, playlist?.name ?: "Playlist", null, true) }) {
+                    Text(stringResource(R.string.library_shuffle_all))
+                }
+                TextButton(onClick = { enqueueAll(displayed, playlist?.name ?: "Playlist") }) {
+                    Text(stringResource(R.string.library_enqueue_all))
+                }
+            }
             TextButton(onClick = retry, enabled = !state.searching) { Text("Atualizar músicas") }
             val context = LocalContext.current
-            state.selectedPlaylist?.let { playlist ->
-                TextButton(onClick = { MusicSharing.openSpotify(context, playlist.uri) }) {
+            playlist?.let {
+                TextButton(onClick = { MusicSharing.openSpotify(context, it.uri) }) {
                     Text("Abrir no Spotify")
                 }
             }
         }
-        TrackResults(state, play, more, retry, Modifier.weight(1f), addQueue, addSequence)
+        if (state.searchResults.isNotEmpty()) {
+            LibraryFilterSortBar(
+                filter = state.libraryFilter,
+                sort = state.librarySort,
+                onFilterChange = filterChange,
+                onSortChange = sortChange,
+            )
+        }
+        TrackResults(state, play, more, retry, Modifier.weight(1f), addQueue, playNext)
+    }
+}
+
+@Composable
+fun CollectionDetailScreen(
+    title: String,
+    subtitle: String,
+    imageUrl: String?,
+    contextUri: String?,
+    tracks: List<MusicTrack>,
+    loading: Boolean,
+    error: String?,
+    filter: String,
+    sort: LibrarySort,
+    onFilterChange: (String) -> Unit,
+    onSortChange: (LibrarySort) -> Unit,
+    onPlayTrack: (List<MusicTrack>, Int, String, String?, Boolean) -> Unit,
+    onEnqueueAll: (List<MusicTrack>, String) -> Unit,
+    onAddQueue: (MusicTrack) -> Unit,
+    onPlayNext: (MusicTrack) -> Unit,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val dark = MaterialTheme.colorScheme.background.luminance() < .5f
+    val displayed = remember(tracks, filter, sort) {
+        LibraryFilter.apply(
+            tracks, filter, sort,
+            { it.title }, { it.artist }, { it.album }, { it.durationMs },
+        )
+    }
+    Column(
+        modifier.fillMaxSize().padding(horizontal = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            imageUrl?.let { cover ->
+                AsyncImage(
+                    model = cover,
+                    contentDescription = null,
+                    modifier = Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)),
+                    contentScale = ContentScale.Crop,
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (displayed.isNotEmpty()) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { onPlayTrack(displayed, 0, title, contextUri, false) }) {
+                    Text(stringResource(R.string.library_play_all))
+                }
+                OutlinedButton(onClick = { onPlayTrack(displayed, 0, title, null, true) }) {
+                    Text(stringResource(R.string.library_shuffle_all))
+                }
+                TextButton(onClick = { onEnqueueAll(displayed, title) }) {
+                    Text(stringResource(R.string.library_enqueue_all))
+                }
+            }
+            LibraryFilterSortBar(filter, sort, onFilterChange, onSortChange)
+        }
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        error?.let { MessageBanner(it, "Tentar novamente", onRetry) }
+        LazyColumn(
+            modifier = Modifier.weight(1f).testTag("collection-detail-list"),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(bottom = 24.dp),
+        ) {
+            itemsIndexed(
+                items = displayed,
+                key = { index, track -> "$index:${track.uri}" },
+            ) { index, track ->
+                val unmodified = filter.isBlank() && sort == LibrarySort.ORIGINAL
+                TrackCard(
+                    track = track,
+                    dark = dark,
+                    onPlay = { onPlayTrack(displayed, index, title, if (unmodified) contextUri else null, false) },
+                    onAddQueue = { onAddQueue(track) },
+                    onPlayNext = { onPlayNext(track) },
+                    onShare = { MusicSharing.shareTrack(context, track, scope) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryFilterSortBar(
+    filter: String,
+    sort: LibrarySort,
+    onFilterChange: (String) -> Unit,
+    onSortChange: (LibrarySort) -> Unit,
+    onShuffle: (() -> Unit)? = null,
+    onEnqueueAll: (() -> Unit)? = null,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        OutlinedTextField(
+            value = filter,
+            onValueChange = onFilterChange,
+            modifier = Modifier.fillMaxWidth().testTag("library-filter-input"),
+            label = { Text(stringResource(R.string.library_filter_hint)) },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+        )
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            listOf(
+                LibrarySort.ORIGINAL to R.string.library_sort_original,
+                LibrarySort.TITLE to R.string.library_sort_title,
+                LibrarySort.ARTIST to R.string.library_sort_artist,
+                LibrarySort.DURATION to R.string.library_sort_duration,
+            ).forEach { (option, labelRes) ->
+                FilterChip(
+                    selected = sort == option,
+                    onClick = { onSortChange(option) },
+                    label = { Text(stringResource(labelRes)) },
+                )
+            }
+            onShuffle?.let { action ->
+                TextButton(onClick = action) { Text(stringResource(R.string.library_shuffle_all)) }
+            }
+            onEnqueueAll?.let { action ->
+                TextButton(onClick = action) { Text(stringResource(R.string.library_enqueue_all)) }
+            }
+        }
     }
 }
 
@@ -241,7 +498,7 @@ private fun TrackResults(
     retry: () -> Unit,
     modifier: Modifier,
     addQueue: (MusicTrack) -> Unit,
-    addSequence: (MusicTrack) -> Unit,
+    playNext: (MusicTrack) -> Unit,
     listState: LazyListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() },
 ) {
     val context = LocalContext.current
@@ -260,6 +517,12 @@ private fun TrackResults(
                 Modifier.padding(vertical = 12.dp),
             )
         }
+        val displayed = remember(state.searchResults, state.libraryFilter, state.librarySort) {
+            LibraryFilter.apply(
+                state.searchResults, state.libraryFilter, state.librarySort,
+                { it.title }, { it.artist }, { it.album }, { it.durationMs },
+            )
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier.testTag("track-results-list"),
@@ -267,7 +530,7 @@ private fun TrackResults(
             contentPadding = PaddingValues(bottom = 24.dp),
         ) {
             itemsIndexed(
-                items = state.searchResults,
+                items = displayed,
                 key = { index, track -> "$index:${track.uri}" },
                 contentType = { _, _ -> "track_row" },
             ) { index, track ->
@@ -276,7 +539,7 @@ private fun TrackResults(
                     dark = dark,
                     onPlay = { play(track.uri) },
                     onAddQueue = { addQueue(track) },
-                    onAddSequence = { addSequence(track) },
+                    onPlayNext = { playNext(track) },
                     onShare = { MusicSharing.shareTrack(context, track, scope) },
                     modifier = Modifier.testTag("track-card-$index"),
                 )
@@ -364,7 +627,7 @@ internal fun TrackCard(
     dark: Boolean,
     onPlay: () -> Unit,
     onAddQueue: () -> Unit,
-    onAddSequence: () -> Unit,
+    onPlayNext: () -> Unit,
     onShare: () -> Unit,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
@@ -413,12 +676,16 @@ internal fun TrackCard(
                 }
                 DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
                     DropdownMenuItem(
-                        text = { Text("Adicionar à fila do Spotify") },
-                        onClick = { expanded = false; onAddQueue() },
+                        text = { Text(stringResource(R.string.queue_play_now)) },
+                        onClick = { expanded = false; onPlay() },
                     )
                     DropdownMenuItem(
-                        text = { Text("Adicionar à sequência editável") },
-                        onClick = { expanded = false; onAddSequence() },
+                        text = { Text(stringResource(R.string.queue_add_next)) },
+                        onClick = { expanded = false; onPlayNext() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.queue_add)) },
+                        onClick = { expanded = false; onAddQueue() },
                     )
                     DropdownMenuItem(
                         text = { Text("Compartilhar música") },

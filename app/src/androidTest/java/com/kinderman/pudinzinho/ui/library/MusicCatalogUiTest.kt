@@ -98,7 +98,11 @@ class MusicCatalogUiTest {
         compose.onNodeWithText("Nossas").performClick()
         compose.runOnIdle { assertTrue(shared) }
         compose.onNodeWithContentDescription("Opções de Faixa").performClick()
-        compose.onNodeWithText("Adicionar à fila do Spotify").performClick()
+        compose.onNodeWithText("Adicionar à fila do Spotify").assertDoesNotExist()
+        compose.onNodeWithText("Adicionar à sequência editável").assertDoesNotExist()
+        compose.onNodeWithText("Tocar agora").assertIsDisplayed()
+        compose.onNodeWithText("Tocar a seguir").assertIsDisplayed()
+        compose.onNodeWithText("Adicionar à fila").performClick()
         compose.runOnIdle { assertEquals(track, queued) }
     }
 
@@ -220,6 +224,49 @@ class MusicCatalogUiTest {
                 }
         } finally {
             created.forEach { it.delete() }
+        }
+    }
+
+    @Test fun collectionDetailFiltersSortsAndPlaysWithoutMutatingSource() {
+        val tracks = listOf(
+            MusicTrack("spotify:track:" + "z".repeat(22), "Zebra", "Banda B", "Disco", 220_000),
+            MusicTrack("spotify:track:" + "a".repeat(22), "Aurora", "Banda A", "Disco", 180_000),
+        )
+        var playedOrder = emptyList<String>()
+        var enqueuedCount = 0
+        compose.setContent {
+            val filter = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
+            val sort = androidx.compose.runtime.remember {
+                androidx.compose.runtime.mutableStateOf(com.kinderman.pudinzinho.core.LibrarySort.ORIGINAL)
+            }
+            PudinzinhoTheme {
+                CollectionDetailScreen(
+                    title = "Disco",
+                    subtitle = "Banda A",
+                    imageUrl = null,
+                    contextUri = "spotify:album:" + "b".repeat(22),
+                    tracks = tracks,
+                    loading = false,
+                    error = null,
+                    filter = filter.value,
+                    sort = sort.value,
+                    onFilterChange = { filter.value = it },
+                    onSortChange = { sort.value = it },
+                    onPlayTrack = { list, _, _, _, _ -> playedOrder = list.map { it.title } },
+                    onEnqueueAll = { list, _ -> enqueuedCount = list.size },
+                    onAddQueue = {},
+                    onPlayNext = {},
+                    onRetry = {},
+                )
+            }
+        }
+        compose.onNodeWithText("Título").performClick()
+        compose.onNodeWithText("Tocar").performClick()
+        compose.onNodeWithText("Na fila").performClick()
+        compose.runOnIdle {
+            assertEquals(listOf("Aurora", "Zebra"), playedOrder)
+            assertEquals(2, enqueuedCount)
+            assertEquals(listOf("Zebra", "Aurora"), tracks.map { it.title })
         }
     }
 }
