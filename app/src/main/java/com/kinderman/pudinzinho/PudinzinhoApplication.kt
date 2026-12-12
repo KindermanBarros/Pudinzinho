@@ -16,6 +16,7 @@ import com.kinderman.pudinzinho.data.lyrics.LyricsPublisher
 import com.kinderman.pudinzinho.data.lyrics.LyricsAutoPublisher
 import com.kinderman.pudinzinho.data.lyrics.LyricsCache
 import com.kinderman.pudinzinho.data.lyrics.LyricsPublicationStore
+import com.kinderman.pudinzinho.data.lyrics.LyricsTranslator
 import com.kinderman.pudinzinho.data.memories.MemoryCatalogRepository
 import com.kinderman.pudinzinho.data.preferences.PreferencesStore
 import com.kinderman.pudinzinho.data.spotify.AlbumArtworkRepository
@@ -46,12 +47,17 @@ class AppContainer(
         .build()
     val resources = application.resources
     val preferences = PreferencesStore(application)
+    val queueSessions = com.kinderman.pudinzinho.data.spotify.QueueSessionStore(
+        application.getSharedPreferences("playback_sessions", Application.MODE_PRIVATE))
+    val gamesStore = com.kinderman.pudinzinho.data.games.GamesStore(
+        application.getSharedPreferences("shared_games", Application.MODE_PRIVATE))
     val auth = SpotifyAuth(SecureStore(application), http, spotifyClientId)
     val googleAuth = GoogleAuth(SecureStore(application, "firebase_session"), http,
         resources.getString(R.string.firebase_api_key), resources.getString(R.string.google_web_client_id))
     val spotify = SpotifyRepository(auth, http)
     val lyricsCache = LyricsCache(application.getSharedPreferences("lyrics_cache", Application.MODE_PRIVATE))
     val lyrics = LyricsRepository(listOf(UnisonProvider(http), LrclibProvider(http), com.kinderman.pudinzinho.data.lyrics.MProvider(http, SecureStore(application, "lyrics_provider_session")), com.kinderman.pudinzinho.data.lyrics.NetEaseProvider(http), LyricsOvhProvider(http)), persistentCache = lyricsCache)
+    val lyricsTranslator = LyricsTranslator()
     val lyricsPublisher = LyricsPublisher(http)
     val lyricsPublicationStore = LyricsPublicationStore(googleAuth, http, resources.getString(R.string.firebase_project_id))
     val lyricsAutoPublisher = LyricsAutoPublisher(lyricsPublisher, LrclibProvider(http),

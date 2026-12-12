@@ -24,6 +24,29 @@ data class MusicPlaylist(
     val owner: String,
 )
 
+data class MusicAlbum(
+    val id: String,
+    val uri: String,
+    val name: String,
+    val artist: String,
+    val imageUrl: String? = null,
+    val totalTracks: Int = 0,
+)
+
+data class MusicArtist(
+    val id: String,
+    val uri: String,
+    val name: String,
+    val imageUrl: String? = null,
+)
+
+data class CatalogueSearchResult(
+    val tracks: List<MusicTrack> = emptyList(),
+    val albums: List<MusicAlbum> = emptyList(),
+    val artists: List<MusicArtist> = emptyList(),
+    val nextTrackCursor: String? = null,
+)
+
 enum class MusicCollection(val label: String) {
     Search("Buscar"),
     Saved("Curtidas"),
@@ -45,6 +68,9 @@ data class WebPlayback(
     val canSkipNext: Boolean = true,
     val canSkipPrevious: Boolean = true,
     val deviceId: String? = null,
+    val contextUri: String? = null,
+    val shuffle: Boolean = false,
+    val repeatMode: String = "off",
 )
 
 data class PlaybackState(
