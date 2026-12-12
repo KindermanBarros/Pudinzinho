@@ -1,0 +1,25 @@
+# Lite shared Firebase - InDevReview
+
+- Date time: 2026-12-05 21:05 America/La_Paz
+- Task objective: Manter no projeto base a política Firebase compartilhada já publicada pelo clone Lite, sem mudar o app base nem conceder acesso aos seus dados.
+- Open questions: None
+- Shared dependencies and references: D1. Firebase existente e clone ../Pudinzinho Lite; mesmas dependências e projeto pudinzinho.
+- Sub-tasks:
+    - 1 Conferir política base publicada - InDevReview
+        - Comparar fonte local com ruleset remoto antes de preservar a política original.
+        - Dependencies: See D1
+        - Technology and module changes: None
+        - Definition of done:
+            - [x] Regras remotas correspondiam ao arquivo original.
+    - 2 Sincronizar regras e testes - InDevReview
+        - Preservar todas as regras originais; incluir coleções Lite privadas por UID e Google verificado elbarros2012@gmail.com. Copiar testes de isolamento já executados no clone.
+        - Dependencies: See D1
+        - Technology and module changes: Changed regras/testes Firebase; nenhum módulo Android alterado.
+        - Definition of done:
+            - [x] 20 testes Firestore aprovados no clone; regra compilada/publicada.
+    - 3 Registrar e revisar - InDevReview
+        - Documentar o backend compartilhado, anexar histórico e confirmar igualdade dos arquivos.
+        - Dependencies: See D1
+        - Technology and module changes: None
+        - Definition of done:
+            - [x] Arquivos iguais entre base e Lite.
