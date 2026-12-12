@@ -9,7 +9,7 @@ O primeiro Pudinzinho foi criado por Kinderman; o segundo, pela Lyndsay. Este é
 - Lembranças da Marina: 60 cartões nativos em vidro fosco, trechos e capas offline, favoritos e sorteio sem repetição; toque para ouvir no trecho sincronizado.
 - OAuth Spotify com Authorization Code + PKCE, verificação de state, renovação e armazenamento AES-GCM com Android Keystore.
 - Reconhecimento das duas contas predefinidas depois de consultar `/me`.
-- Spotify App Remote **real**, versão 0.8.0: reprodução, pausa, navegação, busca de posição e reconexão pelo ciclo de vida.
+- Spotify App Remote **real**, versão 0.8.0: reprodução, pausa, navegação, busca de posição e reconexão pelo ciclo de vida. A [fila única em desenvolvimento](.docs/Playback/queue_sessions.md) abre pela biblioteca, player e mini-player; permite reordenar, priorizar, remover, desfazer e restaurar alterações salvas por conta.
 - Recentes, mais tocadas e listas fornecidas pelo SDK sem login na Web API; busca completa e biblioteca com playlists colaborativas permanecem opcionais.
 - Erros da API distinguem cota esgotada (`QUOTA_EXCEEDED`) de limite temporário e mostram `Retry-After` em segundos; falhas da consulta de reprodução ficam visíveis nas configurações.
 - Letras Unison por ID Spotify (TTML), depois LRCLIB (Lyricsfile/YAML ou LRC), M-Provider (somente por palavra), NetEase (YRC/LRC) e lyrics.ovh. Prioridade entre as fontes: por palavra, por verso, texto; sem resultado, letra indisponível. Relógio monotônico, rolagem automática e ajuste por faixa. [Fontes e formatos](.docs/Lyrics/lyrics_sources.md).
@@ -23,7 +23,7 @@ O primeiro Pudinzinho foi criado por Kinderman; o segundo, pela Lyndsay. Este é
 | Kinderman | `31owpvi6woahif2uq4jcpu6q2r5m` |
 | Lyndsay | `lyndsay000` |
 
-A lista local personaliza a experiência e rejeita outros perfis no cliente. A sincronização entre os dois aparelhos usa login Google (Credential Manager + Firebase Auth REST) restrito a `kindbarros@gmail.com` e `lyndsaym49@gmail.com` com correspondência obrigatória à conta Spotify, gravando apenas no Firestore (`pudinzinho`, `southamerica-east1`, billing desativado). Nenhuma senha, token ou Client Secret é incluído no código.
+A lista local personaliza a experiência e rejeita outros perfis no cliente. A sincronização entre os dois aparelhos usa login Google (Credential Manager + Firebase Auth REST) restrito a `kindbarros@gmail.com` e `lyndsaym49@gmail.com` com correspondência obrigatória à conta Spotify, gravando apenas no Firestore (`pudinzinho`, `southamerica-east1`, billing desativado). Nenhuma senha, token ou Client Secret é incluído no código. [Backend compartilhado com Lite](.docs/WeeklyRecap/firebase_sync.md).
 
 ## Abrir e executar
 
@@ -47,11 +47,11 @@ Sem Client ID, o aplicativo compila e abre as lembranças e as configurações. 
 ./gradlew :app:connectedDebugAndroidTest
 ```
 
-APK: `app/build/outputs/apk/debug/app-debug.apk`.
+APK de entrega R8: `app/build/outputs/apk/release/app-release.apk`, assinado com a chave permanente. Debug continua disponível para desenvolvimento.
 
 O workflow Android valida a assinatura fixa de `config/debug-signing.sha1` antes de disponibilizar qualquer APK. O workflow Android compartilha o grupo de concorrência entre push e PR para evitar builds duplicados da mesma branch. O job de interface roda após o build. Executa em pushes para main e branches feat/fix/bug/docs, em PRs e manualmente. Configure a variável ou o secret de repositório `SPOTIFY_CLIENT_ID` para gerar APKs com conexão habilitada. O Client ID é público; não configure Client Secret.
 
-O artefato `pudinzinho-debug-<run>` contém o APK. Capturas são exportadas pelo TestStorage/AGP antes da desinstalação dos aplicativos de teste; o CI verifica que os três PNGs esperados existem e são válidos. `ui-screenshots` contém capturas claras/escuras e de lembranças. Os APKs debug usam a assinatura do ambiente de build; registre o fingerprint correspondente para testar o App Remote. O relatório `signing-report.txt` fica em `validation-reports`.
+O artefato `pudinzinho-release-<run>` contém o APK release minificado e é usado na publicação GitHub. `pudinzinho-debug-<run>` fica para desenvolvimento; o mapping R8 está nos relatórios. Capturas são exportadas pelo TestStorage/AGP antes da desinstalação dos aplicativos de teste; o CI verifica que os três PNGs esperados existem e são válidos. `ui-screenshots` contém capturas claras/escuras e de lembranças. Os APKs debug usam a assinatura do ambiente de build; registre o fingerprint correspondente para testar o App Remote. O relatório `signing-report.txt` fica em `validation-reports`.
 
 A assinatura permanente está fixada em `config/debug-signing.sha1`:
 

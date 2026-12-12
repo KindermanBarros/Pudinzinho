@@ -26,3 +26,7 @@ Parent: [PROJECT_CONTEXT](../PROJECT_CONTEXT.md).
 
 - Public OAuth/Firebase config lives in `app/src/main/res/values/firebase_config.xml` (project `pudinzinho`, `southamerica-east1`, billing disabled; Android OAuth client bound to debug SHA-1 `23:15:E6:17:B9:2A:4A:6B:7B:C3:C6:5F:F4:89:D6:3B:4D:90:BF01`).
 - Eight Firestore emulator tests pass, including the Android REST recap contract and two simulated phone identities exchanging shared likes/removals. Production rules passed a dry run and were deployed on 2026-12-04. The rules remain a prototype for developer review before broad distribution; account/cloud-data erasure is a future Play-distribution item. Real Google sign-in and live two-phone sync have not been exercised by the agent.
+
+## Firebase compartilhado com Pudinzinho Lite
+
+O clone `../Pudinzinho Lite` usa o mesmo Firebase em coleções `liteObservedRecaps/{firebaseUid}` e `liteObservedNowPlaying/{firebaseUid}`, restritas a Google verificado `elbarros2012@gmail.com` e ao próprio UID. Contribuições de letras usam quota/publicações Lite separadas. O irmão não tem leitura/gravação nas coleções originais. `firestore.rules` e os testes incluem as duas políticas para preservar o Lite nos próximos deploys do projeto base. As permissões das coleções originais permanecem preservadas.

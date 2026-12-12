@@ -63,7 +63,12 @@ Plan every task that modifies files before you edit anything. Questions and read
 - [Rebase ML Kit translation](OngoingTasks/rebase_ml_kit_translation_task_state.md) — InDevReview
 - [Share translated lyrics](OngoingTasks/share_translated_lyrics_task_state.md) — InDevReview
 - [Frosted listening insights](OngoingTasks/frosted_listening_insights_task_state.md) — InDevReview
-
 - [Cached album covers](OngoingTasks/cached_album_covers_task_state.md) — InDevReview
-
 - [Room music cache](OngoingTasks/room_music_cache_task_state.md) — InDevReview
+- [Fila Inteligente](OngoingTasks/fila_inteligente_task_state.md) — InProgress
+- [Nossa Trilha 2.0](OngoingTasks/nossa_trilha_task_state.md) — InDevReview
+- [Feature delivery planning](OngoingTasks/feature_delivery_task_state.md) — InDevReview
+- [Dois Lados da Mesma Música](OngoingTasks/dois_lados_task_state.md) — InDevReview
+- [Cartinhas com Trilha](OngoingTasks/cartinhas_task_state.md) — ToDo
+- [Lite shared Firebase](OngoingTasks/lite_shared_firebase_task_state.md) — InDevReview
+- [Publish optimized release APK](OngoingTasks/optimized_release_task_state.md) — InDevReview
