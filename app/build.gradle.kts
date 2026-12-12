@@ -65,6 +65,7 @@ android {
         }
         configuredKeystore?.let { rootProject.file(it) }?.takeIf { it.isFile }?.let { storeFile = it }
     }
+    buildTypes.getByName("release").signingConfig = signingConfigs.getByName("debug")
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -89,6 +90,8 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.gson)
     implementation(libs.coil)
+    implementation(libs.mlkit.translate)
+    implementation(libs.mlkit.language.id)
     implementation(libs.credentials)
     implementation(libs.credentials.google)
     implementation(libs.googleid)
