@@ -203,6 +203,8 @@ class SpotifyAuth(
             "app-remote-control",
             "playlist-read-private",
             "playlist-read-collaborative",
+            "playlist-modify-private",
+            "user-follow-read",
         ) + MUSIC_SCOPES).joinToString(" ")
     }
 

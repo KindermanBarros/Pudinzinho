@@ -223,6 +223,183 @@ service cloud.firestore {
         allow delete: if isOwner(accountId);
       }
     }
+    // Lite observations use Firebase UID paths; no client-supplied ownership fields.
+    function allowedLite() {
+      return isAuthenticated() && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email == 'elbarros2012@gmail.com';
+    }
+    function isLiteOwner(uid) { return allowedLite() && request.auth.uid == uid; }
+    function linksLitePublication(data) {
+      let path = /databases/$(database)/documents/liteLyricsPublications/$(data.lastKey);
+      return !exists(path) && existsAfter(path)
+        && getAfter(path).data.reservedAt == request.time && getAfter(path).data.status == 'reserved';
+    }
+    match /liteObservedNowPlaying/{accountId} {
+      allow read: if isLiteOwner(accountId);
+      allow create: if isLiteOwner(accountId) && isValidObservedNow(request.resource.data);
+      allow update: if isLiteOwner(accountId) && isValidObservedNow(request.resource.data)
+        && request.time >= resource.data.updatedAt + duration.value(15, 's');
+      allow delete: if isLiteOwner(accountId);
+    }
+    match /liteObservedRecaps/{accountId} {
+      allow read: if isLiteOwner(accountId);
+      allow create, update: if isLiteOwner(accountId) && isValidRecap(request.resource.data);
+      allow delete: if isLiteOwner(accountId);
+      match /plays/{playId} {
+        allow read: if isLiteOwner(accountId)
+          && exists(/databases/$(database)/documents/liteObservedRecaps/$(accountId));
+        allow create: if isLiteOwner(accountId) && playId.matches('[a-f0-9]{64}')
+          && existsAfter(/databases/$(database)/documents/liteObservedRecaps/$(accountId))
+          && isValidObservedPlay(request.resource.data);
+        allow update: if isLiteOwner(accountId) && playId.matches('[a-f0-9]{64}')
+          && isValidObservedPlay(request.resource.data)
+          && request.resource.data.trackUri == resource.data.trackUri
+          && request.resource.data.playedAt == resource.data.playedAt
+          && request.resource.data.listenedMs >= resource.data.listenedMs
+          && request.resource.data.observedUntil >= resource.data.observedUntil;
+        allow delete: if isLiteOwner(accountId);
+      }
+    }
+    match /liteLyricsPublicationQuota/global {
+      allow read: if allowedLite();
+      allow create: if allowedLite() && isValidPublicationQuota(request.resource.data)
+        && request.resource.data.dayStart == request.time.date() && request.resource.data.count == 1
+        && request.resource.data.lastAt == request.time && request.resource.data.blockedUntil <= request.time
+        && linksLitePublication(request.resource.data);
+      allow update: if allowedLite() && isValidPublicationQuota(request.resource.data) && (
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['blockedUntil'])
+          && request.resource.data.blockedUntil > resource.data.blockedUntil
+          && request.resource.data.blockedUntil > request.time
+          && request.resource.data.blockedUntil <= request.time + duration.value(7, 'd'))
+        || (request.resource.data.dayStart == request.time.date()
+          && request.resource.data.lastAt == request.time
+          && request.time >= resource.data.lastAt + duration.value(5, 'm')
+          && request.time >= resource.data.blockedUntil
+          && request.resource.data.blockedUntil == resource.data.blockedUntil
+          && ((resource.data.dayStart == request.time.date() && request.resource.data.count == resource.data.count + 1)
+            || (resource.data.dayStart < request.time.date() && request.resource.data.count == 1))
+          && linksLitePublication(request.resource.data)));
+      allow delete: if false;
+    }
+    match /liteLyricsPublications/{key} {
+      allow read: if allowedLite() && key.matches('[a-f0-9]{64}');
+      allow create: if allowedLite() && key.matches('[a-f0-9]{64}') && isValidPublication(request.resource.data)
+        && request.resource.data.status == 'reserved' && request.resource.data.reservedAt == request.time
+        && !('finishedAt' in request.resource.data)
+        && getAfter(/databases/$(database)/documents/liteLyricsPublicationQuota/global).data.lastKey == key
+        && getAfter(/databases/$(database)/documents/liteLyricsPublicationQuota/global).data.lastAt == request.time;
+      allow update: if allowedLite() && key.matches('[a-f0-9]{64}') && isValidPublication(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'finishedAt'])
+        && resource.data.status == 'reserved' && request.resource.data.status in ['submitted', 'failed']
+        && request.resource.data.finishedAt == request.time;
+      allow delete: if false;
+    }
+    // Shared games (Group 2: Dois Lados, Cápsula de Som, Adivinha Quem Deu Play, Me Mostra Uma).
+    // Private answers live in per-author subcollections; partner reads require authoritative reveal or server-time gate.
+    function isValidTwoSidesRound(data) {
+      return data.keys().hasAll(['trackUri', 'trackTitle', 'trackArtist', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['trackUri', 'trackTitle', 'trackArtist', 'status', 'createdAt', 'updatedAt'])
+        && data.trackUri is string && data.trackUri.matches('spotify:track:[A-Za-z0-9]{22}')
+        && data.trackTitle is string && data.trackTitle.size() > 0 && data.trackTitle.size() <= 200
+        && data.trackArtist is string && data.trackArtist.size() <= 200
+        && data.status in ['DRAFT', 'WAITING_PARTNER', 'REVEALED', 'ARCHIVED']
+        && data.createdAt is timestamp && recent(data.updatedAt);
+    }
+    function isValidTwoSidesSubmission(data) {
+      return data.keys().hasAll(['startMs', 'endMs', 'note', 'updatedAt'])
+        && data.keys().hasOnly(['startMs', 'endMs', 'note', 'updatedAt'])
+        && data.startMs is int && data.startMs >= 0 && data.startMs <= 86400000
+        && data.endMs is int && data.endMs >= data.startMs && data.endMs <= 86400000
+        && data.note is string && data.note.size() <= 500
+        && recent(data.updatedAt);
+    }
+    match /twoSidesRounds/{roundId} {
+      allow read: if allowedGoogle() && roundId.matches('[A-Za-z0-9_-]{1,64}');
+      allow create: if allowedGoogle() && roundId.matches('[A-Za-z0-9_-]{1,64}')
+        && isValidTwoSidesRound(request.resource.data)
+        && request.resource.data.status in ['DRAFT', 'WAITING_PARTNER']
+        && recent(request.resource.data.createdAt);
+      allow update: if allowedGoogle() && roundId.matches('[A-Za-z0-9_-]{1,64}')
+        && isValidTwoSidesRound(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.trackUri == resource.data.trackUri
+        && (request.resource.data.status != 'REVEALED'
+          || (exists(/databases/$(database)/documents/twoSidesRounds/$(roundId)/submissions/31owpvi6woahif2uq4jcpu6q2r5m)
+            && exists(/databases/$(database)/documents/twoSidesRounds/$(roundId)/submissions/lyndsay000)));
+      allow delete: if false;
+      match /submissions/{accountId} {
+        allow read: if validAccount(accountId) && (isOwner(accountId)
+          || (allowedGoogle()
+            && get(/databases/$(database)/documents/twoSidesRounds/$(roundId)).data.status in ['REVEALED', 'ARCHIVED']));
+        allow create, update: if isOwner(accountId) && isValidTwoSidesSubmission(request.resource.data)
+          && get(/databases/$(database)/documents/twoSidesRounds/$(roundId)).data.status in ['DRAFT', 'WAITING_PARTNER'];
+        allow delete: if isOwner(accountId)
+          && get(/databases/$(database)/documents/twoSidesRounds/$(roundId)).data.status in ['DRAFT', 'WAITING_PARTNER'];
+      }
+    }
+    function isValidSoundCapsule(data) {
+      return data.keys().hasAll(['status', 'updatedAt'])
+        && data.keys().hasOnly(['status', 'agreedOpenAt', 'sealedAt', 'openedAt', 'updatedAt'])
+        && data.status in ['COLLECTING', 'AWAITING_DATE', 'SEALED', 'OPENED', 'ARCHIVED']
+        && (!('agreedOpenAt' in data) || data.agreedOpenAt is timestamp)
+        && (!('sealedAt' in data) || data.sealedAt is timestamp)
+        && (!('openedAt' in data) || data.openedAt is timestamp)
+        && recent(data.updatedAt);
+    }
+    function isValidCapsuleContribution(data) {
+      return data.keys().hasAll(['trackUri', 'trackTitle', 'trackArtist', 'note', 'proposedOpenAt', 'updatedAt'])
+        && data.keys().hasOnly(['trackUri', 'trackTitle', 'trackArtist', 'note', 'proposedOpenAt', 'updatedAt'])
+        && data.trackUri is string && data.trackUri.matches('spotify:track:[A-Za-z0-9]{22}')
+        && data.trackTitle is string && data.trackTitle.size() > 0 && data.trackTitle.size() <= 200
+        && data.trackArtist is string && data.trackArtist.size() <= 200
+        && data.note is string && data.note.size() <= 1000
+        && data.proposedOpenAt is timestamp && recent(data.updatedAt);
+    }
+    match /soundCapsules/{monthId} {
+      allow read: if allowedGoogle() && monthId.matches('20[0-9]{2}-(0[1-9]|1[0-2])');
+      allow create: if allowedGoogle() && monthId.matches('20[0-9]{2}-(0[1-9]|1[0-2])')
+        && isValidSoundCapsule(request.resource.data)
+        && request.resource.data.status in ['COLLECTING', 'AWAITING_DATE'];
+      allow update: if allowedGoogle() && monthId.matches('20[0-9]{2}-(0[1-9]|1[0-2])')
+        && isValidSoundCapsule(request.resource.data)
+        && (request.resource.data.status != 'OPENED'
+          || (resource.data.status == 'SEALED'
+            && 'agreedOpenAt' in resource.data
+            && request.time >= resource.data.agreedOpenAt));
+      allow delete: if false;
+      match /contributions/{accountId} {
+        allow read: if validAccount(accountId) && (isOwner(accountId)
+          || (allowedGoogle()
+            && get(/databases/$(database)/documents/soundCapsules/$(monthId)).data.status in ['OPENED', 'ARCHIVED']
+            && request.time >= get(/databases/$(database)/documents/soundCapsules/$(monthId)).data.agreedOpenAt));
+        allow create, update: if isOwner(accountId) && isValidCapsuleContribution(request.resource.data)
+          && get(/databases/$(database)/documents/soundCapsules/$(monthId)).data.status in ['COLLECTING', 'AWAITING_DATE'];
+        allow delete: if false;
+      }
+    }
+    match /guessPlayWeeks/{weekId} {
+      allow read: if allowedGoogle() && weekId.matches('20[0-9]{2}-W[0-5][0-9]');
+      allow create, update: if allowedGoogle() && weekId.matches('20[0-9]{2}-W[0-5][0-9]')
+        && request.resource.data.keys().hasAll(['payloadJson', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['payloadJson', 'updatedAt'])
+        && request.resource.data.payloadJson is string
+        && request.resource.data.payloadJson.size() >= 2
+        && request.resource.data.payloadJson.size() <= 20000
+        && recent(request.resource.data.updatedAt);
+      allow delete: if false;
+    }
+    match /showMeSessions/{sessionId} {
+      allow read: if allowedGoogle() && sessionId.matches('[A-Za-z0-9_-]{1,64}');
+      allow create, update: if allowedGoogle() && sessionId.matches('[A-Za-z0-9_-]{1,64}')
+        && request.resource.data.keys().hasAll(['payloadJson', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['payloadJson', 'updatedAt'])
+        && request.resource.data.payloadJson is string
+        && request.resource.data.payloadJson.size() >= 2
+        && request.resource.data.payloadJson.size() <= 20000
+        && recent(request.resource.data.updatedAt);
+      allow delete: if false;
+    }
     match /{document=**} { allow read, write: if false; }
   }
 }
