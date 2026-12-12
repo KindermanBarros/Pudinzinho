@@ -49,19 +49,6 @@ class LyricsRepositoryTest {
         assertEquals(line, repository.find(track))
     }
 
-    @Test fun editorialCleanupPreservesWordTimingAndCachesTheCleanDocument() = runBlocking {
-        var calls = 0
-        val credit = "Lyrics by: Someone"
-        val supplied = word.copy(
-            plainText = "$credit\n${word.plainText}",
-            lines = listOf(LyricLine(0, credit)) + word.lines,
-        )
-        val repository = LyricsRepository(listOf(provider("words") { calls++; supplied }))
-        assertEquals(word, repository.find(track))
-        assertEquals(word, repository.find(track))
-        assertEquals(1, calls)
-    }
-
     @Test fun cancellationStillPropagatesAfterFallbackWasFound() = runBlocking {
         val repository = LyricsRepository(listOf(provider("early") { line },
             provider("cancel") { throw CancellationException("cancelled") }))

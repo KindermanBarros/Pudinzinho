@@ -58,6 +58,10 @@ class AppContainer(
         .build()
     val resources = application.resources
     val preferences = PreferencesStore(application)
+    val queueSessions = com.kinderman.pudinzinho.data.spotify.QueueSessionStore(
+        application.getSharedPreferences("playback_sessions", Application.MODE_PRIVATE))
+    val gamesStore = com.kinderman.pudinzinho.data.games.GamesStore(
+        application.getSharedPreferences("shared_games", Application.MODE_PRIVATE))
     val auth = SpotifyAuth(SecureStore(application), http, spotifyClientId)
     val googleAuth = GoogleAuth(SecureStore(application, "firebase_session"), http,
         resources.getString(R.string.firebase_api_key), resources.getString(R.string.google_web_client_id))
