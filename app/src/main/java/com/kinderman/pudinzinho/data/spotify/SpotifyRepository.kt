@@ -99,6 +99,9 @@ class SpotifyRepository(
             canSkipNext = disallows?.optBoolean("skipping_next") != true,
             canSkipPrevious = disallows?.optBoolean("skipping_prev") != true,
             deviceId = device?.optString("id")?.takeIf(String::isNotBlank),
+            contextUri = it.optJSONObject("context")?.optString("uri")?.takeIf(String::isNotBlank),
+            shuffle = it.optBoolean("shuffle_state"),
+            repeatMode = it.optString("repeat_state", "off"),
         )
     }
 
@@ -113,6 +116,18 @@ class SpotifyRepository(
     suspend fun playPlaylistTrack(playlistUri: String, index: Int, deviceId: String? = null) {
         require(playlistUri.startsWith("spotify:playlist:") && index >= 0)
         startPlayback(playlistUri, deviceId, null, index)
+    }
+
+    suspend fun playContext(
+        contextUri: String,
+        offsetPosition: Int? = null,
+        startMs: Long = 0,
+        deviceId: String? = null,
+    ) {
+        require(contextUri.startsWith("spotify:") && !contextUri.startsWith("spotify:track:"))
+        require(offsetPosition == null || offsetPosition >= 0)
+        require(startMs >= 0)
+        startPlayback(contextUri, deviceId, startMs, offsetPosition)
     }
 
     private suspend fun startPlayback(uri: String, preferredDeviceId: String?, startMs: Long?, index: Int? = null) {
@@ -152,10 +167,79 @@ class SpotifyRepository(
     }
 
     /** Start a new ordered playback context; Spotify has no native queue reorder endpoint. */
-    suspend fun playSequence(uris: List<String>, deviceId: String? = null) {
+    suspend fun playSequence(uris: List<String>, deviceId: String? = null, startMs: Long = 0) {
         require(uris.isNotEmpty() && uris.size <= 100 && uris.all { SPOTIFY_TRACK_URI_REGEX.matches(it) })
-        val body = JSONObject().put("uris", JSONArray(uris)).toString().toRequestBody(JSON_MEDIA)
+        require(startMs >= 0)
+        val body = JSONObject().put("uris", JSONArray(uris)).put("position_ms", startMs)
+            .toString().toRequestBody(JSON_MEDIA)
         control("PUT", "me/player/play", deviceId?.let { mapOf("device_id" to it) }.orEmpty(), body)
+    }
+
+    suspend fun createPrivatePlaylist(name: String, description: String = ""): MusicPlaylist {
+        require(name.isNotBlank() && name.length <= 100)
+        val body = JSONObject()
+            .put("name", name)
+            .put("public", false)
+            .put("description", description)
+            .toString().toRequestBody(JSON_MEDIA)
+        val created = JSONObject(send("POST", "me/playlists", body = body) ?: "{}")
+        return MusicPlaylist(
+            id = created.getString("id"),
+            uri = created.getString("uri"),
+            name = created.optString("name", name),
+            imageUrl = created.optJSONArray("images")?.optJSONObject(0)?.optString("url"),
+            collaborative = created.optBoolean("collaborative"),
+            owner = created.optJSONObject("owner")?.optString("display_name").orEmpty(),
+        )
+    }
+
+    /** Replace all items in an owned playlist using documented 100-URI batches. */
+    suspend fun replacePlaylistTracks(playlistId: String, uris: List<String>) {
+        require(PLAYLIST_ID_REGEX.matches(playlistId))
+        require(uris.all { SPOTIFY_TRACK_URI_REGEX.matches(it) })
+        val chunks = if (uris.isEmpty()) listOf(emptyList()) else uris.chunked(100)
+        chunks.forEachIndexed { index, batch ->
+            val body = JSONObject().put("uris", JSONArray(batch)).toString().toRequestBody(JSON_MEDIA)
+            send(if (index == 0) "PUT" else "POST", "playlists/$playlistId/items", body = body)
+        }
+    }
+
+    /** Materialize playlist or album tracks for automatic queue hydration, bounded to [limit]. */
+    suspend fun contextTracks(contextUri: String, limit: Int = 500): Pair<String?, List<MusicTrack>>? {
+        require(limit in 1..10_000)
+        if (contextUri.startsWith("spotify:playlist:")) {
+            val playlistId = contextUri.removePrefix("spotify:playlist:")
+            if (!PLAYLIST_ID_REGEX.matches(playlistId)) return null
+            val result = mutableListOf<MusicTrack>()
+            var cursor: String? = null
+            val seen = mutableSetOf<String>()
+            while (result.size < limit) {
+                val page = tracks(MusicCollection.Playlist, cursor, playlistId = playlistId)
+                result += page.tracks
+                cursor = page.nextCursor
+                if (cursor == null || !seen.add(cursor)) break
+            }
+            return null to result.take(limit)
+        }
+        if (contextUri.startsWith("spotify:album:")) {
+            val albumId = contextUri.removePrefix("spotify:album:")
+            if (!PLAYLIST_ID_REGEX.matches(albumId)) return null
+            val album = getOptional("albums/$albumId") ?: return null
+            val albumName = album.optString("name").takeIf(String::isNotBlank)
+            val imageUrl = album.optJSONArray("images")?.optJSONObject(0)?.optString("url")
+            val result = mutableListOf<MusicTrack>()
+            var page = album.optJSONObject("tracks")
+            var offset = 0
+            while (page != null && result.size < limit) {
+                val items = page.optJSONArray("items")?.objects().orEmpty()
+                result += items.mapNotNull { parseSimplifiedTrack(it, albumName.orEmpty(), imageUrl) }
+                if (page.isNull("next") || items.isEmpty()) break
+                offset += items.size
+                page = getOptional("albums/$albumId/tracks", mapOf("limit" to "50", "offset" to offset.toString()))
+            }
+            return albumName to result.take(limit)
+        }
+        return null
     }
 
     suspend fun allSavedTracks(): List<MusicTrack> {
@@ -307,6 +391,43 @@ class SpotifyRepository(
     suspend fun search(query: String): List<MusicTrack> =
         tracks(MusicCollection.Search, query = query).tracks
 
+    suspend fun searchCatalogue(query: String): CatalogueSearchResult {
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) return CatalogueSearchResult()
+        val response = get(
+            "search",
+            mapOf("q" to trimmed, "type" to "track,album,artist", "limit" to "10"),
+        )
+        val trackPage = response.optJSONObject("tracks")
+        val tracks = trackPage?.optJSONArray("items")?.objects().orEmpty().mapNotNull(::parseTrack)
+        val nextTrackCursor = if (trackPage != null && !trackPage.isNull("next") && tracks.isNotEmpty()) {
+            tracks.size.toString()
+        } else null
+        val albums = response.optJSONObject("albums")?.optJSONArray("items")?.objects().orEmpty()
+            .mapNotNull(::parseAlbum)
+        val artists = response.optJSONObject("artists")?.optJSONArray("items")?.objects().orEmpty()
+            .mapNotNull(::parseArtist)
+        return CatalogueSearchResult(tracks, albums, artists, nextTrackCursor)
+    }
+
+    suspend fun savedAlbums(limit: Int = 50): List<MusicAlbum> {
+        val page = get("me/albums", mapOf("limit" to limit.coerceIn(1, 50).toString()))
+        return page.optJSONArray("items")?.objects().orEmpty()
+            .mapNotNull { it.optJSONObject("album")?.let(::parseAlbum) }
+    }
+
+    suspend fun followedArtists(limit: Int = 50): List<MusicArtist> {
+        val page = get("me/following", mapOf("type" to "artist", "limit" to limit.coerceIn(1, 50).toString()))
+        return page.optJSONObject("artists")?.optJSONArray("items")?.objects().orEmpty()
+            .mapNotNull(::parseArtist)
+    }
+
+    suspend fun artistTopTracks(artistId: String): List<MusicTrack> {
+        require(PLAYLIST_ID_REGEX.matches(artistId)) { "Artista inválido." }
+        val response = get("artists/$artistId/top-tracks")
+        return response.optJSONArray("tracks")?.objects().orEmpty().mapNotNull(::parseTrack)
+    }
+
     suspend fun playlists(): List<MusicPlaylist> {
         val result = mutableListOf<MusicPlaylist>()
         var offset = 0
@@ -333,7 +454,7 @@ class SpotifyRepository(
         getOptional(path, parameters) ?: JSONObject()
 
     private suspend fun getOptional(path: String, parameters: Map<String, String> = emptyMap()): JSONObject? {
-        val cacheable = path != "me/player" && path != "me/player/currently-playing"
+        val cacheable = !path.startsWith("me/player")
         val cacheKey = if (cacheable) "$path?${parameters.entries.sortedBy { it.key }.joinToString("&") { "${it.key}=${it.value}" }}" else null
         if (cacheKey != null) {
             val now = elapsedRealtime()
@@ -421,9 +542,49 @@ class SpotifyRepository(
         )
     }
 
+    private fun parseSimplifiedTrack(item: JSONObject, albumName: String, imageUrl: String?): MusicTrack? {
+        if (item.optString("type", "track") != "track" || item.optBoolean("is_local") ||
+            (item.has("is_playable") && !item.optBoolean("is_playable"))
+        ) return null
+        val uri = item.optString("uri").takeIf { it.startsWith("spotify:track:") } ?: return null
+        return MusicTrack(
+            uri = uri,
+            title = item.optString("name"),
+            artist = (item.optJSONArray("artists") ?: JSONArray()).objects().joinToString(", ") { it.getString("name") },
+            album = albumName,
+            durationMs = item.optLong("duration_ms").coerceAtLeast(0),
+            imageUrl = imageUrl,
+        )
+    }
+
+    private fun parseAlbum(item: JSONObject): MusicAlbum? {
+        val id = item.optString("id").takeIf { PLAYLIST_ID_REGEX.matches(it) } ?: return null
+        val uri = item.optString("uri").takeIf { it.startsWith("spotify:album:") } ?: return null
+        return MusicAlbum(
+            id = id,
+            uri = uri,
+            name = item.optString("name"),
+            artist = (item.optJSONArray("artists") ?: JSONArray()).objects().joinToString(", ") { it.optString("name") },
+            imageUrl = item.optJSONArray("images")?.optJSONObject(0)?.optString("url"),
+            totalTracks = item.optInt("total_tracks", 0).coerceAtLeast(0),
+        )
+    }
+
+    private fun parseArtist(item: JSONObject): MusicArtist? {
+        val id = item.optString("id").takeIf { PLAYLIST_ID_REGEX.matches(it) } ?: return null
+        val uri = item.optString("uri").takeIf { it.startsWith("spotify:artist:") } ?: return null
+        return MusicArtist(
+            id = id,
+            uri = uri,
+            name = item.optString("name"),
+            imageUrl = item.optJSONArray("images")?.optJSONObject(0)?.optString("url"),
+        )
+    }
+
     private companion object {
         val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
         val EMPTY_BODY = ByteArray(0).toRequestBody(null)
+        val PLAYLIST_ID_REGEX = Regex("[A-Za-z0-9]{22}")
     }
 }
 

@@ -4,6 +4,84 @@ import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebas
 import { doc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, collection, query, where, Timestamp, writeBatch, serverTimestamp } from 'firebase/firestore';
 import assert from 'node:assert/strict';
 
+const brotherEmail = 'elbarros2012@gmail.com';
+const liteUser = (uid = 'brother-uid', email = brotherEmail, verified = true, provider = 'google.com') =>
+  environment.authenticatedContext(uid, { email, email_verified: verified,
+    firebase: { sign_in_provider: provider } }).firestore();
+const liteRoot = (db, uid = 'brother-uid') => doc(db, `liteObservedRecaps/${uid}`);
+const litePlay = (db, uid = 'brother-uid') => doc(db, `liteObservedRecaps/${uid}/plays/${'a'.repeat(64)}`);
+async function seedLite(db, patch = {}, uid = 'brother-uid') {
+  const batch = writeBatch(db);
+  batch.set(liteRoot(db, uid), { updatedAt: serverTimestamp() });
+  batch.set(litePlay(db, uid), { ...sdkPlay(), ...patch });
+  return batch.commit();
+}
+
+test('Lite sync reads and queries only the verified user UID, retaining SDK timing validation', async () => {
+  const db = liteUser();
+  await assertSucceeds(seedLite(db));
+  await assertSucceeds(getDoc(liteRoot(db)));
+  await assertSucceeds(getDoc(litePlay(db)));
+  await assertSucceeds(getDocs(query(collection(db, 'liteObservedRecaps/brother-uid/plays'),
+    where('recordedAt', '>=', Timestamp.fromMillis(0)))));
+  await assertSucceeds(updateDoc(litePlay(db), { listenedMs: 800,
+    observedUntil: Timestamp.now(), recordedAt: serverTimestamp() }));
+  for (const patch of [{ listenedMs: -1 }, { listenedMs: 100 }, { title: 'x'.repeat(201) },
+    { durationMs: 'wrong' }, { ownerUid: 'other' }, { playedAt: Timestamp.now() },
+    { observedUntil: Timestamp.fromMillis(Date.now() + 86400000) }]) {
+    await assertFails(updateDoc(litePlay(db), { ...patch, recordedAt: serverTimestamp() }));
+  }
+  for (const patch of [{ album: 5 }, { extra: true }, { artistsJson: 'x'.repeat(6001) },
+    { recordedAt: Timestamp.fromMillis(0) }]) await assertFails(seedLite(db, patch));
+  await assertFails(setDoc(liteRoot(db), { updatedAt: serverTimestamp(), admin: true }));
+  await assertFails(setDoc(litePlay(db), { title: 'missing required fields' }));
+  await assertFails(getDocs(collection(db, 'liteObservedRecaps')));
+  await assertSucceeds(deleteDoc(litePlay(db)));
+  await assertSucceeds(deleteDoc(liteRoot(db)));
+  await assertFails(getDoc(litePlay(db)));
+});
+
+test('Lite rejects anonymous, unverified, wrong provider, original users and other UIDs', async () => {
+  await assertSucceeds(seedLite(liteUser()));
+  for (const denied of [environment.unauthenticatedContext().firestore(),
+    liteUser('brother-uid', brotherEmail, false), liteUser('brother-uid', brotherEmail, true, 'password'),
+    liteUser('other-uid'), liteUser('brother-uid', 'someone@gmail.com'), liteUser('brother-uid', 'diretoria@iontechmanaus.com.br'),
+    account('kindbarros@gmail.com'), account('lyndsaym49@gmail.com')]) {
+    await assertFails(getDoc(liteRoot(denied)));
+    await assertFails(getDoc(litePlay(denied)));
+    await assertFails(seedLite(denied));
+    await assertFails(deleteDoc(litePlay(denied)));
+  }
+  await assertFails(seedLite(liteUser(), {}, 'another-user'));
+});
+
+test('Lite identity cannot access any base collection, even by knowing original Spotify IDs', async () => {
+  const db = liteUser();
+  for (const path of [`recaps/${kinderman}`, `recaps/${lyndsay}`, `observedRecaps/${kinderman}`,
+    `observedRecaps/${kinderman}/plays/${'a'.repeat(64)}`, `observedNowPlaying/${kinderman}`,
+    `lastPlayed/${kinderman}`, `sharedLikes/${kinderman}/parts/manifest`,
+    'lyricsPublicationQuota/global', `lyricsPublications/${'a'.repeat(64)}`]) {
+    await assertFails(getDoc(doc(db, path)));
+    await assertFails(setDoc(doc(db, path), { updatedAt: serverTimestamp() }));
+    await assertFails(deleteDoc(doc(db, path)));
+  }
+});
+
+test('Lite now playing is private with strict schema, position bounds and update throttling', async () => {
+  const db = liteUser();
+  const ref = doc(db, 'liteObservedNowPlaying/brother-uid');
+  const data = { trackUri: `spotify:track:${'a'.repeat(22)}`, title: 'Song', artist: 'Artist',
+    album: 'Album', observedAt: Timestamp.now(), updatedAt: serverTimestamp(), durationMs: 60000,
+    positionMs: 1000, playing: true };
+  await assertFails(setDoc(ref, { ...data, positionMs: 60001 }));
+  await assertFails(setDoc(ref, { ...data, email: brotherEmail }));
+  await assertSucceeds(setDoc(ref, data));
+  await assertSucceeds(getDoc(ref));
+  await assertFails(updateDoc(ref, { positionMs: 2000, updatedAt: serverTimestamp() }));
+  await assertFails(getDoc(doc(liteUser('other-uid'), 'liteObservedNowPlaying/brother-uid')));
+  await assertSucceeds(deleteDoc(ref));
+});
+
 const sdkPlayRef = db => doc(db, `observedRecaps/${kinderman}/plays/${'a'.repeat(64)}`);
 function sdkPlay() {
   return { ...play(), playedAt: Timestamp.fromMillis(Date.now() - 1000), recordedAt: serverTimestamp(),
@@ -352,4 +430,53 @@ test('REST commit and paginated query match the Android client contract', async 
   const documents = (await response.json()).filter(row => row.document);
   assert.equal(documents.length, 1);
   assert.equal(documents[0].document.name, name);
+});
+
+test('twoSidesRounds keeps submissions private until both submit and blocks premature reveal', async () => {
+  const first = account('kindbarros@gmail.com');
+  const second = account('lyndsaym49@gmail.com');
+  const outsider = account('other@gmail.com');
+  const roundRef = db => doc(db, 'twoSidesRounds/round-1');
+  const subRef = (db, id) => doc(db, `twoSidesRounds/round-1/submissions/${id}`);
+  const now = Timestamp.now();
+  await assertSucceeds(setDoc(roundRef(first), {
+    trackUri: `spotify:track:${'a'.repeat(22)}`, trackTitle: 'No One Noticed', trackArtist: 'The Marías',
+    status: 'WAITING_PARTNER', createdAt: now, updatedAt: now,
+  }));
+  await assertSucceeds(setDoc(subRef(first, kinderman), {
+    startMs: 30000, endMs: 60000, note: 'Meu trecho', updatedAt: now,
+  }));
+  // Partner cannot peek before reveal and cannot force REVEALED without submitting
+  await assertFails(getDoc(subRef(second, kinderman)));
+  await assertFails(getDoc(subRef(outsider, kinderman)));
+  await assertFails(updateDoc(roundRef(second), { status: 'REVEALED', updatedAt: Timestamp.now() }));
+  // After second submits, both can reveal and read each other's submission
+  await assertSucceeds(setDoc(subRef(second, lyndsay), {
+    startMs: 45000, endMs: 90000, note: 'Meu também', updatedAt: Timestamp.now(),
+  }));
+  await assertSucceeds(updateDoc(roundRef(second), { status: 'REVEALED', updatedAt: Timestamp.now() }));
+  await assertSucceeds(getDoc(subRef(second, kinderman)));
+  await assertSucceeds(getDoc(subRef(first, lyndsay)));
+  await assertFails(deleteDoc(subRef(first, kinderman)));
+});
+
+test('soundCapsules enforces server-time opening gate', async () => {
+  const first = account('kindbarros@gmail.com');
+  const second = account('lyndsaym49@gmail.com');
+  const capRef = db => doc(db, 'soundCapsules/2026-12');
+  const contribRef = (db, id) => doc(db, `soundCapsules/2026-12/contributions/${id}`);
+  const now = Timestamp.now();
+  const future = Timestamp.fromMillis(Date.now() + 86400000);
+  await assertSucceeds(setDoc(capRef(first), { status: 'COLLECTING', updatedAt: now }));
+  await assertSucceeds(setDoc(contribRef(first, kinderman), {
+    trackUri: `spotify:track:${'a'.repeat(22)}`, trackTitle: 'Track', trackArtist: 'Artist',
+    note: 'Para o futuro', proposedOpenAt: future, updatedAt: now,
+  }));
+  await assertFails(getDoc(contribRef(second, kinderman)));
+  await assertSucceeds(updateDoc(capRef(first), {
+    status: 'SEALED', agreedOpenAt: future, sealedAt: now, updatedAt: Timestamp.now(),
+  }));
+  await assertFails(updateDoc(capRef(second), {
+    status: 'OPENED', openedAt: Timestamp.now(), updatedAt: Timestamp.now(),
+  }));
 });
