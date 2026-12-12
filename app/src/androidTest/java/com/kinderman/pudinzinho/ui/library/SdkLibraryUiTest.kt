@@ -17,6 +17,19 @@ import org.junit.Test
 class SdkLibraryUiTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun queueOpensTheUnifiedEditorWithoutRequiringWebLogin() {
+        var opened = false
+        var browsedWeb = false
+        compose.setContent { PudinzinhoTheme { Surface {
+            SdkLibraryScreen(AppUiState(), false, {}, { _, _ -> }, {}, {}, {},
+                browseWeb = { source ->
+                    if (source == com.kinderman.pudinzinho.data.spotify.MusicCollection.Queue) opened = true
+                }, webContent = { browsedWeb = true })
+        } } }
+        compose.onNodeWithText("Fila").performScrollTo().assertIsEnabled().performClick()
+        compose.runOnIdle { assertTrue(opened); assertFalse(browsedWeb) }
+    }
+
     @Test fun localMusicCanBeFilteredAndPlayedWithoutAnyAccountOrSdkRead() {
         val song = ListeningPlay("spotify:track:${"a".repeat(22)}", "Our song", listOf("Artist"), 1000, 60_000)
         var played: String? = null

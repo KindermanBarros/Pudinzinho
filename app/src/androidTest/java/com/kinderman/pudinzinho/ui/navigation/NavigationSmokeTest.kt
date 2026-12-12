@@ -27,12 +27,12 @@ class NavigationSmokeTest {
 
     @Test fun navigationUsesIconsWithoutVisibleLabels() {
         compose.onNodeWithContentDescription("Início").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Descobrir").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Nós duas").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Nossa Trilha").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Nossos Jogos").assertIsDisplayed()
         compose.onNodeWithContentDescription("Lembranças").assertIsDisplayed()
         compose.onNodeWithText("Início").assertDoesNotExist()
-        compose.onNodeWithText("Descobrir").assertDoesNotExist()
-        compose.onNodeWithText("Nós duas").assertDoesNotExist()
+        compose.onNodeWithText("Nossa Trilha").assertDoesNotExist()
+        compose.onNodeWithText("Nossos Jogos").assertDoesNotExist()
         compose.onNodeWithText("Lembranças").assertDoesNotExist()
         androidx.test.platform.io.PlatformTestStorageRegistry.getInstance()
             .openOutputFile("screenshots/navigation-icons.png").use { output ->

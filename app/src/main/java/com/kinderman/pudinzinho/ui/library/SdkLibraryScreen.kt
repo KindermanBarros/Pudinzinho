@@ -73,7 +73,7 @@ fun SdkLibraryScreen(
     connect: () -> Unit,
     webLibrary: () -> Unit,
     addQueue: (MusicTrack) -> Unit = {},
-    addSequence: (MusicTrack) -> Unit = {},
+    playNext: (MusicTrack) -> Unit = {},
     backContent: () -> Unit = {},
     browseWeb: (MusicCollection) -> Unit = {},
     webContent: @Composable () -> Unit = {},
@@ -99,8 +99,9 @@ fun SdkLibraryScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 val webChip: @Composable (MusicCollection) -> Unit = { source ->
-                    FilterChip(selected = tab == 3 && state.collection == source, enabled = apiAvailable,
-                        onClick = { browseWeb(source); tab = 3 },
+                    FilterChip(selected = tab == 3 && state.collection == source,
+                        enabled = apiAvailable || source == MusicCollection.Queue,
+                        onClick = { browseWeb(source); if (source != MusicCollection.Queue) tab = 3 },
                         label = { Text(source.label) })
                 }
                 webChip(MusicCollection.Search)
@@ -152,7 +153,7 @@ fun SdkLibraryScreen(
                 val track = MusicTrack(item.trackUri, item.title, item.artists.joinToString(", "), item.album,
                     item.durationMs, state.sdkListening.artwork[item.trackUri])
                 TrackCard(track, state.darkMode, onPlay = { play(track.uri) },
-                    onAddQueue = { addQueue(track) }, onAddSequence = { addSequence(track) },
+                    onAddQueue = { addQueue(track) }, onPlayNext = { playNext(track) },
                     onShare = { MusicSharing.shareTrack(context, track, scope) },
                     subtitle = stringResource(R.string.sdk_track_plays, count))
             }

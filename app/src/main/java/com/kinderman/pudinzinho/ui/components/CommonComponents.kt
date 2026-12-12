@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -76,6 +77,7 @@ fun MiniPlayer(
     previous: () -> Unit = {},
     canSkipNext: Boolean = canControl,
     canSkipPrevious: Boolean = canControl,
+    openQueue: () -> Unit = {},
     open: () -> Unit,
 ) {
     val sheen = MaterialTheme.colorScheme.onSurface
@@ -117,6 +119,10 @@ fun MiniPlayer(
                     if (state.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
                     if (state.paused) "Reproduzir" else "Pausar",
                 )
+            }
+            IconButton(onClick = openQueue) {
+                Icon(Icons.AutoMirrored.Rounded.QueueMusic, androidx.compose.ui.res.stringResource(
+                    com.kinderman.pudinzinho.R.string.queue_open))
             }
         }
     }

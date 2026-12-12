@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,6 +22,10 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +42,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.ui.res.stringResource
+import com.kinderman.pudinzinho.R
+import com.kinderman.pudinzinho.ui.library.QueueActions
+import com.kinderman.pudinzinho.ui.library.QueueEditor
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -55,7 +64,10 @@ import androidx.navigation3.ui.NavDisplay
 import com.kinderman.pudinzinho.data.spotify.MusicCollection
 import com.kinderman.pudinzinho.ui.components.MessageBanner
 import com.kinderman.pudinzinho.ui.components.MiniPlayer
+import com.kinderman.pudinzinho.ui.games.GamesActions
+import com.kinderman.pudinzinho.ui.games.GamesScreen
 import com.kinderman.pudinzinho.ui.home.HomeScreen
+import com.kinderman.pudinzinho.ui.library.CollectionDetailScreen
 import com.kinderman.pudinzinho.ui.library.PlaylistTracksScreen
 import com.kinderman.pudinzinho.ui.library.SearchScreen
 import com.kinderman.pudinzinho.ui.library.TogetherScreen
@@ -70,18 +82,19 @@ import com.kinderman.pudinzinho.ui.theme.rememberAlbumVisuals
 import kotlinx.serialization.Serializable
 
 @Serializable
-enum class Screen : NavKey { Home, Search, WebLibrary, Together, Memories, Player, Settings, Playlist }
+enum class Screen : NavKey { Home, Search, WebLibrary, Together, Games, Memories, Player, Settings, Playlist, Album, Artist }
 
 private data class Tab(val screen: Screen, val label: String, val icon: ImageVector)
 
 private val tabs = listOf(
     Tab(Screen.Home, "Início", Icons.Rounded.FavoriteBorder),
-    Tab(Screen.Search, "Descobrir", Icons.Rounded.Search),
-    Tab(Screen.Together, "Nós duas", Icons.Rounded.LibraryMusic),
+    Tab(Screen.Search, "Nossa Trilha", Icons.Rounded.LibraryMusic),
+    Tab(Screen.Games, "Nossos Jogos", Icons.Rounded.SportsEsports),
     Tab(Screen.Memories, "Lembranças", Icons.Rounded.AutoAwesome),
 )
 
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 fun PudinzinhoApp(model: PudinzinhoViewModel) {
     val state by model.state.collectAsStateWithLifecycle()
     val playback by model.playback.collectAsStateWithLifecycle()
@@ -118,6 +131,19 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
 
     val visuals = rememberAlbumVisuals(playback, state.darkMode)
     PudinzinhoTheme(state.darkMode, palette = visuals.palette.takeIf { visuals.artwork != null }) {
+        if (state.queueVisible) ModalBottomSheet(onDismissRequest = model::closeQueue) {
+            QueueEditor(state, playback.track, QueueActions(
+                move = model::moveQueueEntry, remove = model::removeQueueEntries,
+                undo = model::undoQueueEdit, clear = model::clearUpcomingQueue,
+                shuffle = model::shuffleUpcomingQueue, restore = model::restoreQueueOrder,
+                play = model::resumeQueue, retry = model::retryQueueSync,
+                jump = model::jumpToQueueEntry,
+                addCurrent = { playback.track?.let(model::addToQueue) },
+                addNext = { playback.track?.let(model::playNextInQueue) },
+                discard = model::discardQueueEdits,
+                savePlaylist = model::saveQueueAsPlaylist,
+            ), Modifier.fillMaxHeight(0.85f))
+        }
         val displayPlayback = playback.copy(cover = visuals.artwork ?: playback.cover)
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onSurface) {
             key(state.darkMode) {
@@ -157,7 +183,7 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                     Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    if (current == Screen.Settings || current == Screen.Playlist) {
+                                    if (current in setOf(Screen.Settings, Screen.Playlist, Screen.Album, Screen.Artist, Screen.Together)) {
                                         IconButton(onClick = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) }) {
                                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Voltar")
                                         }
@@ -170,6 +196,9 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                     )
                                     IconButton(onClick = { navigate(Screen.Settings) }) {
                                         Icon(Icons.Rounded.Settings, "Configurações")
+                                    }
+                                    IconButton(onClick = model::openQueue) {
+                                        Icon(Icons.AutoMirrored.Rounded.QueueMusic, stringResource(R.string.queue_open))
                                     }
                                 }
                             }
@@ -188,6 +217,7 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                             else state.canControlWebPlayback && state.canWebSkipNext,
                                         canSkipPrevious = if (playback.connected) playback.canSkipPrevious
                                             else state.canControlWebPlayback && state.canWebSkipPrevious,
+                                        openQueue = model::openQueue,
                                     ) { navigate(Screen.Player) }
                                 }
                                 if (!wide) {
@@ -257,7 +287,7 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                                 { uri -> model.play(uri); navigate(Screen.Player) },
                                                 model::loadSdkContent, model::playSdkContent, model::reconnect,
                                                 login,
-                                                model::addToQueue, model::addToSequence,
+                                                model::addToQueue, model::playNextInQueue,
                                                 backContent = model::backSdkContent,
                                                 browseWeb = model::browse,
                                                 artwork = model::sdkContentArtwork,
@@ -271,12 +301,22 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                                 model::retryTracks,
                                                 model::showSharedLikes,
                                                 model::addToQueue,
-                                                model::addToSequence,
-                                                model::moveSequence,
-                                                model::removeSequence,
-                                                model::copyNativeQueue,
-                                                model::playSequence,
+                                                model::playNextInQueue,
                                                 embedded = true,
+                                                searchDebounced = { q -> model.search(q, debounceMs = 350L) },
+                                                filterChange = model::setLibraryFilter,
+                                                sortChange = model::setLibrarySort,
+                                                openAlbum = { album -> model.openAlbum(album); navigate(Screen.Album) },
+                                                openArtist = { artist -> model.openArtist(artist); navigate(Screen.Artist) },
+                                                shuffleCollection = { tracks, label ->
+                                                    model.playCollectionTracks(tracks, 0, label, shuffle = true)
+                                                    navigate(Screen.Player)
+                                                },
+                                                enqueueCollection = model::enqueueCollectionTracks,
+                                                playMemoriesDiscovery = {
+                                                    model.playMemoriesDiscovery()
+                                                    navigate(Screen.Player)
+                                                },
                                             ) },
                                             )
                                             Screen.Together -> TogetherScreen(
@@ -289,14 +329,86 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                                 model.openPlaylist(it)
                                                 navigate(Screen.Playlist)
                                             }
+                                            Screen.Games -> GamesScreen(
+                                                state = state,
+                                                nowPlaying = displayPlayback.track,
+                                                actions = GamesActions(
+                                                    searchTracks = model::searchGamePicker,
+                                                    submitTwoSides = model::submitTwoSidesMoment,
+                                                    withdrawTwoSides = model::withdrawTwoSides,
+                                                    archiveTwoSides = model::archiveTwoSides,
+                                                    contributeCapsule = model::contributeSoundCapsule,
+                                                    openCapsule = model::openSoundCapsule,
+                                                    createGuessQuestion = model::createManualGuessQuestion,
+                                                    answerGuess = model::answerGuessQuestion,
+                                                    startShowMe = model::startShowMeSession,
+                                                    answerShowMe = model::answerShowMePrompt,
+                                                    voteSkipShowMe = model::voteSkipShowMePrompt,
+                                                ),
+                                            )
                                             Screen.Playlist -> PlaylistTracksScreen(
                                                 state,
                                                 { uri -> model.playPlaylistTrack(uri); navigate(Screen.Player) },
                                                 model::moreTracks,
                                                 model::retryTracks,
                                                 model::addToQueue,
-                                                model::addToSequence,
+                                                model::playNextInQueue,
+                                                filterChange = model::setLibraryFilter,
+                                                sortChange = model::setLibrarySort,
+                                                playAll = { tracks, label, uri, shuffle ->
+                                                    model.playCollectionTracks(tracks, 0, label, uri, shuffle)
+                                                    navigate(Screen.Player)
+                                                },
+                                                enqueueAll = model::enqueueCollectionTracks,
                                             )
+                                            Screen.Album -> {
+                                                val album = state.selectedAlbum
+                                                CollectionDetailScreen(
+                                                    title = album?.name ?: stringResource(R.string.library_albums_section),
+                                                    subtitle = album?.artist.orEmpty(),
+                                                    imageUrl = album?.imageUrl,
+                                                    contextUri = album?.uri,
+                                                    tracks = state.detailTracks,
+                                                    loading = state.detailLoading,
+                                                    error = state.detailError,
+                                                    filter = state.libraryFilter,
+                                                    sort = state.librarySort,
+                                                    onFilterChange = model::setLibraryFilter,
+                                                    onSortChange = model::setLibrarySort,
+                                                    onPlayTrack = { tracks, idx, label, uri, shuffle ->
+                                                        model.playCollectionTracks(tracks, idx, label, uri, shuffle)
+                                                        navigate(Screen.Player)
+                                                    },
+                                                    onEnqueueAll = model::enqueueCollectionTracks,
+                                                    onAddQueue = model::addToQueue,
+                                                    onPlayNext = model::playNextInQueue,
+                                                    onRetry = { album?.let(model::openAlbum) },
+                                                )
+                                            }
+                                            Screen.Artist -> {
+                                                val artist = state.selectedArtist
+                                                CollectionDetailScreen(
+                                                    title = artist?.name ?: stringResource(R.string.library_artists_section),
+                                                    subtitle = stringResource(R.string.library_artist_top),
+                                                    imageUrl = artist?.imageUrl,
+                                                    contextUri = null,
+                                                    tracks = state.detailTracks,
+                                                    loading = state.detailLoading,
+                                                    error = state.detailError,
+                                                    filter = state.libraryFilter,
+                                                    sort = state.librarySort,
+                                                    onFilterChange = model::setLibraryFilter,
+                                                    onSortChange = model::setLibrarySort,
+                                                    onPlayTrack = { tracks, idx, label, uri, shuffle ->
+                                                        model.playCollectionTracks(tracks, idx, label, uri, shuffle)
+                                                        navigate(Screen.Player)
+                                                    },
+                                                    onEnqueueAll = model::enqueueCollectionTracks,
+                                                    onAddQueue = model::addToQueue,
+                                                    onPlayNext = model::playNextInQueue,
+                                                    onRetry = { artist?.let(model::openArtist) },
+                                                )
+                                            }
                                             Screen.Memories -> MemoriesScreen { entry -> model.playFromPosition(entry) }
                                             Screen.Player -> {
                                                 val position by model.position.collectAsStateWithLifecycle()
@@ -316,6 +428,8 @@ fun PudinzinhoApp(model: PudinzinhoViewModel) {
                                                     openSettings = { navigate(Screen.Settings) },
                                                     addLyrics = model::beginLyricsContribution,
                                                     audioProfile = audioProfile,
+                                                    translateLyrics = model::translateLyrics,
+                                                    openQueue = model::openQueue,
                                                 )
                                                 state.contribution?.let {
                                                     LyricsContributionDialog(it, model::editLyricsContribution,
