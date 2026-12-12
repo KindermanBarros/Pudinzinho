@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Button
@@ -116,6 +117,7 @@ fun PlayerScreen(
     addLyrics: () -> Unit = {},
     audioProfile: AudioPipelineProfile = AudioPipelineProfile(),
     translateLyrics: (Boolean) -> Unit = {},
+    openQueue: () -> Unit = {},
 ) {
     val track = playback.track
     if (track == null) {
@@ -201,6 +203,9 @@ fun PlayerScreen(
                     if (pagerState.currentPage == 1) state.copy(lyrics = state.translatedLyrics) else state,
                     playback, positionMs, compact = true,
                 )
+                IconButton(onClick = openQueue, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.AutoMirrored.Rounded.QueueMusic, stringResource(R.string.queue_open))
+                }
                 IconButton(onClick = addLyrics, modifier = Modifier.size(40.dp)) {
                     Icon(Icons.Rounded.EditNote, stringResource(R.string.lyrics_contribution_add), Modifier.size(20.dp))
                 }
