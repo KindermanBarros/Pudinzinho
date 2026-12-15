@@ -18,7 +18,7 @@ class SdkSessionTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val app = instrumentation.targetContext.applicationContext as Application
         val store = SecureStore(app)
-        val container = AppContainer(app)
+        val container = AppContainer(app, enableStatisticsJobs = false)
         val track = MusicTrack("spotify:track:${"a".repeat(22)}", "Song", "Artist", "Album", 60_000)
         store.write("token", JSONObject().put("access_token", "expired-fixture")
             .put("expires_at", 0).put("partner_id", Couple.kinderman.spotifyId)

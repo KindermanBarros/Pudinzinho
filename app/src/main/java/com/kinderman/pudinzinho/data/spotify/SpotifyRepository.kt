@@ -38,7 +38,7 @@ class SpotifyRepository(
         val items = get("me/player/recently-played", mapOf(
             "limit" to "50", "after" to afterMs.coerceAtLeast(0).toString(),
         )).optJSONArray("items") ?: return emptyList()
-        return (0 until items.length()).mapNotNull { index ->
+        return (0 until items.length().coerceAtMost(50)).mapNotNull { index ->
             val item = items.optJSONObject(index) ?: return@mapNotNull null
             val rawTrack = item.optJSONObject("track") ?: return@mapNotNull null
             val track = parseTrack(rawTrack) ?: return@mapNotNull null
@@ -47,7 +47,8 @@ class SpotifyRepository(
             val artists = rawTrack.optJSONArray("artists")
             ListeningPlay(track.uri, track.title, (0 until (artists?.length() ?: 0)).mapNotNull {
                 artists?.optJSONObject(it)?.optString("name")?.takeIf(String::isNotBlank)
-            }, playedAt, track.durationMs)
+            }, playedAt, track.durationMs, album = track.album,
+                imageUrl = track.imageUrl?.takeIf { it.startsWith("https://i.scdn.co/image/") })
         }
     }
 

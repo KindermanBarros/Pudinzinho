@@ -59,5 +59,11 @@ Plan every task that modifies files before you edit anything. Questions and read
 
 ## Ongoing tasks
 
-None. All tasks approved by the developer on 2026-12-05 13:45 America/La_Paz.
 - [UI test repair and release](OngoingTasks/ui_test_release_task_state.md) — InDevReview
+- [Rebase ML Kit translation](OngoingTasks/rebase_ml_kit_translation_task_state.md) — InDevReview
+- [Share translated lyrics](OngoingTasks/share_translated_lyrics_task_state.md) — InDevReview
+- [Frosted listening insights](OngoingTasks/frosted_listening_insights_task_state.md) — InDevReview
+
+- [Cached album covers](OngoingTasks/cached_album_covers_task_state.md) — InDevReview
+
+- [Room music cache](OngoingTasks/room_music_cache_task_state.md) — InDevReview

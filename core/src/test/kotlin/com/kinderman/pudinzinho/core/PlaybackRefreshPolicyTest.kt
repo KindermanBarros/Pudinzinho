@@ -4,6 +4,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PlaybackRefreshPolicyTest {
+    @Test fun healthySdkEliminatesWebPollingAndDisconnectedFallbackStaysBounded() {
+        var last = 0L
+        var reads = 0
+        for (now in 0L..60_000L step 5_000L) {
+            if (PlaybackRefreshPolicy.shouldReadWeb(false, now, last, 0, now == 0L)) {
+                reads++
+                last = now
+            }
+        }
+        assertEquals(5, reads)
+        assertFalse(PlaybackRefreshPolicy.shouldReadWeb(true, 90_000, last, 0, true))
+        assertFalse(PlaybackRefreshPolicy.shouldReadWeb(false, 90_000, last, 100_000, true))
+        assertTrue(PlaybackRefreshPolicy.shouldReadWeb(false, 100_000, last, 100_000, true))
+    }
+
     @Test fun returningToAppRefreshesImmediatelyWithoutOverlappingRequests() {
         val policy = PlaybackRefreshPolicy()
         val first = requireNotNull(policy.begin(0))

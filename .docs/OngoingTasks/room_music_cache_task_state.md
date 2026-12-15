@@ -1,0 +1,31 @@
+# Room music cache - InDevReview - 3
+
+- Date time: 2026-12-07 02:33 America/La_Paz
+- Task objective: Persist 1,000 recently used song metadata records and 1,000 compressed album covers across recreation, before SDK/network lookup. Bound bitmap RAM; fill lazily without bulk requests.
+- Open questions: None. Songs means metadata, not audio; private cover files are indexed by Room and bounded by 300 MiB and 1,000 entries.
+- Shared dependencies and references:
+    - D1. Existing :app artwork repository, Coil, coroutines, MusicBrainz pacing/cooldowns and 8 MiB bitmap LRU; no additional remote requests.
+    - D2. New Room runtime/compiler 3.0.3 and KSP 2.3.15: published POMs verified in Google Maven/Plugin Portal; official Android/Google KSP docs confirm usage. Transactional metadata/index persistence, exported schema v1, no permissions or remote collection.
+- Sub-tasks:
+    - 1 Add Room persistence and bounded cache behavior - InDevReview
+        - Test real SQLite retention of 1,000 tracks/covers, LRU eviction, image-byte limits, corrupt/missing files and reopening. Implement entities/DAO/database and private compressed files off the main thread.
+        - Dependencies: D1-D2
+        - Technology and module changes: Add Room/KSP to :app/catalog, recorded in TECH_STACK before implementation.
+        - Definition of done:
+            - [x] Real database tests cover capacity, recreation, bounded storage and recovery.
+    - 2 Integrate local-first artwork loading - InDevReview
+        - Wire AppContainer, save encountered metadata and successful artwork, read disk before SDK/network and expand provider mappings to 1,000. Preserve cancellation and fallback; listening history remains separate.
+        - Dependencies: D1-D2; sub-task 1
+        - Technology and module changes: :app data/spotify and AppContainer; no UI design or eager sync.
+        - Definition of done:
+            - [x] Recreated repositories return saved album covers without SDK/HTTP calls.
+    - 3 Validate and document - InDevReview
+        - Run required JVM/lint/build/device suites; update README/context/stack/listening docs, append history and hand off InDevReview in the existing isolated worktree.
+        - Dependencies: D1-D2; sub-tasks 1-2
+        - Technology and module changes: Documentation and exported Room schema; no backend change.
+        - Definition of done:
+            - [x] Checks/docs complete, limitations reported and task InDevReview.
+
+- Validation: 22 focused artwork/Room tests passed after the metadata regression failed for the expected zero-duration overwrite and was corrected. Full validation passed: 104 JVM / 188 Android tests, lintDebug, assembleDebug/assembleDebugAndroidTest/assembleRelease, and 27 exported PNGs. Documentation links/line limits and diff checks passed. Advisory Play audit found no blocking findings.
+- Limitations: tests use an emulator, real SQLite/private files and controlled SDK/HTTP responses. Physical-device low-storage/process-death longevity and live provider availability were not exercised; no new MusicBrainz/Spotify requests were made for validation. Firestore is unchanged and its rules tests were not rerun. No UI redesign, account migration, audio download or release-version change.
+- Review: existing PR #8; applied android-cli, testing-setup and play-policy-insights. Audit report: .scratch/play_policy_insights_be5a84bb-6fde-40f6-81a2-4fac3a0696b5/compliance_report.md. Developer approval is required for Done.

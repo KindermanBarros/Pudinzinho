@@ -41,7 +41,7 @@ class SpotifyProfileLimitTest {
             .apply { if (cachedPartner) put("partner_id", Couple.kinderman.spotifyId) }
             .put("scope", if (missingProfileScope) SpotifyAuth.SCOPES.split(" ")
                 .filter { it != "user-read-private" }.joinToString(" ") else SpotifyAuth.SCOPES).toString())
-        val container = AppContainer(app, http, "0".repeat(32))
+        val container = AppContainer(app, http, "0".repeat(32), enableStatisticsJobs = false)
         lateinit var model: PudinzinhoViewModel
         fun awaitSession() {
             val deadline = System.currentTimeMillis() + 5000

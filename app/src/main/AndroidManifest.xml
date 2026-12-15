@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -16,6 +18,13 @@
             android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/share_paths" />
         </provider>
+        <service android:name=".data.spotify.ListeningTrackingService" android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled Spotify SDK listening statistics while app is backgrounded, with ongoing notification and stop control" />
+        </service>
+        <service android:name=".data.spotify.ListeningInsightsSyncService"
+            android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
         <service android:name=".ui.floating.FloatingLyricsService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-enabled floating synchronized lyrics with persistent notification and stop controls" />
         </service>
@@ -32,52 +41,54 @@
                 <action android:name="android.intent.action.MAIN" />
             </intent-filter>
         </activity>
-        <activity-alias android:name=".MainActivityPlum" android:enabled="true" android:exported="true" android:icon="@drawable/ic_launcher_plum" android:targetActivity=".MainActivity">
+        <activity android:name=".LauncherActivity" android:exported="true"
+            android:relinquishTaskIdentity="true" android:theme="@android:style/Theme.NoDisplay" />
+        <activity-alias android:name=".MainActivityPlum" android:enabled="true" android:exported="true" android:icon="@drawable/ic_launcher_plum" android:targetActivity=".LauncherActivity">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity-alias>
-        <activity-alias android:name=".MainActivityCrimson" android:enabled="false" android:exported="true" android:icon="@drawable/ic_launcher_crimson" android:targetActivity=".MainActivity">
+        <activity-alias android:name=".MainActivityCrimson" android:enabled="false" android:exported="true" android:icon="@drawable/ic_launcher_crimson" android:targetActivity=".LauncherActivity">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity-alias>
-        <activity-alias android:name=".MainActivityAmber" android:enabled="false" android:exported="true" android:icon="@drawable/ic_launcher_amber" android:targetActivity=".MainActivity">
+        <activity-alias android:name=".MainActivityAmber" android:enabled="false" android:exported="true" android:icon="@drawable/ic_launcher_amber" android:targetActivity=".LauncherActivity">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity-alias>
-        <activity-alias android:name=".MainActivityEmerald" android:enabled="false" android:exported="true" android:icon="@drawable/ic_launcher_emerald" android:targetActivity=".MainActivity">
+        <activity-alias android:name=".MainActivityEmerald" android:enabled="false" android:exported="true" android:icon="@drawable/ic_launcher_emerald" android:targetActivity=".LauncherActivity">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity-alias>
-        <activity-alias android:name=".MainActivityTeal" android:enabled="false" android:exported="true" android:icon="@drawable/ic_launcher_teal" android:targetActivity=".MainActivity">
+        <activity-alias android:name=".MainActivityTeal" android:enabled="false" android:exported="true" android:icon="@drawable/ic_launcher_teal" android:targetActivity=".LauncherActivity">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity-alias>
-        <activity-alias android:name=".MainActivityCobalt" android:enabled="false" android:exported="true" android:icon="@drawable/ic_launcher_cobalt" android:targetActivity=".MainActivity">
+        <activity-alias android:name=".MainActivityCobalt" android:enabled="false" android:exported="true" android:icon="@drawable/ic_launcher_cobalt" android:targetActivity=".LauncherActivity">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity-alias>
-        <activity-alias android:name=".MainActivityIndigo" android:enabled="false" android:exported="true" android:icon="@drawable/ic_launcher_indigo" android:targetActivity=".MainActivity">
+        <activity-alias android:name=".MainActivityIndigo" android:enabled="false" android:exported="true" android:icon="@drawable/ic_launcher_indigo" android:targetActivity=".LauncherActivity">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity-alias>
-        <activity-alias android:name=".MainActivityCharcoal" android:enabled="false" android:exported="true" android:icon="@drawable/ic_launcher_charcoal" android:targetActivity=".MainActivity">
+        <activity-alias android:name=".MainActivityCharcoal" android:enabled="false" android:exported="true" android:icon="@drawable/ic_launcher_charcoal" android:targetActivity=".LauncherActivity">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity-alias>
-        <activity-alias android:name=".MainActivityRose" android:enabled="false" android:exported="true" android:icon="@drawable/ic_launcher_rose" android:targetActivity=".MainActivity">
+        <activity-alias android:name=".MainActivityRose" android:enabled="false" android:exported="true" android:icon="@drawable/ic_launcher_rose" android:targetActivity=".LauncherActivity">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity-alias>
-        <activity-alias android:name=".MainActivityCoral" android:enabled="false" android:exported="true" android:icon="@drawable/ic_launcher_coral" android:targetActivity=".MainActivity">
+        <activity-alias android:name=".MainActivityCoral" android:enabled="false" android:exported="true" android:icon="@drawable/ic_launcher_coral" android:targetActivity=".LauncherActivity">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity-alias>
-        <activity-alias android:name=".MainActivityGold" android:enabled="false" android:exported="true" android:icon="@drawable/ic_launcher_gold" android:targetActivity=".MainActivity">
+        <activity-alias android:name=".MainActivityGold" android:enabled="false" android:exported="true" android:icon="@drawable/ic_launcher_gold" android:targetActivity=".LauncherActivity">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity-alias>
-        <activity-alias android:name=".MainActivityLime" android:enabled="false" android:exported="true" android:icon="@drawable/ic_launcher_lime" android:targetActivity=".MainActivity">
+        <activity-alias android:name=".MainActivityLime" android:enabled="false" android:exported="true" android:icon="@drawable/ic_launcher_lime" android:targetActivity=".LauncherActivity">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity-alias>
-        <activity-alias android:name=".MainActivityMint" android:enabled="false" android:exported="true" android:icon="@drawable/ic_launcher_mint" android:targetActivity=".MainActivity">
+        <activity-alias android:name=".MainActivityMint" android:enabled="false" android:exported="true" android:icon="@drawable/ic_launcher_mint" android:targetActivity=".LauncherActivity">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity-alias>
-        <activity-alias android:name=".MainActivityCyan" android:enabled="false" android:exported="true" android:icon="@drawable/ic_launcher_cyan" android:targetActivity=".MainActivity">
+        <activity-alias android:name=".MainActivityCyan" android:enabled="false" android:exported="true" android:icon="@drawable/ic_launcher_cyan" android:targetActivity=".LauncherActivity">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity-alias>
-        <activity-alias android:name=".MainActivityNavy" android:enabled="false" android:exported="true" android:icon="@drawable/ic_launcher_navy" android:targetActivity=".MainActivity">
+        <activity-alias android:name=".MainActivityNavy" android:enabled="false" android:exported="true" android:icon="@drawable/ic_launcher_navy" android:targetActivity=".LauncherActivity">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity-alias>
-        <activity-alias android:name=".MainActivityViolet" android:enabled="false" android:exported="true" android:icon="@drawable/ic_launcher_violet" android:targetActivity=".MainActivity">
+        <activity-alias android:name=".MainActivityViolet" android:enabled="false" android:exported="true" android:icon="@drawable/ic_launcher_violet" android:targetActivity=".LauncherActivity">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity-alias>
         <activity android:name=".SpotifyCallbackActivity" android:exported="true"

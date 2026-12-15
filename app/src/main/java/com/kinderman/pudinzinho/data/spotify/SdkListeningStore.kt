@@ -11,6 +11,8 @@ import com.kinderman.pudinzinho.core.SdkListeningTracker
 import com.kinderman.pudinzinho.core.WeeklyRecap
 import com.kinderman.pudinzinho.data.auth.GoogleAuth
 import com.kinderman.pudinzinho.data.network.HttpFailure
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +30,8 @@ data class SdkListeningState(
     val syncFailed: Boolean = false,
     val localRecap: WeeklyRecap? = null,
     val artwork: Map<String, String> = emptyMap(),
+    val ownerId: String = "device",
+    val histories: Map<String, List<ListeningPlay>> = emptyMap(),
 )
 
 /** Owned callers feed confirmed SDK snapshots; anonymous observations never migrate to a Google identity. */
@@ -50,6 +54,34 @@ class SdkListeningStore(
     private var lastPersistAt = 0L
     private var lastPersisted: ListeningPlay? = null
     private var nowPlaying: LastPlayedTrack? = null
+
+    private val observationOwners = mutableSetOf<Any>()
+    private var observationScope: kotlinx.coroutines.CoroutineScope? = null
+
+    /** One collector shared by UI and services; the last owner cancels and flushes it. */
+    @Synchronized
+    fun acquireObservation(owner: Any, updates: kotlinx.coroutines.flow.Flow<PlaybackState>) {
+        if (!observationOwners.add(owner) || observationScope != null) return
+        observationScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO).also { scope ->
+            scope.launch {
+                try { updates.collect { observe(it) } }
+                finally {
+                    withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                        mutex.withLock { persist(nowMs()) }
+                    }
+                }
+            }
+        }
+    }
+
+    @Synchronized
+    fun releaseObservation(owner: Any) {
+        observationOwners.remove(owner)
+        if (observationOwners.isEmpty()) {
+            observationScope?.cancel()
+            observationScope = null
+        }
+    }
 
     private fun currentOwner() = auth.session.value?.partner?.spotifyId ?: "device"
 
@@ -127,15 +159,19 @@ class SdkListeningStore(
             .groupBy { it.trackUri to it.playedAtMs }.values.map { group ->
                 group.maxBy { it.listenedMs ?: 0 }
             }.sortedBy { it.playedAtMs }
-        val recaps = if (account == "device") emptyMap() else Couple.members.associate {
-            it.spotifyId to WeeklyRecap.from(if (it.spotifyId == account) own else history.read(it.spotifyId, now), now)
+        val histories = if (account == "device") mapOf(account to own) else Couple.members.associate {
+            it.spotifyId to if (it.spotifyId == account) own else history.read(it.spotifyId, now)
         }
-        val uris = own.map { it.trackUri }.toSet()
+        val recaps = if (account == "device") emptyMap() else histories.mapValues {
+            WeeklyRecap.from(it.value, now)
+        }
+        val uris = histories.values.flatten().map { it.trackUri }.toSet()
         val artwork = preferences.all.entries.filter { it.key.startsWith("sdk-art:") }
             .mapNotNull { (key, value) -> (value as? String)?.let { key.removePrefix("sdk-art:") to it } }
             .filter { it.first in uris }.toMap()
         mutableState.value = mutableState.value.copy(history = own, recaps = recaps,
-            syncedAtMs = history.lastSync(account), localRecap = WeeklyRecap.from(own, now), artwork = artwork)
+            syncedAtMs = history.lastSync(account), localRecap = WeeklyRecap.from(own, now),
+            artwork = artwork, ownerId = account, histories = histories)
     }
 
     /** At most one sync per 30 seconds, persisted across recreation; failures back off for at least a minute. */

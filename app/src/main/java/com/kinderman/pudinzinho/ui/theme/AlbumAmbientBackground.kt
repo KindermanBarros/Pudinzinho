@@ -30,6 +30,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.scale
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import coil.compose.AsyncImage
 import com.kinderman.pudinzinho.PudinzinhoApplication
 import com.kinderman.pudinzinho.R
@@ -42,7 +45,13 @@ import kotlinx.coroutines.withContext
 
 private val albumPaletteCache = LruCache<String, AlbumPalette>(128)
 
-internal data class AlbumVisuals(val artwork: Bitmap?, val palette: AlbumPalette)
+internal data class AlbumVisuals(
+    val artwork: Bitmap?,
+    val palette: AlbumPalette,
+    val hasResolvedPalette: Boolean = artwork != null,
+)
+
+private data class ResolvedAlbumArtwork(val uri: String, val source: String?, val bitmap: Bitmap)
 
 @Composable
 internal fun rememberAlbumVisuals(
@@ -57,33 +66,41 @@ internal fun rememberAlbumVisuals(
     val cacheKey = track?.let { "${it.imageUrl?.takeIf(String::isNotBlank) ?: it.uri}:$dark" }
     val cached = remember(cacheKey) { cacheKey?.let { albumPaletteCache.get(it) } }
     var palette by remember(dark) { mutableStateOf(cached ?: if (track == null) fallback else neutralLoading) }
-    var artwork by remember { mutableStateOf(playback.cover) }
-    LaunchedEffect(track?.uri, track?.imageUrl, playback.cover, dark) {
+    var paletteReady by remember(dark) { mutableStateOf(playback.cover?.isRecycled == false) }
+    var resolvedArtwork by remember { mutableStateOf<ResolvedAlbumArtwork?>(null) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(track?.uri, track?.imageUrl, playback.cover, dark, artworkRepository, lifecycle) {
         if (track == null) {
-            artwork = null
+            resolvedArtwork = null
             palette = fallback
+            paletteReady = false
         } else {
-            try {
-                val bitmap = artworkRepository?.load(track, playback.cover) ?: playback.cover
-                if (bitmap != null) {
-                    val nextPalette = cacheKey?.let { albumPaletteCache.get(it) }
-                        ?: bitmapAlbumPalette(bitmap, dark).also { p ->
-                            cacheKey?.let { albumPaletteCache.put(it, p) }
-                        }
-                    artwork = bitmap
-                    palette = nextPalette
-                    LauncherIconSwitcher.update(nextPalette)
-                } else {
-                    palette = fallback
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                try {
+                    val bitmap = (artworkRepository?.load(track, playback.cover) ?: playback.cover)
+                        ?.takeUnless { it.isRecycled }
+                    if (bitmap != null) {
+                        val nextPalette = cacheKey?.let { albumPaletteCache.get(it) }
+                            ?: bitmapAlbumPalette(bitmap, dark).also { p ->
+                                cacheKey?.let { albumPaletteCache.put(it, p) }
+                            }
+                        resolvedArtwork = ResolvedAlbumArtwork(track.uri, track.imageUrl, bitmap)
+                        palette = nextPalette
+                        paletteReady = true
+                        LauncherIconSwitcher.update(nextPalette)
+                    }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    // Retain the palette while artwork for this recording is unavailable.
                 }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                // Keep the last resolved visuals while the next cover is unavailable.
             }
         }
     }
-    return AlbumVisuals(artwork, palette)
+    val artwork = if (track == null) null else playback.cover?.takeUnless { it.isRecycled }
+        ?: resolvedArtwork?.takeIf { it.uri == track.uri && it.source == track.imageUrl }
+            ?.bitmap?.takeUnless { it.isRecycled }
+    return AlbumVisuals(artwork, palette, paletteReady && track != null)
 }
 
 internal suspend fun bitmapAlbumPalette(bitmap: Bitmap, dark: Boolean): AlbumPalette =

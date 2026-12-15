@@ -93,10 +93,20 @@ fun SdkLibraryScreen(
             !state.sdkContentError) content(null, false)
     }
     val header: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.sdk_music_lists), style = MaterialTheme.typography.headlineLarge)
             Text(stringResource(R.string.sdk_library_subtitle), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.library_insight_cache_counts,
+                state.sdkListening.history.map { it.trackUri }.distinct().size,
+                state.sdkListening.history.size),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary)
+            if (tab == 2 && state.sdkContent.isNotEmpty()) Text(
+                stringResource(R.string.library_insight_sdk_count, state.sdkContent.size),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 val webChip: @Composable (MusicCollection) -> Unit = { source ->
                     FilterChip(selected = tab == 3 && state.collection == source, enabled = apiAvailable,
@@ -215,9 +225,9 @@ private fun SdkContentCard(item: ListItem, dark: Boolean, connected: Boolean,
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             if (bitmap != null) Image(bitmap.asImageBitmap(), null,
-                Modifier.size(80.dp).clip(RoundedCornerShape(16.dp)), contentScale = ContentScale.Crop)
+                Modifier.size(72.dp).clip(RoundedCornerShape(16.dp)), contentScale = ContentScale.Crop)
             else if (image != null && !imageFailed) AsyncImage(image, null,
-                Modifier.size(80.dp).clip(RoundedCornerShape(16.dp)),
+                Modifier.size(72.dp).clip(RoundedCornerShape(16.dp)),
                 contentScale = ContentScale.Crop, onSuccess = { drawable = it.result.drawable },
                 onError = { imageFailed = true })
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -7,6 +7,10 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.Lifecycle
+import kotlinx.coroutines.launch
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.kinderman.pudinzinho.data.auth.isSpotifyCallback
@@ -36,6 +40,13 @@ class MainActivity : ComponentActivity() {
                 android.graphics.Color.TRANSPARENT,
             )
         )
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                (application as PudinzinhoApplication).container.player.state.collect {
+                    com.kinderman.pudinzinho.data.spotify.ListeningTrackingService.startIfAllowed(this@MainActivity)
+                }
+            }
+        }
         handledCallbackFingerprint = savedInstanceState?.getString(STATE_HANDLED_CALLBACK)
         handleCallback(intent)
         setContent {

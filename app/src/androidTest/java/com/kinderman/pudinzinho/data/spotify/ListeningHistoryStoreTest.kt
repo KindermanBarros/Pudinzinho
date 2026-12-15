@@ -9,6 +9,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ListeningHistoryStoreTest {
+    @Test fun cachedArtworkAndAlbumSurviveWithoutAnotherMetadataRequest() {
+        val play = ListeningPlay("spotify:track:a", "Song", listOf("Artist"), 1_000, 60_000,
+            album = "Album", imageUrl = "https://i.scdn.co/image/cached")
+        assertEquals(listOf(play), ListeningHistoryStore.decode(ListeningHistoryStore.encode(listOf(play))))
+    }
+
     @Test fun preservesSeparateAccountsAndDeduplicatesAndPrunesOldPlays() {
         val prefs = InstrumentationRegistry.getInstrumentation().targetContext
             .getSharedPreferences("listening-history-test", Context.MODE_PRIVATE)
