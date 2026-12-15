@@ -189,3 +189,43 @@ Updated :app instrumented tests to compare cleaned lyric content, verify success
 **Date:** 2026-12-06 · **Time:** 00:34 · America/La_Paz
 
 Recorded the developer confirmation to continue with 0.1.5, preserving the existing v0.1.0 release. PR 7 CI run 47607630712 passed all four signing tests, builds/JVM tests/lint, 145 API 35 Android tests and 15 PNG exports. Updated the task-state release decision and CI evidence before the authorized squash integration. No application or build configuration changes.
+
+## Rebase ML Kit lyrics translation and prepare review
+**Date:** 2026-12-06 · **Time:** 09:52 · America/La_Paz
+
+Isolated the other agent's :app ML Kit translation, tests and dependency setup, then rebased only that feature onto main bc3e21d after the 0.1.5 squash. Preserved original checkout/Firebase changes and inherited the merged UI fixes. Adjusted timing-label assertions for the Original prefix, added translated-page swipe/seek screenshot coverage and removed duplicate cancellation. Updated README, PROJECT_CONTEXT, TECH_STACK, VALIDATION and task planning. Passed 94 JVM tests, 146 Android tests, lint, debug/test/release builds and 16 PNG export checks; adb screenshot visually inspected. Real ML Kit model download/translation quality and real Spotify accounts were not exercised; unchanged Firestore rules checks were not repeated. Skills: android-cli, testing-setup. Task enters InDevReview for a new PR, without merging or publishing another release.
+
+## Publish rebased translation PR
+**Date:** 2026-12-06 · **Time:** 09:53 · America/La_Paz
+
+Opened PR #8 against main from lab/ml-kit-lyrics-translation-pr after successful local validation (94 JVM tests, 146 Android tests, lint, debug/test/release builds and 16 PNG exports). Recorded the PR URL in the InDevReview task. Original checkout and unrelated Firebase changes remain preserved; no merge or release performed. CI runs automatically for the PR.
+
+## Share active lyrics page and four verses
+**Date:** 2026-12-06 · **Time:** 10:18 · America/La_Paz
+
+PlayerScreen now passes translated lyrics to the existing share action when its translation page is active; original-page exports retain the original text. PlayerShareActions exports up to four verses instead of three, preserving track checks, blank-line boundaries, the 500-character cap, artwork and credits. Added two chooser-intercepting UI regressions that failed before the change and compare the actual PNG with four-line original/translated cards. Updated README, PROJECT_CONTEXT, VALIDATION and task planning. Passed 94 JVM tests, 148 Android tests, lint, debug/test/release builds and 18 PNG checks; card images and adb screenshot visually inspected. External-app delivery, real ML Kit model quality and real Spotify accounts were not exercised; unchanged Firestore checks were not repeated. Skills: android-cli, testing-setup. Handed off as InDevReview in PR #8.
+
+## Frosted listening insights, background observation and stable Recents
+**Date:** 2026-12-06 · **Time:** 15:11 · America/La_Paz
+
+Added owner-scoped local/Spotify insights and paired comparisons in :core/:app, preserving frosted Home/library styling with richer cached metadata and readable compact/large-text layouts. Native jobs import one bounded recent-history batch per eligible six-hour/manual cycle with persisted gates/Retry-After; healthy SDK sessions skip Web playback polling. A private foreground service and shared observation leases keep SDK statistics updating in background with notification/Stop and Settings control. Launcher aliases now hand identity to MainActivity so changing icons preserves Recents. New authorization and suspended-fetch checks protect account ownership. README/context/stack/validation/design/listening docs and task plan updated. All 104 JVM and 164 Android tests, lint, debug/test/release builds, 24-PNG verification, doc/diff checks and component review passed; advisory Play audit completed. Real Spotify/physical background longevity, Doze/reboot, model quality/download and external sharing were not exercised; unchanged Firestore rules tests were not repeated. Task enters InDevReview for PR #8.
+
+## Restore top paired playback and remove requested frosted wrappers
+**Date:** 2026-12-06 · **Time:** 15:48 · America/La_Paz
+
+Moved the existing paired now-playing block above Home insights, preserving event-driven/background data and avoiding new network requests. Fixed the local peer live-status timer so the existing 90-second window expires without another response. Removed only the background-statistics setting and Nossa Trilha header frosted wrappers, retaining controls/counts/metadata and other card improvements. Added regressions for initial ordering, track replacements, timed expiry and a new SDK track after the Activity lease leaves. Updated README/design/listening docs and the task plan. All 104 JVM and 167 Android tests, lint, debug/test/release builds, 25-PNG verification and document/diff checks passed; native adb and plain-surface captures were inspected. No real Spotify/physical-device background longevity or unchanged Firestore rules tests were run. Applied android-cli/testing-setup; task returns to InDevReview for PR #8.
+
+## Shared cached album covers with paced MusicBrainz fallback
+**Date:** 2026-12-06 · **Time:** 22:53 · America/La_Paz
+
+Added MusicBrainz/Cover Art Archive album lookup with app/version/contact User-Agent, global cancellable one-second metadata spacing, exact unambiguous matching, approved HTTPS thumbnails and bounded persistent positive/negative/server-cooldown caches. Central artwork resolution reuses album bitmaps and SDK/known sources without Spotify track-metadata requests. Visible library/Home song covers share a lifecycle-owned component; stale images clear on track change while the ambient palette remains. Added Settings source disclosure/links and updated README/context/stack/listening/design/validation docs and task state. All 104 JVM and 177 Android tests, lint, debug/test/release builds, 26-PNG verification and doc/diff checks passed; native cover capture inspected and advisory Play audit completed. Public MusicBrainz smoke returned503; a documented CAA thumbnail returned a valid HTTPS redirect. Real Spotify/physical-device/offline-cache longevity and unchanged Firestore rules tests were not run. Task enters InDevReview for PR #8.
+
+## Complete cached covers in song and album ranking rows
+**Date:** 2026-12-06 · **Time:** 23:15 · America/La_Paz
+
+Extended the shared cover renderer to Home song/album rankings, reusing album caches and primary-artist metadata; ambiguous aggregate labels keep placeholders instead of guessing covers. Added ranking cache-reuse and ambiguous-title regressions plus a ranking capture, retaining plain settings/header styling and all previous artwork changes. Updated task/design documentation. All 104 JVM and 179 Android tests, lint, debug/test/release builds and 27-PNG verification passed. Existing native cover captures and the new ranking capture were inspected; earlier advisory data audit remains applicable. Real MusicBrainz lookup remained unverified after HTTP503, and real Spotify/physical background longevity and unchanged Firestore rules tests were not run. Task remains InDevReview for PR #8.
+
+## Persist expanded music and album artwork cache with Room
+**Date:** 2026-12-07 · **Time:** 02:33 · America/La_Paz
+
+Added Room 3.0.3/KSP 2.3.15 and exported schema v1 in :app for 1,000 public song metadata records and an index of 1,000 private compressed 512px album covers, bounded by 300 MiB with LRU eviction, atomic files and orphan/corruption recovery. AlbumArtworkRepository reads disk before SDK/network, persists successful artwork off-main, retains complete metadata for partial observations and keeps the shared bitmap LRU at 8 MiB. Provider mappings expand to 1,000 without eager requests or rate-limit changes; listening history and account storage remain independent. Updated README, context, stack, validation, listening docs and task plans. All 104 JVM/188 Android tests, 22 focused cache/artwork tests, lint, debug/androidTest/release builds, 27-PNG verification and doc/diff checks passed. Advisory Play audit completed without blocking findings. Physical low-storage/process-death longevity, live provider availability and unchanged Firestore rules tests were not run. Applied android-cli/testing-setup/play-policy-insights; task handed off InDevReview on PR #8, with no release-version change.

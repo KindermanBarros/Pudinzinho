@@ -205,7 +205,7 @@ fun PlayerShareActions(
             onClick = {
                 // Snapshot before asynchronous rendering; playback continues independently.
                 val excerpt = if (active in lines.indices) {
-                    lines.subList(active, minOf(active + 3, lines.size))
+                    lines.subList(active, minOf(active + 4, lines.size))
                         .takeWhile { it.text.isNotBlank() }
                         .joinToString("\n") { it.text }
                         .take(500)

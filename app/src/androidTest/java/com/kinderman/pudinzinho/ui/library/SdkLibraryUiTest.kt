@@ -1,6 +1,9 @@
 package com.kinderman.pudinzinho.ui.library
 
 import androidx.compose.material3.Surface
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.test.platform.io.PlatformTestStorageRegistry
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -16,6 +19,31 @@ import org.junit.Test
 
 class SdkLibraryUiTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun localHistoryShowsAlbumAndDurationWithoutRequests() {
+        val song = ListeningPlay("spotify:track:${"a".repeat(22)}", "Our song",
+            listOf("Artist"), 1000, 181_000, album = "Our album")
+        var reads = 0
+        compose.setContent { PudinzinhoTheme { Surface {
+            SdkLibraryScreen(AppUiState(sdkListening = SdkListeningState(history = listOf(song))),
+                false, {}, { _, _ -> reads++ }, {}, {}, {})
+        } } }
+        val recent = InstrumentationRegistry.getInstrumentation().targetContext
+            .getString(R.string.sdk_local_recent)
+        compose.onNodeWithText(recent).performScrollTo().performClick()
+        compose.onNodeWithTag("sdk-music-lists").performScrollToNode(hasText("Our song"))
+        compose.onNodeWithText("Our album").assertIsDisplayed()
+        compose.onNodeWithText("3:01").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, reads) }
+        val holdMs = InstrumentationRegistry.getArguments().getString("screenshotHoldMs")
+            ?.toLongOrNull()?.coerceIn(0, 30_000) ?: 0
+        if (holdMs > 0) Thread.sleep(holdMs)
+        PlatformTestStorageRegistry.getInstance()
+            .openOutputFile("screenshots/frosted-library-local.png").use { out ->
+                compose.onRoot().captureToImage().asAndroidBitmap()
+                    .compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+    }
 
     @Test fun localMusicCanBeFilteredAndPlayedWithoutAnyAccountOrSdkRead() {
         val song = ListeningPlay("spotify:track:${"a".repeat(22)}", "Our song", listOf("Artist"), 1000, 60_000)

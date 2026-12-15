@@ -106,7 +106,7 @@ class FloatingLyricsService : Service() {
                     render()
                 }
             }
-            scope.launch { container.player.observations.collectLatest { container.sdkListening.observe(it) } }
+            container.sdkListening.acquireObservation(this, container.player.observations)
             scope.launch { poll() }
             scope.launch { tickLyrics() }
             scope.launch {
@@ -515,6 +515,7 @@ class FloatingLyricsService : Service() {
         panelAttached = false
         panel = null
         params = null
+        container.sdkListening.releaseObservation(this)
         container.player.release(this)
         mutableActive.value = false
         stopForeground(STOP_FOREGROUND_REMOVE)

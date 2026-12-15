@@ -2,6 +2,11 @@ package com.kinderman.pudinzinho
 
 import android.app.Application
 import androidx.core.graphics.drawable.toBitmap
+import androidx.room3.Room
+import androidx.sqlite.driver.AndroidSQLiteDriver
+import com.kinderman.pudinzinho.data.spotify.MusicCacheDatabase
+import com.kinderman.pudinzinho.data.spotify.RoomMusicCache
+import java.io.File
 import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
@@ -16,6 +21,7 @@ import com.kinderman.pudinzinho.data.lyrics.LyricsPublisher
 import com.kinderman.pudinzinho.data.lyrics.LyricsAutoPublisher
 import com.kinderman.pudinzinho.data.lyrics.LyricsCache
 import com.kinderman.pudinzinho.data.lyrics.LyricsPublicationStore
+import com.kinderman.pudinzinho.data.lyrics.LyricsTranslator
 import com.kinderman.pudinzinho.data.memories.MemoryCatalogRepository
 import com.kinderman.pudinzinho.data.preferences.PreferencesStore
 import com.kinderman.pudinzinho.data.spotify.AlbumArtworkRepository
@@ -30,15 +36,21 @@ import java.util.concurrent.TimeUnit
 
 class PudinzinhoApplication : Application() {
     val container by lazy { AppContainer(this) }
+
+    override fun onCreate() {
+        super.onCreate()
+        com.kinderman.pudinzinho.data.spotify.ListeningInsightsSyncService.schedule(this)
+    }
 }
 
 class AppContainer(
-    application: Application,
+    private val application: Application,
     http: OkHttpClient = OkHttpClient.Builder()
         .callTimeout(20, TimeUnit.SECONDS)
         .connectTimeout(10, TimeUnit.SECONDS)
         .build(),
     spotifyClientId: String = BuildConfig.SPOTIFY_CLIENT_ID,
+    private val enableStatisticsJobs: Boolean = true,
 ) {
     private val http = http.newBuilder()
         .addInterceptor(com.kinderman.pudinzinho.data.network.ApiRequestGuard())
@@ -52,13 +64,22 @@ class AppContainer(
     val spotify = SpotifyRepository(auth, http)
     val lyricsCache = LyricsCache(application.getSharedPreferences("lyrics_cache", Application.MODE_PRIVATE))
     val lyrics = LyricsRepository(listOf(UnisonProvider(http), LrclibProvider(http), com.kinderman.pudinzinho.data.lyrics.MProvider(http, SecureStore(application, "lyrics_provider_session")), com.kinderman.pudinzinho.data.lyrics.NetEaseProvider(http), LyricsOvhProvider(http)), persistentCache = lyricsCache)
+    val lyricsTranslator = LyricsTranslator()
     val lyricsPublisher = LyricsPublisher(http)
     val lyricsPublicationStore = LyricsPublicationStore(googleAuth, http, resources.getString(R.string.firebase_project_id))
     val lyricsAutoPublisher = LyricsAutoPublisher(lyricsPublisher, LrclibProvider(http),
         application.getSharedPreferences("lyrics_contributions", Application.MODE_PRIVATE), lyricsPublicationStore)
     val player = SpotifyPlayer(application)
+    private val albumCovers = com.kinderman.pudinzinho.data.spotify.MusicBrainzArtworkRepository(
+        http, application.getSharedPreferences("album_covers", Application.MODE_PRIVATE))
+    private val musicCacheDatabase = Room.databaseBuilder<MusicCacheDatabase>(
+        application, "music_cache.db").setDriver(AndroidSQLiteDriver()).build()
+    private val musicCache = RoomMusicCache(musicCacheDatabase,
+        File(application.noBackupFilesDir, "album_covers"))
     val artwork = AlbumArtworkRepository(
-        trackArtwork = { uri -> spotify.track(uri)?.imageUrl },
+        persistentCache = musicCache,
+        trackArtwork = { null },
+        albumArtwork = albumCovers::coverUrl,
         sdkArtwork = player::trackArtwork,
         fetch = { url ->
             val result = application.imageLoader.execute(
@@ -85,4 +106,22 @@ class AppContainer(
         resources.getString(R.string.firebase_project_id), "observedRecaps")
     val sdkListening = com.kinderman.pudinzinho.data.spotify.SdkListeningStore(
         googleAuth, sdkHistory, sdkCloud, sdkPreferences)
+    val insights = com.kinderman.pudinzinho.data.spotify.ListeningInsightsRepository(
+        listeningHistory, preferences.raw, { sdkListening.state.value },
+        { auth.state.value.takeIf { it.hasToken }?.partner?.spotifyId },
+        { googleAuth.session.value?.partner?.spotifyId },
+        spotify::recentListeningHistory,
+        { account, now -> recapCloud.sync(account, now) },
+        canReadSpotify = { auth.hasScope("user-read-recently-played") },
+    )
+
+    fun requestStatisticsSync(manual: Boolean = false) {
+        if (!enableStatisticsJobs || (!insights.shouldSync(manual) &&
+                !(manual && googleAuth.session.value != null))) return
+        insights.markQueued(true)
+        val scheduled = runCatching {
+            com.kinderman.pudinzinho.data.spotify.ListeningInsightsSyncService.request(application, manual)
+        }.getOrDefault(false)
+        if (!scheduled) insights.markQueued(false, failed = true)
+    }
 }

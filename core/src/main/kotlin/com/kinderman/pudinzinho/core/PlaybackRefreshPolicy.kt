@@ -2,6 +2,12 @@ package com.kinderman.pudinzinho.core
 
 /** Serializes snapshots and prevents delayed responses from replacing newer SDK events. */
 class PlaybackRefreshPolicy {
+    companion object {
+        fun shouldReadWeb(sdkReady: Boolean, nowMs: Long, lastAtMs: Long,
+            retryAtMs: Long, force: Boolean): Boolean =
+            !sdkReady && nowMs >= retryAtMs && (force || nowMs - lastAtMs >= 15_000)
+    }
+
     @ConsistentCopyVisibility
     data class Ticket internal constructor(val id: Long, internal val revision: Long)
 

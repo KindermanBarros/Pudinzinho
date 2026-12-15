@@ -71,6 +71,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         Pair<Long, com.kinderman.pudinzinho.data.spotify.TrackPage>>(32)
     private var playlistsJob: Job? = null
     private var lyricsJob: Job? = null
+    private var translateJob: Job? = null
     private var sessionJob: Job? = null
     private var loadedPlaylists = false
     private var cachedSavedTracks: Pair<String, List<MusicTrack>>? = null
@@ -95,14 +96,23 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
 
     init {
         viewModelScope.launch {
-            container.sdkListening.state.collect { stats -> mutableState.update { it.copy(sdkListening = stats) } }
+            container.sdkListening.state.collect { stats ->
+                mutableState.update { it.copy(sdkListening = stats) }
+                container.insights.refreshLocal()
+            }
         }
         viewModelScope.launch {
-            container.player.observations.collect { container.sdkListening.observe(it) }
+            container.insights.state.collect { insights ->
+                mutableState.update { it.copy(insights = insights,
+                    weeklyRecaps = insights.recaps.filterKeys { id -> Couple.identify(id) != null },
+                    recapLoading = insights.refreshing || insights.queued) }
+            }
         }
+        container.sdkListening.acquireObservation(this, container.player.observations)
         viewModelScope.launch {
             container.googleAuth.session.collect { session ->
-                mutableState.update { it.copy(googleEmail = session?.email) }
+                mutableState.update { it.copy(googleEmail = session?.email,
+                    insights = com.kinderman.pudinzinho.data.spotify.ListeningInsightsState()) }
                 container.sdkListening.refresh()
                 if (foreground) refreshSdkStatistics()
             }
@@ -143,6 +153,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
                         )
                     }
                 }
+                viewModelScope.launch { container.insights.refreshLocal() }
             }
         }
         sessionJob = viewModelScope.launch {
@@ -165,12 +176,16 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             playback.distinctUntilChangedBy { it.track?.uri }.collectLatest { state ->
                 lyricsJob?.cancel()
+                translateJob?.cancel()
                 val offset = state.track?.let { container.preferences.lyricOffsetMs(it.uri) } ?: 0
                 mutableState.update {
                     it.copy(
                         lyrics = null,
                         lyricsTrackUri = null,
                         lyricsError = null,
+                        translatedLyrics = null,
+                        lyricsTranslating = false,
+                        lyricsTranslationError = null,
                         lyricOffsetMs = offset,
                         lyricsLoading = false,
                     )
@@ -182,7 +197,6 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    private var lastRecapRefreshAtMs = 0L
 
     private fun cancelAllWork() {
         likesSyncJob?.cancel()
@@ -481,9 +495,9 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         ) return
         if (!force && webPlaybackJob?.isActive == true) return
         val now = SystemClock.elapsedRealtime()
-        if (now < webRetryAtMs) return
-        val interval = if (playback.value.connected) 15_000 else 5_000
-        if (!force && now - lastWebRefreshMs < interval) return
+        if (!com.kinderman.pudinzinho.core.PlaybackRefreshPolicy.shouldReadWeb(
+                container.player.isReady, now, lastWebRefreshMs, webRetryAtMs, force,
+            )) return
         webPlaybackJob?.cancel()
         lastWebRefreshMs = now
         val revision = container.player.revision
@@ -855,7 +869,14 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         sdkSyncJob = viewModelScope.launch {
             container.sdkListening.refresh()
             container.sdkListening.sync()
+            container.insights.refreshLocal()
+            container.requestStatisticsSync()
         }
+    }
+
+    fun requestStatisticsRefresh() {
+        container.requestStatisticsSync(manual = true)
+        refreshSdkStatistics()
     }
 
     fun loadSdkContent(parent: com.spotify.protocol.types.ListItem? = null, more: Boolean = false) {
@@ -907,81 +928,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun refreshWeeklyRecap(force: Boolean = true) {
-        val partner = state.value.partner ?: return
-        val nowElapsed = android.os.SystemClock.elapsedRealtime()
-        if (!force && nowElapsed - lastRecapRefreshAtMs < 30_000L) return
-        lastRecapRefreshAtMs = nowElapsed
-        refreshSharedLikes()
-        if (recapJob?.isActive == true) return
-        recapJob = viewModelScope.launch {
-            mutableState.update { it.copy(recapLoading = true, recapError = null) }
-            try {
-                val now = System.currentTimeMillis()
-                val cached = withContext(Dispatchers.IO) {
-                    Couple.members.associate { member -> member.spotifyId to
-                        WeeklyRecap.from(container.listeningHistory.read(member.spotifyId, now), now) }
-                }
-                val syncTimes = Couple.members.associate {
-                    it.spotifyId to container.listeningHistory.lastSync(it.spotifyId)
-                }
-                mutableState.update { it.copy(weeklyRecaps = cached.filterKeys {
-                    it == partner.spotifyId || (syncTimes[it] ?: 0) > 0
-                }, recapSyncTimes = syncTimes) }
-                var spotifyFailure: Exception? = null
-                val incoming = try {
-                    container.spotify.recentListeningHistory(now - WeeklyRecap.WINDOW_MS)
-                } catch (error: CancellationException) { throw error }
-                catch (error: Exception) { spotifyFailure = error; emptyList() }
-                val plays = withContext(Dispatchers.IO) {
-                    if (spotifyFailure == null) container.listeningHistory.merge(partner.spotifyId, incoming, now)
-                    else container.listeningHistory.read(partner.spotifyId, now)
-                }
-                if (state.value.partner == partner) mutableState.update { it.copy(
-                    weeklyRecaps = it.weeklyRecaps + (partner.spotifyId to WeeklyRecap.from(plays, now)),
-                    recapSyncTimes = it.recapSyncTimes +
-                        (partner.spotifyId to container.listeningHistory.lastSync(partner.spotifyId)),
-                ) }
-                val google = container.googleAuth.session.value
-                if (google != null) {
-                    if (google.partner != partner) {
-                        mutableState.update { it.copy(recapError = container.resources.getString(R.string.google_spotify_mismatch)) }
-                    } else {
-                        try {
-                            withContext(Dispatchers.IO) { container.recapCloud.sync(partner.spotifyId, now) }
-                            val lastPlayed = withContext(Dispatchers.IO) {
-                                Couple.members.mapNotNull { member ->
-                                    runCatching { container.recapCloud.fetchLastPlayed(member.spotifyId) }.getOrNull()
-                                        ?.let { member.spotifyId to it }
-                                }.toMap()
-                            }
-                            if (lastPlayed.isNotEmpty()) {
-                                mutableState.update { it.copy(lastPlayedByPartner = it.lastPlayedByPartner + lastPlayed) }
-                            }
-                        } finally {
-                        val recaps = withContext(Dispatchers.IO) { Couple.members.associate { member ->
-                            member.spotifyId to WeeklyRecap.from(container.listeningHistory.read(member.spotifyId, now), now)
-                        } }
-                        val times = Couple.members.associate {
-                            it.spotifyId to container.listeningHistory.lastSync(it.spotifyId)
-                        }
-                        if (state.value.partner == partner) mutableState.update { it.copy(
-                            weeklyRecaps = recaps.filterKeys { (times[it] ?: 0) > 0 }, recapSyncTimes = times,
-                        ) }
-                        }
-                    }
-                }
-                if (spotifyFailure != null) {
-                    val details = if (spotifyFailure is HttpFailure && spotifyFailure.status == 429) {
-                        spotifyFailure.userMessage(container.resources)
-                    } else null
-                    mutableState.update { it.copy(recapError = details
-                        ?: container.resources.getString(R.string.recap_spotify_failed)) }
-                }
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) {
-                mutableState.update { it.copy(recapError = container.resources.getString(R.string.recap_failed)) }
-            } finally { mutableState.update { it.copy(recapLoading = false) } }
-        }
+        if (force) requestStatisticsRefresh() else container.requestStatisticsSync()
     }
 
     private fun refreshSharedLikes() {
@@ -1084,8 +1031,18 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         if (!refresh && state.value.lyricsTrackUri == track.uri &&
             (lyricsJob?.isActive == true || state.value.lyrics != null)) return
         lyricsJob?.cancel()
+        translateJob?.cancel()
         lyricsJob = viewModelScope.launch {
-            mutableState.update { it.copy(lyricsLoading = true, lyricsError = null, lyricsTrackUri = null) }
+            mutableState.update {
+                it.copy(
+                    lyricsLoading = true,
+                    lyricsError = null,
+                    lyricsTrackUri = null,
+                    translatedLyrics = null,
+                    lyricsTranslating = false,
+                    lyricsTranslationError = null,
+                )
+            }
             try {
                 val lyrics = container.lyrics.find(track, refresh)
                 if (playback.value.track?.uri == track.uri) {
@@ -1101,6 +1058,42 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
             } catch (e: Exception) {
                 mutableState.update {
                     it.copy(lyricsLoading = false, lyricsError = e.userMessage(container.resources) ?: "Não foi possível buscar a letra.")
+                }
+            }
+        }
+    }
+
+    fun translateLyrics(retry: Boolean = false) {
+        val current = state.value
+        val trackUri = current.lyricsTrackUri ?: return
+        val document = current.lyrics ?: return
+        if (document.instrumental) return
+        if (!retry && (current.translatedLyrics != null || current.lyricsTranslating)) return
+        translateJob?.cancel()
+        translateJob = viewModelScope.launch {
+            mutableState.update { it.copy(lyricsTranslating = true, lyricsTranslationError = null) }
+            try {
+                val translated = container.lyricsTranslator.translateToPortuguese(trackUri, document)
+                if (state.value.lyricsTrackUri == trackUri && state.value.lyrics == document) {
+                    mutableState.update {
+                        it.copy(
+                            translatedLyrics = translated,
+                            lyricsTranslating = false,
+                            lyricsTranslationError = null,
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (state.value.lyricsTrackUri == trackUri) {
+                    mutableState.update {
+                        it.copy(
+                            lyricsTranslating = false,
+                            lyricsTranslationError = e.message?.takeIf { it.isNotBlank() }
+                                ?: container.resources.getString(R.string.lyrics_translation_failed),
+                        )
+                    }
                 }
             }
         }
@@ -1134,7 +1127,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     private fun AppUiState.retainSdk(previous: AppUiState) = copy(
-        sdkListening = previous.sdkListening, sdkContent = previous.sdkContent,
+        sdkListening = previous.sdkListening, insights = previous.insights, sdkContent = previous.sdkContent,
         sdkContentLoading = previous.sdkContentLoading, sdkContentError = previous.sdkContentError,
         sdkContentTitle = previous.sdkContentTitle, sdkContentParent = previous.sdkContentParent,
         sdkContentOffset = previous.sdkContentOffset, sdkContentMore = previous.sdkContentMore,
@@ -1152,6 +1145,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     override fun onCleared() {
+        container.sdkListening.releaseObservation(this)
         container.audioOutput.stop()
         container.player.release(this)
     }
