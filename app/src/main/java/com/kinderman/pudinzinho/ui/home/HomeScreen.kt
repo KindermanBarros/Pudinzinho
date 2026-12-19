@@ -106,14 +106,12 @@ fun HomeScreen(
             open = player,
             connect = connectSdk,
             googleLogin = googleLogin,
-            onOpenPeer = if (peer != null) ({ showPeerDetail = true }) else null,
         )
         GuessLeaderboardCard(state)
         SdkListeningPanel(
             state = state,
             history = search,
             refresh = refreshRecap,
-            onOpenPeer = if (peer != null) ({ showPeerDetail = true }) else null,
         )
         Spacer(Modifier.height(16.dp))
     }

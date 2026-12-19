@@ -234,8 +234,7 @@ private fun PudinzinhoContent(
                 savePlaylist = model::saveQueueAsPlaylist,
             ), Modifier.fillMaxHeight(0.85f))
         }
-        val albumCover = visuals.artwork.takeIf { visuals.artworkTrackUri == playback.track?.uri }
-        val displayPlayback = playback.copy(cover = albumCover ?: playback.cover)
+        val displayPlayback = playback.copy(cover = visuals.artwork ?: playback.cover)
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onSurface) {
             key(state.darkMode) {
                 if (current == Screen.Player) {

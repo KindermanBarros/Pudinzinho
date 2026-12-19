@@ -32,6 +32,7 @@ internal object LauncherIconSwitcher {
     )
 
     private var pendingAlias: String? = null
+    private var lastAlias: String? = null
 
     fun update(palette: AlbumPalette) {
         pendingAlias = aliasFor(palette)

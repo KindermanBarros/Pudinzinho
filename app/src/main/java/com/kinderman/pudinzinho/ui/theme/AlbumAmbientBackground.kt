@@ -67,6 +67,8 @@ internal fun rememberAlbumVisuals(
         (LocalContext.current.applicationContext as? PudinzinhoApplication)?.container?.artwork,
 ): AlbumVisuals {
     val track = playback.track
+    val fallback = remember(dark) { AlbumPalette.fromPixels(intArrayOf(), dark) }
+    val neutralLoading = fallback
     val cacheKey = track?.let { "${it.imageUrl?.takeIf(String::isNotBlank) ?: it.uri}:$dark" }
     val cached = remember(cacheKey) { cacheKey?.let { albumPaletteCache.get(it) } }
     var palette by remember(dark) { mutableStateOf(cached ?: if (track == null) fallback else neutralLoading) }
