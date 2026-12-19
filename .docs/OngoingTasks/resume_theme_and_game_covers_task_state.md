@@ -1,0 +1,48 @@
+# Resume theme and game covers - InDevReview
+
+- Date time: 2026-12-13 11:49 America/La_Paz
+- Task objective: Keep the album theme on focus changes and show real covers for visible songs in Nossos Jogos.
+- Open questions: None
+- Shared dependencies and references:
+    - D1. Compose album theme and AlbumArtworkRepository: existing palette extraction, cache and image loading.
+    - D2. Spotify oEmbed: confirmed public thumbnail fallback for valid track URIs via the existing guarded HTTP client. [Spotify reference](https://developer.spotify.com/personal/documentation/embeds/reference/oembed).
+- Sub-tasks:
+    - 1 Preserve the album palette across playback gaps - InDevReview
+        - Reproduce temporary track loss and state restoration in Compose. Keep the last resolved palette and animate both theme colors to the next album.
+        - Dependencies: See D1
+        - Technology and module changes: Existing Compose saved state and animation in `:app`.
+        - Definition of done:
+            - [x] The same album theme survives a null playback snapshot and recreation.
+    - 2 Resolve visible game tracks' covers - InDevReview
+        - Reuse stored and cached covers, and resolve legacy tracks with missing images through existing artwork sources and Spotify oEmbed. Reuse thumbnails in the hub, visible song rows and picker.
+        - Dependencies: See D1, D2
+        - Technology and module changes: Added a public Spotify thumbnail fallback in `:app`.
+        - Definition of done:
+            - [x] A visible song without a saved cover displays its resolved image without changing game reveal rules.
+    - 3 Validate and deliver - InDevReview
+        - Build, run unit tests and lint, validate on the emulator, capture screenshots, update documentation and install the verified debug APK on the Galaxy.
+        - Dependencies: See D1, D2
+        - Technology and module changes: None
+        - Definition of done:
+            - [x] Signed debug installed on the Galaxy at 2026-12-13 11:36 America/La_Paz. Builds, lint, 138 unit tests and eight targeted emulator tests passed across the validation runs. Both screenshots are linked from the design guide.
+    - 4 Keep the current track through the foreground handoff - InDevReview
+        - Protect the last playback item during the reconnect window while allowing confirmed new items and subsequent idle state. Test empty Web responses, elapsed grace and a real Activity stop/start on the emulator. Capture the retained mini-player and update the Galaxy in place.
+        - Dependencies: Existing SpotifyPlayer, lifecycle callbacks and Android playback tests.
+        - Technology and module changes: Existing `:app` playback lifecycle and state.
+        - Definition of done:
+            - [x] The track and position survive an empty foreground response. A confirmed new item takes over immediately.
+            - [x] Builds, lint, unit tests and nine targeted device cases passed. The emulator capture shows the restored mini-player. The signed debug update installed on the Galaxy at 2026-12-13 11:45 America/La_Paz.
+    - 5 Prompt for Spotify notification access - InDevReview
+        - Show the updated disclosure once when the existing listener is disabled. Open Android's listener settings, read the permission again on return and retain a Settings entry for later changes. Validate the flow and capture the prompt on the emulator before installing on the Galaxy.
+        - Dependencies: Existing notification listener service, app preferences, Activity lifecycle and Android listener settings.
+        - Technology and module changes: Existing `:app` settings and Android special access.
+        - Definition of done:
+            - [x] The prompt opened the app's Android access page on the emulator. Returning without granting left the Settings action available. Granting access there updated the label on return.
+            - [x] Debug, test and signed release builds, JVM tests, lint and three targeted emulator tests passed. The new prompt screenshot was captured and the signed update was installed on the Galaxy at 2026-12-13 12:04 America/La_Paz.
+    - 6 Persist Quem Deu Play covers across process restarts - InDevReview
+        - Route game covers through the artwork repository and store successful lookups by track URI in the existing bounded Coil disk cache. Verify that a fresh repository can restore SDK, URL and public fallback images offline.
+        - Dependencies: See D1 and D2. Reuse Coil 2.7 DiskCache for bounded, atomic writes.
+        - Technology and module changes: Existing `:app` artwork repository and game cover binding. No new dependencies.
+        - Definition of done:
+            - [x] A fresh repository restored covers from SDK, stored URL and public fallback lookups with image services offline. The emulator rendered all three cached answer covers in Quem Deu Play.
+            - [x] Debug, test and signed release builds, JVM tests, lint and six emulator tests passed. The signed update installed on the Galaxy at 2026-12-13 12:55 America/La_Paz.

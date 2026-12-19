@@ -1,0 +1,53 @@
+# Home screen editorial redesign - InDevReview
+
+- Date time: 2026-12-13 00:35 America/La_Paz
+- Task objective: Redesign the Home screen (`HomeScreen`, `SdkNowPlaying`, `SdkListeningPanel`, `GuessLeaderboardCard`) with Spotify Wrapped-inspired visuals (glowing hero minutes, kinetic typography comparison bars, 7-day rhythm equalizer, segmented top rankings) coherent with Pudinzinho's blush/plum glass & Pixelify aesthetic, focusing on the signed-in user's stats and partner comparisons while moving the partner's full weekly recap into a clickable sub-screen.
+- Open questions: None
+- Shared dependencies and references:
+    - D1. `WeeklyRecap` (`core/src/main/kotlin/com/kinderman/pudinzinho/core/WeeklyRecap.kt`): rolling 7-day listening model; extended with `WeeklyRecapComparison` for delta and couple-share calculations; existing, confirmed; repository source.
+    - D2. `PudinzinhoTheme`, `Pixelify`, `memoryFrost` (`app/src/main/java/com/kinderman/pudinzinho/ui/theme/Theme.kt`, `ui/components/MemoryFrost.kt`): base typography, light/dark color schemes and frosted glass styling; existing, confirmed; repository source.
+    - D3. SDK `ListeningHistoryStore` and existing Google recap sync: seven days of account-scoped observations; confirmed source for local daily totals, including observations already synced for the partner. No Firebase schema, rules, or deployment changes.
+- Sub-tasks:
+    - 1 Plan and add `WeeklyRecapComparison` in `:core` (TDD) - InDevReview
+        - Write JUnit 4 unit tests in `core/src/test/kotlin/com/kinderman/pudinzinho/core/WeeklyRecapTest.kt` for `WeeklyRecapComparison` (minutes, plays, unique tracks/artists/albums, percent deltas, couple share, active days, peak hour, zero/null peer handling), watch them fail, then implement `WeeklyRecapComparison` in `WeeklyRecap.kt` until green.
+        - Dependencies: See D1
+        - Technology and module changes: None
+        - Definition of done:
+            - [x] Unit tests for `WeeklyRecapComparison` added and passing via `:core:test`.
+    - 2 Redesign Home screen and add clickable Peer recap sub-screen - InDevReview
+        - Add localized strings in `app/src/main/res/values/strings.xml` and redesign `HomeScreen.kt` and `SdkListeningPanel.kt` (splitting reusable editorial components into `HomeRecapComponents.kt` if needed) with: elevated dual-presence Now Playing, glowing Hero Minutes card, kinetic-typography horizontal comparison bars, 7-day vertical rhythm equalizer, segmented Top Rankings podium, upgraded Guess Leaderboard, and a clickable partner comparison card that opens a dedicated Peer recap sub-screen/modal without dumping all partner lists on Home. Ensure `SdkLibraryScreen` reuse of `SdkListeningPanel` remains intact.
+        - Dependencies: See D1, D2
+        - Technology and module changes: None
+        - Definition of done:
+            - [x] Home screen displays the redesigned listening sections in dark and light captures.
+            - [x] Clicking the partner card opens a sub-screen showing the partner's full weekly recap and closes cleanly.
+            - [x] The shared stats panel and `SdkLibraryScreen` compile, and targeted library UI tests pass.
+            - [x] Restore the oversized Pixelify figure inside the bars and remove the repeated fragments. Highlight the scoreboard and fit the full history label.
+    - 3 Persist and show monthly listening trends - InDevReview
+        - Archive account-scoped observed milliseconds by calendar day in `America/La_Paz` using the SDK-only history store. Keep raw observations on the existing seven-day path. Derive one trend per account for the calendar year with the previous December as a baseline. Compare completed months in full and compare the current month over equal day counts. Use Kinderman or Marina in chart headings, without changing the associated Google or Spotify identity. Show the partner chart in the existing partner recap.
+        - Dependencies: See D2, D3. User confirmed the metric and Marina chart label on 2026-12-13.
+        - Technology and module changes: Updated `:core` period calculations and `:app` SDK totals persistence, UI state and recap; existing Java time, private preferences and paired weekly sync.
+        - Definition of done:
+            - [x] Daily totals survive weekly pruning and repeated sync without double-counting.
+            - [x] The yearly graph shows observed minutes and month-over-month changes for each person, with a label for unavailable baselines.
+    - 4 Update UI tests, run validation, and capture screenshots - InDevReview
+        - Validate Home, the partner recap, library and observed history on the emulator. Build debug, test and release APKs, run core and app unit tests and lint, and verify permanent signing. Install debug on the Galaxy using `adb install -r`.
+        - Dependencies: See D1, D2
+        - Technology and module changes: None
+        - Definition of done:
+            - [x] Unit tests, lint, and debug/test/release APKs succeed.
+            - [x] Targeted emulator tests pass and screenshots are visually inspected and saved to `.docs/DesignSystem/Screenshots/`.
+            - [x] Verify the history action at 300 dp and update the Galaxy in place with the fixed-signing debug APK. The device reported Pudinzinho 0.1.5 updated at 2026-12-13 00:07 America/La_Paz.
+    - 5 Update docs and append history - InDevReview
+        - Update the design and listening guides, project context and README. Append a record to the history log and transition the task to `InDevReview`.
+        - Dependencies: None
+        - Technology and module changes: None
+        - Definition of done:
+            - [x] Guides and README updated, history record appended and task marked `InDevReview`.
+    - 6 Restore weekly comparison above the monthly chart - InDevReview
+        - Compare Monday through now against the same elapsed time in the preceding week in `America/La_Paz`. Restore plays and distinct tracks, artists and albums for each person above the monthly chart. Keep up to 14 days of observations locally for the weekly card and preserve the seven-day sync window. Validate both chart positions, capture them and update the Galaxy in place.
+        - Dependencies: See D1, D2, D3.
+        - Technology and module changes: Existing `:core` recap calculations, SDK history and Compose.
+        - Definition of done:
+            - [x] Weekly comparisons use the corresponding time window and indicate missing baselines.
+            - [x] Both charts render in order, 18 targeted emulator cases passed and the signed debug build was installed on the Galaxy at 2026-12-13 00:35 America/La_Paz.

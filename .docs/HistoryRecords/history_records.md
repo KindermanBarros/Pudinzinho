@@ -266,3 +266,79 @@ Delivered Group 2 (Dois Lados da Mesma Música, Cápsula de Som, Adivinha Quem D
 **Date:** 2026-12-12 · **Time:** 10:57 · America/La_Paz
 
 Redesigned `GamesScreen.kt` with a visual 4-game hub (live status badges and artwork thumbnails), `TrackPickerSheet` (live metadata-only Spotify search + Tocando agora + local suggestions with album covers, zero in-game playback), `rememberArtworkAccent` frosted glass cards, `RangeSlider` + visual overlap timeline bar for Dois Lados, sealed/open capsule cards with covers, cover-art quiz option cards, and categorized prompt deck cards. Added `imageUrl`/`durationMs` to `SharedGames.kt` and `GamesStore.kt`, and `searchGamePicker()` to `PudinzinhoViewModel.kt`. Fixed automatic queue refresh in `PudinzinhoViewModel.kt` so `playSdkContent()`, `play()`, `playFromPosition()`, and `observeQueuePlayback()` always re-hydrate the queue after Spotify switches playlist/track when there are no unsynced local edits. Verified `:core:test`, `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`, and `:app:assembleDebugAndroidTest`, and installed `app-debug.apk` on the connected phone via `adb install -r`.
+
+## Reconcile ongoing task plans and tech stack with UX specification audit
+**Date:** 2026-12-12 · **Time:** 13:55 · America/La_Paz
+
+Reconciled `.docs/OngoingTasks/` (`feature_delivery_task_state.md`, `fila_inteligente_task_state.md`, `nossa_trilha_task_state.md`, `dois_lados_task_state.md`, `cartinhas_task_state.md`), `.docs/TASK_PLANNING.md` (§ Ongoing tasks), and `.docs/TECH_STACK.md` against the 18-section UX specification audit and confirmed user decisions: kept 700 ms debounced auto-apply for Fila Inteligente, kept inline Unison/curator lyrics attribution, confirmed Cloudflare R2 for shared photo storage, and recorded practical Firestore sync/rules scope for games. Verified line limits (<= 120 lines) and relative links across all seven modified docs; Gradle builds, unit/lint/instrumented tests, and Firestore emulator checks were not run (documentation-only change).
+
+## Implement Nossa Trilha 2.0 and Firebase-driven Games (Dois Lados, Quem Deu Play, Cápsula de Som)
+**Date:** 2026-12-12 · **Time:** 23:16 · America/La_Paz
+
+Completed Nossa Trilha 2.0 subtabs (`Curtidas` default when authorized, `Playlists` with grid/list + pinning + technical playlist separation, `Álbuns`, `Artistas`, `Descobrir` with feedback, `Histórico`, `Estatísticas`), recent searches, local playlist search matches, expanded `TrackCard` menu actions, and cache-preserving refreshes across `:core` (`LibraryFilter`), `:app` (`PreferencesStore`, `SpotifyModels`, `SpotifyRepository`, `PudinzinhoViewModel`, `LibraryScreens`, `SdkLibraryScreen`, `PudinzinhoApp`), and `strings.xml`. Added `GamesCloudStore` Firestore REST sync, patched `firestore.rules` status/seal bypasses, fixed `TwoSidesRound` revealed-mutation guard, added `TwoSidesEngine.pickWeeklyTrack` (common weekly Firebase track with single-partner fallback), wired automatic Firebase-generated weekly challenges for Quem Deu Play (`GuessPlayEngine`), and updated Cápsula de Som to 1-month monthly unlock feeding a 1-year 24-song internal playable playlist (`AnnualCapsulePlaylist`), plus `BackHandler` in `GamesScreen`. Verified with `:core:test`, `:app:testDebugUnitTest`, `:app:assembleDebug`, `:app:assembleDebugAndroidTest`, `:app:lintDebug`, and installed on the connected phone via `adb install -r`; emulator instrumented tests and Firestore emulator rule tests were not run.
+
+## Remodel Home screen, remove top-bar queue icon, add Quem Deu Play leaderboard and Dois Lados mini lyrics picker
+**Date:** 2026-12-12 · **Time:** 23:25 · America/La_Paz
+
+Added `TwoSidesEngine.toggleContiguousVerse` and `GuessPlayEngine.leaderboard` with unit tests in `:core` (`SharedGames.kt`, `SharedGamesTest.kt`). Wired `LyricsRepository` fetch (`loadTwoSidesLyrics`) into `PudinzinhoViewModel` and built a clickable mini lyrics preview in `GamesScreen.kt` (`TwoSidesView`) that enforces contiguous verse selection with inline error feedback. Remodeled `HomeScreen.kt` to show only the compact greeting with the `amorzinho` cat illustration, `SdkNowPlaying`, the `Quem Deu Play` leaderboard (`GuessLeaderboardCard`), and `SdkListeningPanel` statistics—removing redundant navigation shortcuts, filler copy, and settings/account controls. Removed the duplicate queue icon from the top app bar in `PudinzinhoApp.kt`. Verified with `:core:test`, `:app:testDebugUnitTest`, `:app:assembleDebug`, `:app:assembleDebugAndroidTest`, `:app:lintDebug`, and `adb install -r` on the connected phone; emulator instrumented tests and Firestore emulator tests were not run.
+
+## Consolidate the Home redesign and monthly listening trends
+**Date:** 2026-12-13 · **Time:** 00:10 · America/La_Paz
+
+Restored wide color bars with a single full-size Pixelify figure, added separate monthly observed-listening trends for Kinderman and Marina, moved the Quem Deu Play scoreboard below Now Playing, and kept Ver músicas and Atualizar legible at 300 dp. Private SDK daily totals survive seven-day pruning, and the current month compares equal day counts. The partner trend uses observations received by the existing recap sync. Debug, test and signed release builds, lint, 135 unit tests and 18 targeted emulator cases passed. Design captures use fixture data. Updated the Galaxy S24 Ultra in place with the fixed-signing debug APK. The full instrumentation suite, live Spotify authorization and playback, and Firestore rules tests were outside this verification.
+
+## Restore the weekly listening comparison above the monthly chart
+**Date:** 2026-12-13 · **Time:** 00:36 · America/La_Paz
+
+Added the four weekly Pixelify bars for plays and distinct tracks, artists and albums above both personal monthly charts. The core calculation compares matched parts of consecutive weeks in America/La_Paz. The SDK keeps up to 14 days of local observations for the chart and uses the existing seven-day cloud window. Build, lint, signature verification, 138 unit tests and 18 targeted emulator tests passed. Reviewed the weekly screenshot and updated the Galaxy in place. The full device suite, live Spotify authorization and playback, and Firestore rules tests were outside this round.
+
+## Preserve album colors on resume and load covers in Nossos Jogos
+**Date:** 2026-12-13 · **Time:** 11:39 · America/La_Paz
+
+Kept the last resolved album palette through temporary playback gaps and saved-state restoration. Animated the ambient and accent colors on a track change and matched the mini-player cover to its track. Nossos Jogos now loads real artwork for visible tracks through the existing caches and Spotify oEmbed fallback. Debug, test and signed release builds, lint, 138 unit tests and eight targeted emulator cases passed. Captured the restored palette and game covers and updated the Galaxy in place. Full instrumentation, live Spotify authorization and playback, and Firestore rules tests were outside this run.
+
+## Keep the playing track when returning to the app
+**Date:** 2026-12-13 · **Time:** 11:49 · America/La_Paz
+
+Protected the current Spotify track and position against empty Web responses while App Remote reconnects after an Activity foreground transition. Verified that a confirmed track replaces it immediately and that idle playback still clears after the grace period. Builds, lint, 138 unit tests and nine targeted emulator cases passed. Captured the retained mini-player after a real Activity stop and resume and installed the verified debug APK on the Galaxy. The full instrumentation suite, live Spotify playback and Firestore rules were outside this verification.
+
+## Prompt for Spotify notification access
+**Date:** 2026-12-13 · **Time:** 12:06 · America/La_Paz
+
+Updated the first-open disclosure, Android settings link, and permission status in the app Settings screen. The existing listener checks access with NotificationManager on supported Android versions and only selects Spotify's media session. Added a Compose regression test and updated the README, project context, task state and design guide with an emulator capture. Debug, test and signed release builds, JVM tests, lint, release certificate verification, three targeted emulator tests and the Android Settings round trip passed. The signed debug update installed in place on the Galaxy. The screenshot inventory check reported missing baseline exports unrelated to this capture. The full instrumentation suite, live Spotify playback with the new grant and Firestore rules were not rerun.
+
+## Align the Dois Lados pickers with the lyrics screen
+**Date:** 2026-12-13 · **Time:** 12:33 · America/La_Paz
+
+Styled the shared Games track picker and Dois Lados verse selector using the app's frosted surfaces, artwork, Pixelify and lyric accent. Added an emulator regression for dismissing the sheet, searching, loading the chosen track and marking a verse. Updated the README, design guide and task state, with two emulator captures. Debug, test and signed release builds, JVM tests, lint, release signature verification and three targeted emulator tests passed. The signed debug update installed in place on the Galaxy. Both player timing-label checks reproduced with the original player styling. The screenshot inventory reported missing baseline exports. Full instrumentation, live Spotify and Firestore rules were not rerun.
+
+## Cache Quem Deu Play covers on disk
+**Date:** 2026-12-13 · **Time:** 12:56 · America/La_Paz
+
+Game thumbnails now route through AlbumArtworkRepository, which stores successful resolutions from the SDK, known URLs and Spotify oEmbed by track URI in the existing Coil disk cache. Added regression cases for offline restoration in a fresh repository and for all three visible question options. Updated project context, technology notes, README, validated task state and design guide with an emulator capture. Debug, test and signed release builds, JVM tests, lint, certificate verification and six targeted emulator tests passed. The signed APK installed in place on the Galaxy. The screenshot inventory reported missing baseline exports outside this change. Full instrumentation, live Spotify and Firestore rules were not rerun.
+
+
+## Registrar a refatoração arquitetural no backlog
+**Date:** 2026-12-14 · **Time:** 11:06 · America/La_Paz
+
+Criado o plano em .docs/OngoingTasks/architecture_refactor_task_state.md e incluído no índice de .docs/TASK_PLANNING.md como ToDo. A validação documental conferiu links relativos, template, estado e limites de linhas. Testes, lint, builds e checks em dispositivo ficaram para a implementação.
+
+
+
+## Priorizar reprodução nativa na Fila Inteligente
+**Date:** 2026-12-14 · **Time:** 11:11 · America/La_Paz
+
+Registrado nos planos da Fila Inteligente e da refatoração arquitetural que o comportamento nativo do Spotify tem prioridade e que a playlist privada da conta será usada como último recurso. Os critérios da fila agora incluem a comparação em aparelho real, a preservação do contexto e a recuperação quando a Web API estiver indisponível. Links relativos, estados, conteúdo e limites dos planos foram conferidos. Testes, builds e checks em dispositivo ficaram para a implementação.
+
+
+
+## Corrigir o fluxo normal da Fila Inteligente
+**Date:** 2026-12-14 · **Time:** 11:26 · America/La_Paz
+
+O app voltou a abrir a fila por Nossa Trilha sem login Web, passou a conferir a ordem remota sem aceitar apenas um prefixo e mantém as edições locais pendentes quando a sequência direta excede o limite. A sincronização deixou de criar playlists automaticamente. A futura abordagem Fila - Pudinzinho ficou registrada como decisão separada. Passaram 140 testes unitários, lint debug, builds debug, instrumentado e release, e 16 testes de fila e biblioteca no emulador. O editor foi capturado a partir de Nossa Trilha. A reprodução real segue pendente porque apenas o emulador sem Spotify estava conectado.
+
+
+## Fix SnakeYAML R8 crash, Spotify locator constructor stripping, and media listener access
+**Date:** 2026-12-19 · **Time:** 00:00 · America/La_Paz
+
+Added minimal R8 keep rules in `app/proguard-rules.pro` for `org.yaml.snakeyaml.TypeDescription` and `org.yaml.snakeyaml.introspector.PropertySubstitute` (preventing the release-only `NullPointerException` on `Package.getName()` in `TypeDescription.<clinit>`) and for `com.spotify.android.appremote.internal.ReleaseSpotifyLocator` / `DebugSpotifyLocator` `{ public <init>(); }` (preventing R8 from stripping the no-arg constructor and causing `SpotifyAppRemote.isSpotifyInstalled()` to always return `false` in release builds). Updated `app/src/main/java/com/kinderman/pudinzinho/data/spotify/SpotifyPlayer.kt` to log non-secret connection/subscription diagnostics and bypass backoff on `force = true` (`ensureConnected` / `refresh(force = true)`). Updated `app/src/main/java/com/kinderman/pudinzinho/data/spotify/SpotifyNotificationListenerService.kt` to fall back to `Settings.Secure`, log `SecurityException`, and call `requestRebind` on disconnect or access denial. Verified `:core:test`, `:app:testDebugUnitTest`, `:app:lintDebug`, and `:app:assembleRelease -PPUDINZINHO_REQUIRE_FIXED_SIGNING=true` passed; updated `app/build/outputs/apk/release/app-release.apk` on the connected S24 Ultra via `adb install -r` (no uninstall or data clear), confirmed zero crashes and `App Remote connected.` in logcat, followed by a `AuthenticationFailedException` (`mi`) on a subsequent silent connect. Emulator instrumented tests and a clean Pudinzinho UI screenshot were not captured (the user was actively using another app on the phone, so the accidental screenshot was deleted). Task is `InDevReview`.

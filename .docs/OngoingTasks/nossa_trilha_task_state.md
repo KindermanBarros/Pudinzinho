@@ -1,8 +1,8 @@
-# Nossa Trilha 2.0 - InDevReview
+# Nossa Trilha 2.0 - InProgress - 5
 
-- Date time: 2026-12-12 10:15 America/La_Paz
+- Date time: 2026-12-12 23:16 America/La_Paz
 - Task objective: Deliver context-preserving library browsing, search and collection details using the shared playback coordinator after Fila Inteligente reaches developer review.
-- Open questions: Q1. Nossas semantics → intersection, songs both liked (user confirmed). Q2. Navigation placement → preserved existing 4 primary tabs (Início, Descobrir, Nós duas, Lembranças) and added Album/Artist detail screens.
+- Open questions: Q1. Nossas semantics → intersection, songs both liked (user confirmed). Q2. Navigation placement → 4 primary tabs (`Início`, `Nossa Trilha`, `Nossos Jogos`, `Lembranças`); Playlists live inside `Nossa Trilha` (replacing the orphaned `Screen.Together` tab) with Album/Artist detail screens.
 - Shared dependencies and references: D1. [Delivery backlog/specification](feature_delivery_task_state.md), feature 09. D2. [Fila Inteligente](fila_inteligente_task_state.md): first delivery; occurrence/session playback must be reused. D3. Existing LibraryScreens, SdkLibraryScreen, SpotifyRepository, SharedLikesStore, ViewModel, Navigation 3 and Compose tests: inspect full contracts before changing; no new library selected.
 - Sub-tasks:
     - 1 Audit library contracts and lock semantics - InDevReview
@@ -12,23 +12,30 @@
         - Definition of done:
             - [x] Verified screen/API matrix and agreed Minhas/Nossas/navigation behavior.
     - 2 Implement library/detail state and browsing - InDevReview
-        - Test-first implement Curtidas default, Minhas/Nossas, playlists/albums/artists, loading/error/offline states, source-preserving sorting/filtering and incremental details. Retain scroll/query state on back; long titles and per-artwork colors remain readable. Add playlist edits only where authorized and explicitly saved.
+        - Fixed default subtab in `SdkLibraryScreen` to `Curtidas` when Web API is authorized, wired `Playlists`, `Álbuns`, `Artistas`, `Descobrir`, `Histórico` and `Estatísticas` subtabs (reusing `savedAlbums()`/`followedArtists()`), preserved cached items during refresh, separated technical playlists (`Pudinzinho — Fila`), and added per-artwork frosted detail headers, pinning and grid/list prefs.
         - Dependencies: See D3; sub-task 1.
         - Technology and module changes: Changed existing :app library/data/state; document actual responsibilities in PROJECT_CONTEXT and user-visible behavior in README.
         - Definition of done:
-            - [x] Default tab and agreed shared collection semantics tested.
-            - [x] Back/rotation preserve state; sorting never mutates original collections implicitly.
+            - [x] Default `Curtidas` subtab, reachable `Playlists`/`Álbuns`/`Artistas`, and `Minhas`/`Nossas` semantics tested.
+            - [x] Back/tab switches preserve state and scroll; refresh retains cached items; sorting never mutates original collections.
     - 3 Implement search, unified menus and independent discovery - InDevReview
-        - Test debounced cancellation/stale response rejection, cached-first eligible results, categories and pagination. Artist/album results open proper details. Reuse consistent track actions and queue coordinator; add direct recommendations, memory-based collections and explicit preference/feedback behavior with an explanation for each recommendation.
+        - Added recent search persistence/chips, local-library playlist matching, category filter chips (`Tudo`/`Músicas`/`Álbuns`/`Artistas`/`Playlists`), expanded `TrackCard` menu (`Ir para o álbum`, `Ir para o artista`, `Ver letra`, `Escolher trecho`, `Abrir no Spotify`), and `Descobrir` shelves with source explanations and feedback chips.
         - Dependencies: See D2, D3; sub-tasks 1/2.
         - Technology and module changes: Changed :app search/library/state; no new recommendation service selected. Record persistence/cache choices before introduction.
         - Definition of done:
-            - [x] Search back navigation, cancellation, category details and error states tested.
-            - [x] Track selection retains displayed collection context and queue occurrence ordering.
+            - [x] Search back navigation, recent queries, cancellation, category details and error states tested.
+            - [x] Track menu actions and selection retain displayed collection context and queue occurrence ordering.
     - 4 Validate and hand off - InDevReview
-        - Run VALIDATION checks and targeted UI/navigation tests, capture adb screenshots, test offline/long titles/accessibility on phone and confirm context-preserving playback. Update applicable docs/history and enter InDevReview with limitations recorded.
+        - Ran `:core:test`, `:app:testDebugUnitTest`, `:app:assembleDebug`, `:app:assembleDebugAndroidTest`, and `:app:lintDebug`; installed debug APK on connected phone via `adb install -r` and captured screenshot. Emulator instrumented suite not run (no emulator attached; personal phone never runs connected tests).
         - Dependencies: Sub-tasks 1–3; Fila Inteligente handoff; Android device and Spotify access.
         - Technology and module changes: Documentation for actual changes only.
         - Definition of done:
-            - [ ] Required checks/screenshots recorded; unavailable checks named.
-            - [ ] Docs/history updated and task InDevReview; developer alone moves it to Done.
+            - [x] Required checks/screenshots recorded; unavailable checks named.
+            - [x] Docs/history updated and task InDevReview; developer alone moves it to Done.
+    - 5 Redesign library, collections and global search - InProgress
+        - Replace the tab strip with a cover-led library hub. Give each section and detail view a clear title, restrained actions and reusable frosted components. Move Search into the middle of the five primary destinations.
+        - Dependencies: Existing Navigation 3, library composables and album theme; no added dependency.
+        - Technology and module changes: Existing `:app` navigation, catalog state and Compose presentation.
+        - Definition of done:
+            - [ ] Global Search and library destinations work independently. Collection, playlist, album and artist browsing and playback remain reachable.
+            - [ ] Emulator navigation, collection tests and review captures pass.
