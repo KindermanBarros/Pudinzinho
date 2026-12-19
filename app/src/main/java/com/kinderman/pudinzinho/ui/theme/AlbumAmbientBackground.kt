@@ -68,18 +68,15 @@ internal fun rememberAlbumVisuals(
 ): AlbumVisuals {
     val track = playback.track
     val fallback = remember(dark) { AlbumPalette.fromPixels(intArrayOf(), dark) }
-    val neutralLoading = fallback
     val cacheKey = track?.let { "${it.imageUrl?.takeIf(String::isNotBlank) ?: it.uri}:$dark" }
     val cached = remember(cacheKey) { cacheKey?.let { albumPaletteCache.get(it) } }
-    var palette by remember(dark) { mutableStateOf(cached ?: if (track == null) fallback else neutralLoading) }
-    var paletteReady by remember(dark) { mutableStateOf(playback.cover?.isRecycled == false) }
+    var palette by rememberSaveable(dark, stateSaver = albumPaletteSaver) { mutableStateOf(cached) }
+    var paletteReady by rememberSaveable(dark) { mutableStateOf(palette != null || playback.cover?.isRecycled == false) }
     var resolvedArtwork by remember { mutableStateOf<ResolvedAlbumArtwork?>(null) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(track?.uri, track?.imageUrl, playback.cover, dark, artworkRepository, lifecycle) {
         if (track == null) {
             resolvedArtwork = null
-            palette = fallback
-            paletteReady = false
         } else {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 try {
@@ -106,7 +103,7 @@ internal fun rememberAlbumVisuals(
     val artwork = if (track == null) null else playback.cover?.takeUnless { it.isRecycled }
         ?: resolvedArtwork?.takeIf { it.uri == track.uri && it.source == track.imageUrl }
             ?.bitmap?.takeUnless { it.isRecycled }
-    return AlbumVisuals(artwork, palette, paletteReady && track != null)
+    return AlbumVisuals(artwork, palette ?: fallback, paletteReady && palette != null)
 }
 
 internal suspend fun bitmapAlbumPalette(bitmap: Bitmap, dark: Boolean): AlbumPalette =
