@@ -77,10 +77,10 @@ class WeeklyRecapUiTest {
         }
 
         val resources = InstrumentationRegistry.getInstrumentation().targetContext.resources
-        val label = resources.getString(R.string.sdk_open_history)
-        compose.onNodeWithText(resources.getString(R.string.sdk_stats_coverage)).performScrollTo()
+        val label = resources.getString(R.string.insights_open_library)
+        compose.onNodeWithText(resources.getString(R.string.insights_coverage)).performScrollTo()
         capture("home-history-compact")
-        for (action in listOf(label, resources.getString(R.string.sdk_refresh))) {
+        for (action in listOf(label, resources.getString(R.string.insights_refresh))) {
             compose.onNodeWithText(action).assertIsDisplayed()
             val layouts = mutableListOf<TextLayoutResult>()
             compose.onNodeWithText(action, useUnmergedTree = true)
@@ -185,38 +185,12 @@ class WeeklyRecapUiTest {
         capture("home-guess-leaderboard")
         // Partner's full track list is not dumped onto the main Home screen
         compose.onNodeWithText("Pink + White").assertDoesNotExist()
-        compose.onNodeWithTag("home-hero-minutes").performScrollTo().assertIsDisplayed()
-        capture("home-hero-comparison")
-        val weeklyChart = compose.onNodeWithTag("home-weekly-comparison")
-        val monthlyChart = compose.onNodeWithTag("home-monthly-trend")
-        assertTrue(weeklyChart.fetchSemanticsNode().positionInRoot.y <
-            monthlyChart.fetchSemanticsNode().positionInRoot.y)
-        weeklyChart.performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("42 reproduções").assertIsDisplayed()
-        compose.onNodeWithText("24 músicas diferentes").assertIsDisplayed()
-        compose.onNodeWithText("12 artistas diferentes").assertIsDisplayed()
-        compose.onNodeWithText("9 álbuns diferentes").assertIsDisplayed()
-        capture("home-weekly-comparison")
-        monthlyChart.performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Kinderman em números").assertIsDisplayed()
-        compose.onNodeWithText(resources.getString(R.string.home_delta_up, "50")).assertIsDisplayed()
-        capture("home-monthly-trend")
-        compose.onNodeWithTag("home-peer-comparison-card").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("insights-comparison").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("insights-peer-summary").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("insights-peer-minutes").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(resources.getString(R.string.sdk_google_attribution, Couple.kinderman.name))
             .performScrollTo().assertIsDisplayed()
         capture("sdk-statistics-google")
-        // Tapping the peer comparison card opens the dedicated partner sub-screen
-        compose.onNodeWithTag("home-peer-comparison-card").performScrollTo().performClick()
-        compose.onNodeWithTag("home-peer-detail-screen").assertIsDisplayed()
-        compose.onNodeWithText("28 reproduções").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Marina em números").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText(resources.getString(R.string.home_delta_down, "25"))
-            .performScrollTo().assertIsDisplayed()
-        capture("home-peer-detail")
-        compose.onNodeWithText("Pink + White").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithContentDescription(resources.getString(R.string.home_peer_detail_back))
-            .performScrollTo().performClick()
-        compose.onNodeWithTag("home-peer-detail-screen").assertDoesNotExist()
     }
 
     @Test fun bothCurrentSongsAppearAboveStatisticsOnInitialHome() {

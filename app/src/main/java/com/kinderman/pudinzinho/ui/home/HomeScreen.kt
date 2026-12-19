@@ -87,7 +87,7 @@ fun HomeScreen(
         ) {
             Image(
                 painter = painterResource(R.drawable.amorzinho),
-                contentDescription = "Ilustração do gatinho",
+                contentDescription = "Ilustração do presente original",
                 modifier = Modifier.size(56.dp),
             )
             Text(

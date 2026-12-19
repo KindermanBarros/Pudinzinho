@@ -28,9 +28,7 @@ class SdkLibraryUiTest {
             SdkLibraryScreen(AppUiState(sdkListening = SdkListeningState(history = listOf(song))),
                 false, {}, { _, _ -> reads++ }, {}, {}, {})
         } } }
-        val recent = InstrumentationRegistry.getInstrumentation().targetContext
-            .getString(R.string.sdk_local_recent)
-        compose.onNodeWithText(recent).performScrollTo().performClick()
+        openHubItem(R.string.sdk_local_recent)
         compose.onNodeWithTag("sdk-music-lists").performScrollToNode(hasText("Our song"))
         compose.onNodeWithText("Our album").assertIsDisplayed()
         compose.onNodeWithText("3:01").assertIsDisplayed()

@@ -22,6 +22,7 @@ import org.json.JSONObject
 /** Resolves visible/export artwork, sharing successful bitmaps across tracks on the same album.
  * ponytail: 32 lock stripes bound memory; rare album collisions share a queue.
  */
+@OptIn(ExperimentalCoilApi::class)
 class AlbumArtworkRepository(
     private val trackArtwork: suspend (String) -> String?,
     private val fetch: suspend (String) -> Bitmap?,
@@ -61,25 +62,47 @@ class AlbumArtworkRepository(
         )
         attempt { persistentCache?.remember(current) }
         val key = MusicBrainzArtworkRepository.albumKey(current) ?: current.uri
+        val disk = gameDiskCache?.takeIf { allowPublicArtwork && SPOTIFY_TRACK_URI_REGEX.matches(current.uri) }
+        val diskKey = "game-cover:${current.uri}"
+        suspend fun storeGameBitmap(bitmap: Bitmap): Bitmap {
+            bitmaps.put(key, bitmap)
+            if (disk != null) attempt { disk.writeGameCover(diskKey, bitmap) }
+            return bitmap
+        }
         cover?.takeUnless { it.isRecycled }?.let {
             if (bitmaps.get(key) !== it) rememberCover(key, it)
+            if (disk != null) attempt { disk.writeGameCover(diskKey, it) }
             return@withContext it
         }
-        bitmaps.get(key)?.takeUnless { it.isRecycled }?.let { return@withContext it }
+        bitmaps.get(key)?.takeUnless { it.isRecycled }?.let {
+            if (disk != null) attempt { disk.writeGameCover(diskKey, it) }
+            return@withContext it
+        }
         locks[(key.hashCode() and Int.MAX_VALUE) % locks.size].withLock {
             bitmaps.get(key)?.takeUnless { it.isRecycled }?.let { return@withLock it }
+            if (disk != null) {
+                attempt {
+                    disk.openSnapshot(diskKey)?.use { snapshot ->
+                        BitmapFactory.decodeFile(snapshot.data.toString())
+                    }
+                }?.let { cached ->
+                    bitmaps.put(key, cached)
+                    return@withLock cached
+                }
+            }
             attempt { persistentCache?.cover(key) }?.let {
                 bitmaps.put(key, it)
+                if (disk != null) attempt { disk.writeGameCover(diskKey, it) }
                 return@withLock it
             }
             attempt { sdkArtwork(current.uri) }?.let {
-                return@withLock rememberCover(key, it)
+                return@withLock if (disk != null) storeGameBitmap(it) else rememberCover(key, it)
             }
             val initial = ArtworkSource.url(current.imageUrl) ?: synchronized(sources) { sources[key] }
             initial?.let { source ->
                 attempt { fetch(source) }?.let {
                     synchronized(sources) { sources[key] = source }
-                    return@withLock rememberCover(key, it)
+                    return@withLock if (disk != null) storeGameBitmap(it) else rememberCover(key, it)
                 }
             }
             val now = android.os.SystemClock.elapsedRealtime()
@@ -93,7 +116,7 @@ class AlbumArtworkRepository(
             resolved?.takeUnless { it == initial }?.let { source ->
                 attempt { fetch(source) }?.let {
                     synchronized(sources) { sources[key] = source }
-                    return@withLock rememberCover(key, it)
+                    return@withLock if (disk != null) storeGameBitmap(it) else rememberCover(key, it)
                 }
             }
             if (!allowPublicArtwork || !SPOTIFY_TRACK_URI_REGEX.matches(current.uri)) return@withLock null
@@ -109,7 +132,7 @@ class AlbumArtworkRepository(
                     ?.let { source ->
                         attempt { fetch(source) }?.let {
                             synchronized(sources) { sources[key] = source }
-                            rememberCover(key, it)
+                            if (disk != null) storeGameBitmap(it) else rememberCover(key, it)
                         }
                     }
             }
