@@ -28,7 +28,7 @@ class SdkLibraryUiTest {
             SdkLibraryScreen(AppUiState(sdkListening = SdkListeningState(history = listOf(song))),
                 false, {}, { _, _ -> reads++ }, {}, {}, {})
         } } }
-        openHubItem(R.string.sdk_local_recent)
+        openHubItem(R.string.library_tab_history)
         compose.onNodeWithTag("sdk-music-lists").performScrollToNode(hasText("Our song"))
         compose.onNodeWithText("Our album").assertIsDisplayed()
         compose.onNodeWithText("3:01").assertIsDisplayed()

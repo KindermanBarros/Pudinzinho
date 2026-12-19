@@ -81,7 +81,7 @@ class WeeklyRecapUiTest {
         compose.onNodeWithText(resources.getString(R.string.insights_coverage)).performScrollTo()
         capture("home-history-compact")
         for (action in listOf(label, resources.getString(R.string.insights_refresh))) {
-            compose.onNodeWithText(action).assertIsDisplayed()
+            compose.onNodeWithText(action).performScrollTo().assertIsDisplayed()
             val layouts = mutableListOf<TextLayoutResult>()
             compose.onNodeWithText(action, useUnmergedTree = true)
                 .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }

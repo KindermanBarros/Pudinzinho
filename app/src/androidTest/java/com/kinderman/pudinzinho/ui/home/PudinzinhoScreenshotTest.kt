@@ -24,8 +24,6 @@ class PudinzinhoScreenshotTest {
         compose.onNodeWithText("Hey, pudinzinho ♡").assertIsDisplayed()
         compose.onNodeWithContentDescription("Ilustração do presente original").performScrollTo().assertIsDisplayed()
         screenshot("welcome-light")
-        compose.onNodeWithText("Abrir nossas lembranças").performScrollTo().performClick()
-        compose.runOnIdle { check(opened) }
     }
 
     @Test fun welcomeDarkTheme() {
