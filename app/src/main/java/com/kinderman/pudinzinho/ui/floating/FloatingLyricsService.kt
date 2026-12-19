@@ -92,7 +92,15 @@ class FloatingLyricsService : Service() {
             notifications.createNotificationChannel(
                 NotificationChannel(CHANNEL, getString(R.string.floating_channel), NotificationManager.IMPORTANCE_LOW)
             )
-            startForeground(ID, notification())
+            try {
+                startForeground(ID, notification())
+            } catch (_: SecurityException) {
+                stopSelf()
+                return START_NOT_STICKY
+            } catch (_: IllegalStateException) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
             restoreGeometry()
             if (!showPanel()) {
                 stopSelf()
@@ -114,16 +122,20 @@ class FloatingLyricsService : Service() {
                     .collectLatest { (track, cover) ->
                         val dark = container.preferences.darkMode
                         val fallback = AlbumPalette.fromPixels(intArrayOf(), dark)
-                        val bitmap = try {
-                            if (track == null) null else container.artwork.load(track, cover)
+                        val (bitmap, palette, texture) = try {
+                            val loaded = if (track == null) null else container.artwork.load(track, cover)
+                            val usable = loaded?.takeUnless { it.isRecycled }
+                            Triple(
+                                usable,
+                                usable?.let { bitmapAlbumPalette(it, dark) } ?: fallback,
+                                usable?.let {
+                                    com.kinderman.pudinzinho.ui.theme.artworkFrostTexture(it, 0.35f, 96, 96)
+                                },
+                            )
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (_: Exception) {
-                            null
-                        }
-                        val palette = bitmap?.let { bitmapAlbumPalette(it, dark) } ?: fallback
-                        val texture = bitmap?.let {
-                            com.kinderman.pudinzinho.ui.theme.artworkFrostTexture(it, 0.35f, 96, 96)
+                            Triple(null, fallback, null)
                         }
                         albumColors = albumColorScheme(palette, dark)
                         com.kinderman.pudinzinho.ui.theme.LauncherIconSwitcher.update(palette)

@@ -65,9 +65,10 @@ class AudioOutputMonitor(context: Context) {
         val mediaActive = if (observedAnyMediaConfig) hasMedia else true
 
         val outputs = if (Build.VERSION.SDK_INT >= 33) {
-            manager.getAudioDevicesForAttributes(AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA).build()).toTypedArray()
-                .ifEmpty { manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }
+            runCatching {
+                manager.getAudioDevicesForAttributes(AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA).build()).toTypedArray()
+            }.getOrNull()?.takeIf { it.isNotEmpty() } ?: manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
         } else manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
         val (route, encoding) = classifyOutput(outputs)
         mutableProfile.value = AudioPipelineProfile(

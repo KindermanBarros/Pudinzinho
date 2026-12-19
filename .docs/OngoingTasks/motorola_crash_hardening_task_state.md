@@ -1,0 +1,34 @@
+# Harden Motorola / Android 15–17 playback and icon crashes - InDevReview
+
+- Date time: 2026-12-18 20:04 America/La_Paz
+- Task objective: Harden the concrete crash hazards along Spotify playback loading, player opening, and dynamic launcher icon switching on Motorola / Android 15–17 (`targetSdk = 37`), keeping `LauncherIconSwitcher` enabled with safe guards and persistence.
+- Open questions: None (Motorola stack trace unavailable; user chose to keep and harden `LauncherIconSwitcher`).
+- Shared dependencies and references: None (reuses existing Android SDK, Compose, and JUnit 4).
+- Sub-tasks:
+    - 1 Harden `LauncherIconSwitcher` - InDevReview
+        - Guard `PackageManager.getComponentEnabledSetting` and `setComponentEnabledSetting` against `SecurityException`, `IllegalArgumentException`, and `RuntimeException`, persist the last applied alias in `SharedPreferences` to avoid redundant launcher reloads on every cold start, and enable the target alias before disabling other enabled aliases. Add unit tests for alias selection and persistence/idempotency.
+        - Dependencies: None
+        - Technology and module changes: None
+        - Definition of done:
+            - [x] Failing unit test added and passes for alias resolution and redundant-apply suppression.
+            - [x] `LauncherIconSwitcher.applyPending` catches PM exceptions without crashing and only mutates components when the resolved alias changes.
+    - 2 Guard player AGSL shader and bitmap handling - InDevReview
+        - Rename shadowed `distance` variable in `ARTWORK_FLUID_SHADER` and guard against zero `resolution`. In `ArtworkFrostBackground`, check `!bitmap.isRecycled`, catch `RuntimeException`/`IllegalArgumentException` from `RuntimeShader`/`BitmapShader`/`RenderEffect`, and fall back to `SoftwareArtwork`.
+        - Dependencies: None
+        - Technology and module changes: None
+        - Definition of done:
+            - [x] `ARTWORK_FLUID_SHADER` has no shadowed built-in `distance` identifier and guards zero resolution.
+            - [x] `ArtworkFrostBackground` safely falls back to `SoftwareArtwork` on recycled bitmaps or shader/RenderEffect failure.
+    - 3 Guard `SpotifyPlayer`, `AudioOutputMonitor`, and `FloatingLyricsService` - InDevReview
+        - Guard nullable/recycled bitmaps and URIs in `SpotifyPlayer.applyPlayerState`, guard `dispatchMediaKeyEvent`, replace throwing `require(...)` checks in `playContextTrack` with error reporting, fall back to `getDevices(GET_DEVICES_OUTPUTS)` if `getAudioDevicesForAttributes` throws in `AudioOutputMonitor`, and guard `startForeground` plus move `bitmapAlbumPalette`/`artworkFrostTexture` inside `try/catch` in `FloatingLyricsService`.
+        - Dependencies: None
+        - Technology and module changes: None
+        - Definition of done:
+            - [x] All guarded calls preserve `CancellationException` and fail gracefully instead of crashing.
+    - 4 Validate and hand off - InDevReview
+        - Run `:core:test`, `:app:testDebugUnitTest`, `:app:lintDebug`, and `:app:assembleDebug` from `VALIDATION.md`, update task state to `InDevReview`, and report any checks not run.
+        - Dependencies: Sub-tasks 1, 2, 3
+        - Technology and module changes: None
+        - Definition of done:
+            - [x] Unit tests, lint, and debug build pass.
+            - [x] Task state updated to `InDevReview`.

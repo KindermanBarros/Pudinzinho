@@ -13,9 +13,9 @@ float2 turn(float2 p, float angle) {
 }
 float2 twist(float2 p, float2 offset, float radius, float angle) {
     float2 delta = p - offset;
-    float distance = length(delta);
-    if (distance < radius) {
-        float ratio = distance / radius;
+    float dist = length(delta);
+    if (dist < radius) {
+        float ratio = dist / radius;
         p = offset + turn(delta, angle * ratio * ratio);
     }
     return p;
@@ -25,7 +25,7 @@ half4 cover(float2 p, float2 offset, float angle, float scale) {
     return artwork.eval(uv * artworkSize);
 }
 half4 main(float2 fragCoord) {
-    float2 p = (fragCoord - resolution * 0.5) / min(resolution.x, resolution.y);
+    float2 p = (fragCoord - resolution * 0.5) / max(min(resolution.x, resolution.y), 1.0);
     float t = seconds * 0.10;
     // Distort the composed field in reverse sampling order; no preblurred texture rotation.
     for (int i = 0; i < 5; ++i) {
