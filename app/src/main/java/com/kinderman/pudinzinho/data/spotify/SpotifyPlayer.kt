@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.media.AudioManager
 import android.net.Uri
 import android.os.SystemClock
+import android.util.Log
 import android.util.LruCache
 import android.view.KeyEvent
 import com.kinderman.pudinzinho.BuildConfig
@@ -23,8 +24,12 @@ import com.spotify.protocol.types.PlayerState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.withLock
+
+private const val APP_REMOTE_CONNECT_TIMEOUT_MS = 15_000L
+private const val SPOTIFY_PLAYER_TAG = "SpotifyPlayer"
 
 class SpotifyPlayer(private val context: Context) {
     private val mutableState = MutableStateFlow(PlaybackState())
@@ -115,7 +120,7 @@ class SpotifyPlayer(private val context: Context) {
     /** Wait for connection and initial restrictions silently; explicit connect may show authentication. */
     suspend fun ensureConnected(timeoutMs: Long = 8_000): Boolean {
         if (isReady) return true
-        connect(showAuthView = false)
+        connect(showAuthView = false, force = true)
         if (!mutableState.value.connecting && !isConnected) return false
         withTimeoutOrNull(timeoutMs) {
             state.first { isReady || (!it.connecting && !isConnected) }
@@ -135,11 +140,20 @@ class SpotifyPlayer(private val context: Context) {
     }
 
     private var subscription: Subscription<PlayerState>? = null
+    private var contextSubscription: Subscription<com.spotify.protocol.types.PlayerContext>? = null
     private var stateRevision = 0L
     val revision get() = stateRevision
     private var generation = 0
     private var connectionStartedAtMs = 0L
     private var nextConnectAtMs = 0L
+    private var foregroundHandoffUntilMs = 0L
+
+    /** App Remote can need a new snapshot after the Activity regains focus. */
+    internal fun beginForegroundPlaybackHandoff(nowMs: Long = SystemClock.elapsedRealtime()) {
+        if (!isReady && mutableState.value.track != null) {
+            foregroundHandoffUntilMs = nowMs + APP_REMOTE_CONNECT_TIMEOUT_MS
+        }
+    }
 
     private data class PendingSeek(
         val request: Long,
@@ -153,17 +167,21 @@ class SpotifyPlayer(private val context: Context) {
     private val refreshPolicy = PlaybackRefreshPolicy()
     private var lastKnownPlaybackSpeed = 1f
 
-    fun connect(showAuthView: Boolean = false) {
+    fun connect(showAuthView: Boolean = false, force: Boolean = false) {
         if (remote?.isConnected == true) return
         val now = SystemClock.elapsedRealtime()
         if (mutableState.value.connecting) {
-            if (now - connectionStartedAtMs < 15_000) return
+            if (now - connectionStartedAtMs < APP_REMOTE_CONNECT_TIMEOUT_MS) return
             disconnect()
         }
         if (remote != null || mutableState.value.connected) disconnect()
-        if (!showAuthView && now < nextConnectAtMs) return
-        if (BuildConfig.SPOTIFY_CLIENT_ID.isBlank()) return
+        if (!showAuthView && !force && now < nextConnectAtMs) return
+        if (BuildConfig.SPOTIFY_CLIENT_ID.isBlank()) {
+            Log.w(SPOTIFY_PLAYER_TAG, "Missing SPOTIFY_CLIENT_ID; skipping App Remote connect.")
+            return
+        }
         if (!SpotifyAppRemote.isSpotifyInstalled(context)) {
+            Log.w(SPOTIFY_PLAYER_TAG, "Spotify app is not installed; skipping App Remote connect.")
             if (showAuthView) {
                 mutableState.value = mutableState.value.copy(error = "Instale o Spotify para conectar a reprodução.")
             }
@@ -185,6 +203,7 @@ class SpotifyPlayer(private val context: Context) {
                         SpotifyAppRemote.disconnect(appRemote)
                         return
                     }
+                    Log.i(SPOTIFY_PLAYER_TAG, "App Remote connected.")
                     remote = appRemote
                     nextConnectAtMs = 0L
                     mutableState.value = mutableState.value.copy(connected = true, connecting = false, error = null)
@@ -195,8 +214,19 @@ class SpotifyPlayer(private val context: Context) {
                         refreshPolicy.onEvent()
                         applyPlayerState(appRemote, player, attempt)
                     }
+                    contextSubscription = appRemote.playerApi.subscribeToPlayerContext().also { contexts ->
+                        contexts.setEventCallback { playerContext ->
+                            if (attempt == generation) {
+                                mutableState.value = mutableState.value.copy(
+                                    contextUri = playerContext.uri?.takeIf(String::isNotBlank),
+                                    contextTitle = playerContext.title?.takeIf(String::isNotBlank),
+                                )
+                            }
+                        }
+                    }
                     refresh(force = true)
-                    updates.setErrorCallback { _ ->
+                    updates.setErrorCallback { error ->
+                        Log.w(SPOTIFY_PLAYER_TAG, "Player state subscription failed: ${error::class.java.simpleName}")
                         if (attempt == generation) {
                             disconnect()
                             mutableState.value = mutableState.value.copy(
@@ -207,6 +237,11 @@ class SpotifyPlayer(private val context: Context) {
                 }
 
                 override fun onFailure(error: Throwable) {
+                    Log.w(
+                        SPOTIFY_PLAYER_TAG,
+                        "App Remote connect failed (showAuthView=$showAuthView): " +
+                            "${error::class.java.simpleName}: ${error.message.orEmpty()}",
+                    )
                     if (attempt == generation) {
                         nextConnectAtMs = SystemClock.elapsedRealtime() + 15_000
                         mutableState.value = mutableState.value.copy(
@@ -225,10 +260,10 @@ class SpotifyPlayer(private val context: Context) {
         val appRemote = remote
         if (appRemote?.isConnected != true) {
             if (mutableState.value.connecting &&
-                SystemClock.elapsedRealtime() - connectionStartedAtMs < 15_000
+                SystemClock.elapsedRealtime() - connectionStartedAtMs < APP_REMOTE_CONNECT_TIMEOUT_MS
             ) return
             if (remote != null || mutableState.value.connecting || mutableState.value.connected) disconnect()
-            connect()
+            connect(showAuthView = false, force = force)
             return
         }
         val ticket = refreshPolicy.begin(SystemClock.elapsedRealtime(), force) ?: return
@@ -285,6 +320,8 @@ class SpotifyPlayer(private val context: Context) {
             connected = true,
             sdkObservedAtMs = observedAt,
             savedInLibrary = previous.savedInLibrary.takeIf { !changed },
+            contextUri = previous.contextUri,
+            contextTitle = previous.contextTitle,
             track = track,
             paused = player.isPaused,
             cover = (if (changed) coverCache.get(track?.uri.orEmpty()) else previous.cover)
@@ -343,6 +380,13 @@ class SpotifyPlayer(private val context: Context) {
         if (stateRevision != expectedRevision || remote?.isConnected == true) return
         stateRevision++
         val current = mutableState.value
+        val now = SystemClock.elapsedRealtime()
+        if (webTrack == null && current.track != null && now < foregroundHandoffUntilMs) {
+            mutableState.value = current.copy(anchor = current.anchor.copy(
+                positionMs = current.anchor.positionAt(now), observedAtMs = now, speed = 0f,
+            ))
+            return
+        }
         val track = snapshot?.track?.let { incoming ->
             if (incoming.imageUrl.isNullOrBlank() && incoming.uri == current.track?.uri) {
                 incoming.copy(imageUrl = current.track.imageUrl)
@@ -355,13 +399,15 @@ class SpotifyPlayer(private val context: Context) {
             track = track,
             cover = (if (current.track?.uri == track?.uri) current.cover else track?.uri?.let(coverCache::get))
                 ?.takeUnless { it.isRecycled },
+            contextUri = snapshot?.contextUri,
+            contextTitle = current.contextTitle.takeIf { current.contextUri == snapshot?.contextUri },
             paused = snapshot?.playing != true,
             canSeek = false,
             canSkipNext = false,
             canSkipPrevious = false,
             anchor = PlaybackAnchor(
                 snapshot?.progressMs ?: 0L,
-                snapshot?.observedAtMs ?: SystemClock.elapsedRealtime(),
+                snapshot?.observedAtMs ?: now,
                 if (snapshot?.playing == true && track != null) 1f else 0f,
                 track?.durationMs ?: 0L,
             ),
@@ -378,6 +424,8 @@ class SpotifyPlayer(private val context: Context) {
         generation++
         subscription?.cancel()
         subscription = null
+        contextSubscription?.cancel()
+        contextSubscription = null
         remote?.let(SpotifyAppRemote::disconnect)
         remote = null
         val current = mutableState.value
@@ -400,6 +448,7 @@ class SpotifyPlayer(private val context: Context) {
     fun clear() {
         disconnect()
         coverCache.evictAll()
+        foregroundHandoffUntilMs = 0L
         nextConnectAtMs = 0L
         lastKnownPlaybackSpeed = 1f
         mutableState.value = PlaybackState()
@@ -444,14 +493,21 @@ class SpotifyPlayer(private val context: Context) {
         true
     }.getOrDefault(false)
 
-    fun playPlaylistTrack(playlistUri: String, index: Int) {
-        if (!playlistUri.startsWith("spotify:playlist:") || index < 0) {
-            report(IllegalArgumentException("Invalid Spotify playlist URI"))
+    fun playContextTrack(contextUri: String, index: Int) {
+        if ((!contextUri.startsWith("spotify:playlist:") &&
+                !contextUri.startsWith("spotify:album:")) || index < 0) {
+            report(IllegalArgumentException("Invalid Spotify context URI"))
             return
         }
         pendingSeek = null
         playRequest++
-        remote?.playerApi?.skipToIndex(playlistUri, index)?.setErrorCallback(::report)
+        remote?.playerApi?.skipToIndex(contextUri, index)?.setErrorCallback(::report)
+    }
+
+    suspend fun enqueueTrack(uri: String) {
+        require(SPOTIFY_TRACK_URI_REGEX.matches(uri))
+        val player = checkNotNull(remote?.takeIf { it.isConnected }) { "Spotify disconnected" }
+        withTimeout(5_000) { player.playerApi.queue(uri).awaitSdk() }
     }
 
     /** App Remote confirms the requested track before seeking; newer play requests supersede it. */
