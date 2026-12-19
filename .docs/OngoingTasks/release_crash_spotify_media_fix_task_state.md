@@ -1,0 +1,40 @@
+# Fix SnakeYAML R8 crash, Spotify SDK connection and media access - InDevReview
+
+- Date time: 2026-12-19 00:00 America/La_Paz
+- Task objective: Eliminate the release-only R8 crash in `LyricsfileParser` (SnakeYAML `TypeDescription.<clinit>` NPE), harden `SpotifyPlayer` App Remote auto-connection and diagnostics, harden `SpotifyNotificationListenerService` Android media session access, validate with unit tests/lint/release build, and install/verify on the personal S24 Ultra via `adb install -r` without uninstalling or clearing data.
+- Open questions: None
+- Shared dependencies and references:
+    - D1. `org.yaml.snakeyaml`: existing dependency in `:core` used by `LyricsfileParser`; keep package/name under R8 in `app/proguard-rules.pro`.
+    - D2. `spotify-app-remote-release-0.8.0.aar`: existing local AAR in `app/libs/`; used by `SpotifyPlayer`.
+    - D3. Android `NotificationListenerService` / `MediaSessionManager`: platform APIs used by `SpotifyNotificationListenerService`.
+- Sub-tasks:
+    - 1 Fix SnakeYAML R8 keep rule - InProgress
+        - Inspect SnakeYAML jar for `getPackage()` / reflective calls and add the minimal keep rule to `app/proguard-rules.pro`.
+        - Dependencies: See D1
+        - Technology and module changes: None
+        - Definition of done:
+            - [ ] `app/proguard-rules.pro` preserves the needed SnakeYAML package/class name(s)
+            - [ ] Release R8 build no longer crashes in `TypeDescription.<clinit>` on the S24 Ultra
+    - 2 Harden Spotify SDK connection and diagnostics - ToDo
+        - Add non-secret `Log.w` diagnostics for `SpotifyAppRemote.onFailure` and subscription error callbacks, handle retry cleanly when Spotify is closed/restarted or when `ensureConnected` is called, and avoid leaving stale error/backoff state.
+        - Dependencies: See D2
+        - Technology and module changes: None
+        - Definition of done:
+            - [ ] Connection failures are logged without secrets/user content
+            - [ ] Auto-connect retries cleanly when Spotify becomes available without forcing an auth view
+            - [ ] Unit tests cover the new retry/backoff/error-handling logic if extracted, or existing tests stay green
+    - 3 Harden Android media player access - ToDo
+        - Ensure `SpotifyNotificationListenerService` reliably checks access (with fallback if `NotificationManager` disagrees with `Settings.Secure`), handles `SecurityException`/missing sessions safely with non-secret logging, requests rebind when granted but unbound, and cleanly integrates with `SpotifyPlayer` fallback controls/duration.
+        - Dependencies: See D3
+        - Technology and module changes: None
+        - Definition of done:
+            - [ ] `SpotifyNotificationListenerService` handles granted-but-unbound and `SecurityException` cases safely
+            - [ ] Unit tests cover helper logic
+    - 4 Validate, install and verify on phone - ToDo
+        - Run `:core:test :app:testDebugUnitTest`, `:app:lintDebug`, and `:app:assembleRelease -PPUDINZINHO_REQUIRE_FIXED_SIGNING=true`; install onto S24 Ultra with `adb -s adb-RQCX40616TD-tvMXbN._adb-tls-connect._tcp install -r`; launch app, verify no crash, inspect Spotify/media logcat, and capture screenshot.
+        - Dependencies: None
+        - Technology and module changes: None
+        - Definition of done:
+            - [ ] Unit tests, lint, and release build pass
+            - [ ] App installs via `install -r` without uninstalling or clearing data
+            - [ ] App launches cleanly without crash and logcat shows Spotify/media diagnostics

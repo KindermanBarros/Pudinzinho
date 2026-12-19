@@ -1,8 +1,8 @@
-# Fila Inteligente - InProgress - 5
+# Fila Inteligente - InProgress - 6
 
-- Date time: 2026-12-12 02:20 America/La_Paz
+- Date time: 2026-12-12 13:54 America/La_Paz
 - Task objective: Replace the transient editable sequence with a durable occurrence-based session and queue editor, then coordinate supported playback with explicit synchronization, recovery and conflicts.
-- Open questions: Q1. Commit UX → automatically after a short pause (user confirmed). Q2. Managed playlist consent → yes, create private Pudinzinho — Fila when needed (user confirmed). Q3. Active playlist mutation behavior requires a controlled device experiment before choosing the production strategy; do not mutate unrelated playlists.
+- Open questions: Q1. Commit UX → automatically after a short pause (user confirmed). Q2. Playback strategy → finish and test the normal queue with native Spotify behavior where possible (user confirmed). Q3. If that approach fails on device, review the separate `Fila - Pudinzinho` playlist approach with the developer.
 - Shared dependencies and references: D1. [Specification and delivery backlog](feature_delivery_task_state.md), feature 10; roadmap order explicitly selected by user. D2. Existing QueueDraft, QueueDraftPanel, AppUiState, PudinzinhoViewModel, SpotifyPlayer, PlaybackCommandRouter and SpotifyRepository: preserve integration, replace transient queue behavior incrementally. D3. Existing :core/JUnit, app SharedPreferences/JSON and Compose instrumentation: pure session tests, account-scoped local persistence and device UI validation; no new libraries or modules.
 - Sub-tasks:
     - 1 Implement and test local occurrence/session engine - InDevReview
@@ -20,20 +20,20 @@
             - [x] Session edits/restoration preserve occurrence IDs, source, cursor and revision.
             - [x] Account changes isolate state and malformed storage is handled visibly.
     - 3 Implement serialized playback synchronization - InDevReview
-        - Q1/Q2 resolved. User correction: one queue throughout the app, never a separate native queue and editable sequence. Route all queue additions/priority insertions through the session; reconcile observed Spotify state into it. Verify API contracts/access and active-context behavior. Prefer native contexts/offsets and short URI sequences; persist only owned managed-playlist IDs if needed. Serialize/coalesce changes, preserve pause/position and reconcile ambiguous failures before retry. External changes become adopted state or visible conflicts.
-        - Dependencies: See D2; sub-tasks 1/2; Q1/Q2/Q3 block affected strategies.
+        - Keep one queue throughout the app. Route additions and priority insertions through the session and reconcile Spotify observations into it. Prefer native contexts and offsets. Rebuild with a direct URI sequence when required. Serialize and coalesce changes, preserve pause and position, and reconcile ambiguous failures before retry. External changes become adopted state or visible conflicts.
+        - Dependencies: See D2 and sub-tasks 1–2.
         - Technology and module changes: Changed existing SpotifyRepository/router/ViewModel coordination; no new API library selected. Record confirmed strategy and request behavior in linked project documentation.
         - Definition of done:
             - [ ] Mid-playback edits, timestamp start, track 25, unavailable tracks and duplicates tested.
             - [ ] Offline/rate-limit/ambiguous errors retain local edits and offer retry/discard.
             - [ ] Device transfer, shuffle/repeat and external edits do not start a command loop.
-    - 4 Add global queue editor - ToDo
-        - Use one queue sheet from library, expanded player and mini-player. Remove QueueDraftPanel, queueDraft state and the separate native-queue catalogue screen. Replace split menus with Tocar agora, Tocar a seguir and Adicionar à fila operating on the same session. Render current/priority/remaining/history with accessible movement, drag/drop, multi-select, undo/clear/shuffle/restore and jump. Show source and pending/confirmed/error state; confirm skipped-item consequences in the jump dialog. Explicit playlist save remains required.
+    - 4 Add global queue editor - InDevReview
+        - One global `QueueEditor` sheet is wired from library, expanded player and mini-player; `QueueDraftPanel`, `queueDraft` state and the separate native-queue screen are removed; unified menu exposes `Tocar agora`, `Tocar a seguir` and `Adicionar à fila`. Remaining UX polish to close in sub-task 5: `CONTINUAR OUVINDO` section, confirmation dialog on `Limpar próximas`, and Compose/adb screenshot verification.
         - Dependencies: See D2, D3; sub-tasks 1–3 and Q1.
         - Technology and module changes: Changed :app player/components/library UI; resource-backed Portuguese strings; preserve current navigation and theme.
         - Definition of done:
-            - [ ] Queue opens/closes without resetting lyrics or stopping playback.
-            - [ ] Editor operations and accessibility covered by Compose tests and adb screenshots.
+            - [x] Queue opens/closes without resetting lyrics or stopping playback.
+            - [ ] Editor operations, clear-queue confirmation and accessibility covered by Compose tests and adb screenshots.
     - 5 Validate and hand off - ToDo
         - Run VALIDATION unit/lint/debug/test/release/connected checks, applicable integration tests and actual Spotify playback on connected phone. Update README, PROJECT_CONTEXT and TECH_STACK where applicable, append history and move to InDevReview with unavailable checks named. Only then start Nossa Trilha implementation.
         - Dependencies: Sub-tasks 1–4; connected Android phone and authorized Spotify session.
@@ -41,3 +41,19 @@
         - Definition of done:
             - [ ] Required checks and screenshots recorded; limitations explicit.
             - [ ] Task InDevReview, history appended; developer alone approves Done.
+    - 6 Preserve native collections, resume synchronization and streamline the editor - InProgress
+        - Keep Spotify playlist and album playback in native context. Preserve the seeded queue on partial observations and resume pending synchronization when the app returns. Continue with native queue operations and the existing direct URI sequence when a rebuild is required. Keep the local session as the source of truth and retain edits when a direct update is unavailable or exceeds its limit.
+        - Dependencies: Existing SDK playback, Web queue reconciliation, PlaybackSession and Compose editor.
+        - Technology and module changes: Existing `:app` controller and UI. No added dependency.
+        - Definition of done:
+            - [ ] Album and playlist playback retain their ordered collection unless filters or shuffle change it.
+            - [ ] Pending edits and observed changes are reconciled on re-entry. Editor regression tests and a screenshot cover the simplified layout.
+            - [ ] On a real device, reorder and remove the next item after an SDK queue insertion. Record actual playback order, whether a removed item returns, and whether the original context, pause state and position survive.
+            - [ ] Verify native skip and resume, duplicate occurrences, and changes made directly in Spotify. Record which operations preserve the intended behavior.
+            - [ ] Verify that an unavailable Web API or an oversized URI sequence leaves edits pending and creates no playlists.
+
+## Validação da fila normal — 2026-12-14 11:26 America/La_Paz
+
+- Passaram 140 testes unitários, lint debug e os builds de debug, testes instrumentados e release.
+- Passaram 16 testes instrumentados selecionados no emulador, cobrindo o editor, o acesso por Nossa Trilha sem login Web, a persistência e os payloads da API com fixtures. A captura local `captures/queue-normal-2026-12-14.png` mostra o editor aberto a partir de Nossa Trilha.
+- A validação com reprodução real do Spotify permanece pendente. Apenas o emulador estava conectado, sem o app Spotify. `Fila - Pudinzinho` permanece como estratégia separada a avaliar caso a fila normal falhe nessa validação.

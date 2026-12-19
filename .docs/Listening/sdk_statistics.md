@@ -10,7 +10,7 @@ The SDK does not provide complete account history or prove account identity. Onl
 
 ## Local and Google sharing
 
-`SdkListeningTracker` is pure core logic. `SdkListeningStore` uses private `sdk_listening` preferences and existing ListeningHistoryStore, bounded to seven days/10,000 events. Local checkpoints are coalesced to 15 seconds, with pause/track/disconnect flushes; abrupt process loss can lose the latest interval. Anonymous device history stays local and is not retroactively assigned after Google login.
+`SdkListeningTracker` is pure core logic. `SdkListeningStore` uses private `sdk_listening` preferences and existing ListeningHistoryStore, bounded to 14 days and 10,000 events locally. The recent history and cloud sync paths use the latest seven days. Local checkpoints are coalesced to 15 seconds, with pause/track/disconnect flushes; abrupt process loss can lose the latest interval. Anonymous device history stays local and is not retroactively assigned after Google login.
 
 Verified paired Google identity alone owns newly observed SDK cloud data. This attribution can differ from the Spotify account open on the device. SDK and imported Spotify history remain in separate storage namespaces. ListeningInsights merges them only for presentation under the same owner: matching recording intervals keep one play, measured observations enrich imported entries, and separate replays retain their timestamps. Shared-song/artist comparisons use cached histories. Anonymous device observations stay local. Imported-history cloud sync and shared likes retain paired-account guards; no five-minute Web history loop runs on Home.
 
@@ -32,6 +32,10 @@ Each eligible Spotify import makes one `me/player/recently-played` request with 
 
 ListeningTrackingService keeps an SDK lease after the screen stops and shares a single observation collector with Activity/floating callers. SDK snapshot checks run every ten seconds; existing guarded Google sync checks run every 30 seconds. It adds no Web playback polling. The private specialUse foreground service has an ongoing notification with Stop; Stop persists an opt-out, configurable in Settings. Android 13+ notification permission is requested from Settings before background tracking. The service starts only from visible UI after SDK readiness; Android/user process termination can interrupt observation, and it does not silently restart after force-stop.
 
+The weekly chart compares recorded plays and distinct tracks, artists and albums from Monday through the current local time with the matching interval in the prior week, in `America/La_Paz`. The app shows current counts while building the historical baseline after the upgrade. An unavailable baseline or zero denominator has no percentage.
+
+Monthly trends keep only summed SDK-observed milliseconds per local account and calendar day when an observation ages out of the local store. The aggregate and pruning are written together. The chart combines those totals with the remaining observations and uses `America/La_Paz` dates. It keeps the current calendar year and the preceding December for January's baseline. A running month compares the same first days in both months, bounded by the shorter month. Months with no observed time have no percentage. The partner charts accumulate observations received by this device through the existing weekly sync. Historical months start with the observations still on the device or received from the weekly window, and missing months are omitted. Daily aggregates stay on the device.
+
 ## API request audit
 
 Every AppContainer HTTP client and derived lyrics client shares ApiRequestGuard. It fails fast on exhausted host budgets/concurrency, honors numeric/date Retry-After on 429/503 and uses a shared dispatcher capped at 12 asynchronous requests, three per host. These are conservative app limits, not published provider allowances or guarantees against provider throttling.
@@ -39,6 +43,7 @@ Every AppContainer HTTP client and derived lyrics client shares ApiRequestGuard.
 | Host/service | Requests/minute | Guard concurrency |
 |---|---:|---:|
 | Spotify Web API | 30 | 2 |
+| Spotify oEmbed | 20 | 2 |
 | Spotify token endpoint | 6 | 1 |
 | Mobile lyrics session provider | 10 | 2 |
 | Unison | 20 | 2 |

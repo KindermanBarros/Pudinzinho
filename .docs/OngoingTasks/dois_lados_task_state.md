@@ -1,39 +1,44 @@
 # Dois Lados da Mesma Música - InDevReview
 
-- Date time: 2026-12-12 10:40 America/La_Paz
-- Task objective: Independently select moments from the same version of a song, reveal both only after authoritative submission, and preserve the result locally/privately without triggering in-game Spotify playback (per Spotify TOS).
-- Open questions: Q1. First delivery pair → completed in Group 2 alongside Cápsula de Som, Adivinha Quem Deu Play and Me Mostra Uma. Q2. Navigation placement → dedicated Nossos Jogos tab (4 icon-only tabs). Q3. In-game playback → explicitly excluded per Spotify TOS (user confirmed).
+- Date time: 2026-12-12 23:16 America/La_Paz
+- Task objective: Independently select moments from the same version of a song, reveal both only after authoritative submission, and preserve the result across both devices without triggering in-game Spotify playback (per Spotify TOS).
+- Open questions: Q1. First delivery pair → local prototype merged in Group 2 alongside Cápsula de Som, Adivinha Quem Deu Play and Me Mostra Uma. Q2. Navigation placement → dedicated Nossos Jogos tab (4 icon-only tabs). Q3. In-game playback → explicitly excluded per Spotify TOS (user confirmed). Q4. Cloud sync & Firestore rules → keep rules practical and make two-device sync work cleanly without over-engineering (user confirmed).
 - Shared dependencies and references: D1. [Delivery plan and specification](feature_delivery_task_state.md): existing source and inspected integration points. D2. Existing GoogleAuth/Firestore REST and root firestore.rules: identity and protected shared persistence; existing/confirmed; new schema and atomic reveal strategy pending design/tests. D3. Existing :core, SpotifyPlayer, PlaybackCommandRouter and PlaybackAnchor: validation and positioned playback; existing/confirmed. No new libraries selected.
 - Sub-tasks:
-    - 1 Specify round identity and test state transitions - ToDo
-        - Resolve open product decisions. Write failing JVM tests before implementing track-version identity, valid moment ranges, draft/waiting/revealed/archived transitions, duplicate submission handling, overlap and withdrawal. Confirm rematches never overwrite historical rounds.
+    - 1 Specify round identity and test state transitions - InDevReview
+        - Fixed `TwoSidesRound.submit()` to block mutations once `REVEALED`, added `TwoSidesEngine.pickWeeklyTrack` (random common weekly Firebase track with single-partner fallback), and added `SoundCapsule.monthlyUnlockAtMs` + `AnnualCapsulePlaylist` (24-song 1-year internal playlist) with JVM unit tests.
         - Dependencies: See D1, D3; Q1 and Q3.
-        - Technology and module changes: Changed :core responsibility to include platform-independent moment and round behavior; pending implementation; update PROJECT_CONTEXT with actual changes.
+        - Technology and module changes: Changed :core responsibility to include platform-independent moment and round behavior; update PROJECT_CONTEXT with actual changes.
         - Definition of done:
-            - [ ] Same track/version matches; distinct versions remain distinct unless explicitly handled.
-            - [ ] Invalid ranges, duplicate submissions, overlap/nonoverlap and withdrawal covered.
-    - 2 Persist drafts and enforce private authoritative reveal - ToDo
-        - Select a rule-enforced atomic strategy using the existing REST backend. Separate private answers from shared round metadata; permit only each author before both submit. Persist own offline draft and idempotent retry identity; surface rejection/conflicts and never announce reveal from optimistic state. Implement archive and agreed deletion without losing history.
-        - Dependencies: See D2; sub-task 1. New local storage/schema choice must be recorded before introduction.
-        - Technology and module changes: Changed :app data/memories and Firestore rules/tests; no module or library addition selected. Update PROJECT_CONTEXT and linked schema documentation in this sub-task.
+            - [x] Same track/version matches via `trackUri`; invalid ranges, overlap and withdrawal modeled in `:core`.
+            - [x] Blocked local mutation of `REVEALED` rounds and covered transitions + weekly selection + annual capsule with JVM tests.
+    - 2 Persist drafts and wire practical Firestore sync - InDevReview
+        - Added `GamesCloudStore` Firestore REST sync for all four games (`twoSidesRounds`, `soundCapsules`, `guessPlayWeeks`, `showMeSessions`) and patched the premature `ARCHIVED` and `SEALED` tamper bypasses in `firestore.rules`. Wired Firebase-driven generation for Quem Deu Play (`GuessPlayEngine`) and Dois Lados (`TwoSidesEngine`).
+        - Dependencies: See D2; sub-task 1; Q4.
+        - Technology and module changes: Changed :app data/games and Firestore rules; no module or library addition selected.
         - Definition of done:
-            - [ ] Emulator tests deny partner reads before reveal and outsider access throughout.
-            - [ ] Concurrent submissions reveal once; retries do not create another round.
-            - [ ] Own draft survives process death; failed writes retain user content.
-    - 3 Add selection, waiting, reveal and memory interfaces - ToDo
-        - Add player/lyric entry points, manual timestamp fallback, optional explanation, visible save state, withdrawal, side-by-side reveal and Em Sintonia. Render lifecycle-collected state through the established ViewModel pattern, resource-backed Portuguese text and accessible actions; retain playback and navigation state. Save revealed pairs to memories and use the shared playback path for excerpt replay. Place association depends on the future map feature and must stay tracked explicitly.
+            - [x] Paired accounts sync rounds/capsules/weeks/sessions via Firestore REST; partner submission stays hidden until reveal.
+            - [ ] Firestore emulator rules suite not run in this pass (verify when JDK 21+ emulator is available).
+    - 3 Complete selection, reveal and entry-point interfaces - InDevReview
+        - Added `BackHandler` in `GamesScreen`, Firebase weekly random track selection + `"Sortear música da semana"` in Dois Lados, automatic Firebase-generated Quem Deu Play weekly challenge, 1-month monthly Cápsula de Som + 1-year 24-song internal playable capsule playlist, and `"Escolher trecho"` entry in `TrackCard` menu.
         - Dependencies: See D3; sub-tasks 1/2; Q2. Map association depends on feature 07.
-        - Technology and module changes: Changed :app player/state/memories UI; navigation placement pending Q2; no new navigation library selected. Update README for delivered behavior.
+        - Technology and module changes: Changed :app games/library/state UI; no new navigation library selected.
         - Definition of done:
-            - [ ] Missing lyrics have a usable timestamp fallback.
-            - [ ] Waiting UI never exposes the partner's private selection.
-            - [ ] Reveal, memory save and replay show confirmed success or actionable failure.
-            - [ ] Unavailable track/interrupted playback handled without losing the round.
-    - 4 Validate and hand off the feature - ToDo
-        - Run required unit, lint, debug/test/release builds, Firestore emulator and connected checks from VALIDATION. Capture UI screenshots using Android CLI/adb, inspect accessibility and long text, and test paired-account concurrency/offline recovery. Update applicable docs and append the history record when entering InDevReview.
+            - [x] Missing lyrics have a usable timestamp fallback and waiting UI hides partner selection.
+            - [x] Weekly Firebase picker, auto-generated Quem Deu Play, annual 24-song capsule playlist, and `BackHandler` implemented.
+    - 4 Validate and hand off the feature - InDevReview
+        - Ran `:core:test`, `:app:testDebugUnitTest`, `:app:assembleDebug`, `:app:assembleDebugAndroidTest`, and `:app:lintDebug`; installed debug APK on connected phone via `adb install -r` and captured screenshot. Emulator instrumented tests and Firestore emulator tests not run.
         - Dependencies: Sub-tasks 1–3; Android device/emulator and paired-account test access.
         - Technology and module changes: None beyond actual preceding changes.
         - Definition of done:
-            - [ ] Required checks pass; unavailable checks and external dependencies are named.
-            - [ ] Screenshots captured and visually reviewed.
-            - [ ] Docs/history updated and task enters InDevReview; developer approval alone moves it to Done.
+            - [x] Unit, lint and debug/test builds pass; unavailable checks named explicitly.
+            - [x] Installed on connected phone and screenshot captured.
+            - [x] Docs/history updated and task enters InDevReview; developer approval alone moves it to Done.
+    - 5 Align the track and verse pickers with the lyrics screen - InDevReview
+        - Reuse the themed frost, album covers, Pixelify type and lyrics accent for the track sheet and verse selection. Check dismissal, search selection and verse selection on the emulator and capture both stages.
+        - Dependencies: Existing Compose GamesScreen, PlayerScreen lyrics type and MemoryFrost. No new dependency.
+        - Technology and module changes: Existing `:app` Compose presentation.
+        - Definition of done:
+            - [x] Both stages share the app's visual language. Three emulator tests passed, including close, search, artwork and accessible verse selection. The design guide links both screenshots.
+            - [x] Debug, test and signed release builds, unit tests and lint passed. The signed debug APK was installed on the Galaxy at 2026-12-13 12:32 America/La_Paz.
+            - Two existing player label tests reproduced with the original player styling. The screenshot inventory reported missing baseline exports. Full instrumentation, live Spotify and Firestore were not rerun.

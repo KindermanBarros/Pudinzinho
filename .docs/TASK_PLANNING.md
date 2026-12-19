@@ -66,9 +66,14 @@ Plan every task that modifies files before you edit anything. Questions and read
 - [Cached album covers](OngoingTasks/cached_album_covers_task_state.md) — InDevReview
 - [Room music cache](OngoingTasks/room_music_cache_task_state.md) — InDevReview
 - [Fila Inteligente](OngoingTasks/fila_inteligente_task_state.md) — InProgress
-- [Nossa Trilha 2.0](OngoingTasks/nossa_trilha_task_state.md) — InDevReview
+- [Nossa Trilha 2.0](OngoingTasks/nossa_trilha_task_state.md) — InProgress
 - [Feature delivery planning](OngoingTasks/feature_delivery_task_state.md) — InDevReview
 - [Dois Lados da Mesma Música](OngoingTasks/dois_lados_task_state.md) — InDevReview
 - [Cartinhas com Trilha](OngoingTasks/cartinhas_task_state.md) — ToDo
 - [Lite shared Firebase](OngoingTasks/lite_shared_firebase_task_state.md) — InDevReview
 - [Publish optimized release APK](OngoingTasks/optimized_release_task_state.md) — InDevReview
+- [Home screen editorial redesign](OngoingTasks/home_screen_redesign_task_state.md) — InDevReview
+- [Resume theme and game covers](OngoingTasks/resume_theme_and_game_covers_task_state.md) — InDevReview
+- [Refatoração arquitetural de estado e reprodução](OngoingTasks/architecture_refactor_task_state.md) — ToDo
+- [Harden Motorola / Android 15–17 playback and icon crashes](OngoingTasks/motorola_crash_hardening_task_state.md) — InDevReview
+- [Fix SnakeYAML R8 crash, Spotify SDK connection and media access](OngoingTasks/release_crash_spotify_media_fix_task_state.md) — InDevReview

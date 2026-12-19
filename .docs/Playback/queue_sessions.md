@@ -2,7 +2,7 @@
 
 ## Current implementation
 
-One `AppUiState.queueSession` represents the queue throughout the app. Library Fila, player and mini-player open the same sheet through `openQueue`; they do not navigate to an independent Spotify queue list. Track menus expose Tocar agora, Tocar a seguir and Adicionar à fila. Both insertion actions enter the same session; the old QueueDraft state, panel, copy action and native-insertion ViewModel branch were removed.
+One `AppUiState.queueSession` represents the queue throughout the app. The Fila Inteligente row in Nossa Trilha, the player and the mini-player open the same sheet through `openQueue`, including without a Web login. Track menus expose Tocar agora, Tocar a seguir and Adicionar à fila. Both insertion actions enter the same session.
 
 `:core` PlaybackSession uses unique occurrence IDs, so repeated URIs can move/remove independently. Upcoming priority items precede regular context; current/history entries cannot be removed by an upcoming edit. The reducer supports reorder, multi-remove, clear, shuffle, one-step undo, original-order restoration, history/cursor, natural progression reconciliation (`advanceTo` / `reconcileObservedTrack`), source/context metadata and playback checkpoints. Original order does not resurrect removed entries. Jumping explicitly places preceding entries in history and marks pending sync.
 
@@ -14,11 +14,11 @@ Queue ownership follows the verified Spotify account, otherwise the paired Googl
 
 On playback observation and in-app play actions (`playLibraryTrack`, `playPlaylistTrack`), the session is automatically hydrated. When Spotify is playing a playlist or album context without shuffle, `SpotifyRepository.contextTracks` materializes the full context (up to 500 tracks) while preserving priority queue items ahead of it. Native contexts that cannot be materialized are labeled as partially observed without blocking local edits.
 
-Simple appends (`Adicionar à fila`) to an attached, unmodified session use `POST me/player/queue` directly without interrupting playback. Reorders, removals, priority insertions, jumps and multi-edit batches are coalesced for 700 ms and applied through `PlaybackCommandRouter.serialized`: sequences up to 100 tracks use one `PUT me/player/play` (`uris` + `position_ms`), and larger sequences (> 100 tracks) use the private account-scoped `"Pudinzinho — Fila"` managed playlist (`POST me/playlists`, 100-URI batches to `playlists/{id}/items`, `playContext` at offset 0 and `position_ms`), recreating the managed playlist once if deleted. Explicit playlist saving (`Salvar playlist`) creates a new private playlist on demand.
+Simple appends to an attached, unmodified session can use App Remote queue insertion, or `POST me/player/queue` when the SDK is unavailable. Native playback continues when the complete observed queue matches the local sequence. When reorders, removals or other edits require rebuilding the sequence, the app coalesces them for 700 ms and serializes a direct `PUT me/player/play` (`uris` + `position_ms`) for up to 100 tracks. Larger edits remain saved and pending. Explicit playlist saving (`Salvar playlist`) creates a private playlist on demand.
 
 ## Delivery status and remaining work
 
-The complete Fila Inteligente feature remains InProgress in [its task](../OngoingTasks/fila_inteligente_task_state.md). Full real-device Spotify playback validation and the active-playlist mutation experiment remain before moving the feature to InDevReview/Done. Nossa Trilha 2.0 remains queued behind this feature; Nossas = intersection was confirmed by the user.
+The complete Fila Inteligente feature remains InProgress in [its task](../OngoingTasks/fila_inteligente_task_state.md). Full real-device Spotify playback validation is pending. If the normal queue fails on device, `Fila - Pudinzinho` is a separate strategy to evaluate with the developer.
 
 ## Verification
 
