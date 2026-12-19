@@ -264,7 +264,7 @@ class SpotifyPlayer(private val context: Context) {
             return
         }
         val track = player.track?.let {
-            it.imageUri?.let { image -> trackImages.put(it.uri, image) }
+            it.uri?.let { trackUri -> it.imageUri?.let { image -> trackImages.put(trackUri, image) } }
             MusicTrack(
                 it.uri,
                 it.name,
@@ -312,10 +312,13 @@ class SpotifyPlayer(private val context: Context) {
                 if (artworkRequests.begin(track.uri, SystemClock.elapsedRealtime())) {
                     appRemote.imagesApi.getImage(imageUri).setResultCallback { bitmap ->
                         if (attempt == generation) {
-                            artworkRequests.finish(track.uri, true, SystemClock.elapsedRealtime())
-                            coverCache.put(track.uri, bitmap)
-                            if (mutableState.value.track?.uri == track.uri) {
-                                mutableState.value = mutableState.value.copy(cover = bitmap)
+                            val valid = bitmap != null && !bitmap.isRecycled
+                            artworkRequests.finish(track.uri, valid, SystemClock.elapsedRealtime())
+                            if (valid) {
+                                coverCache.put(track.uri, bitmap)
+                                if (mutableState.value.track?.uri == track.uri) {
+                                    mutableState.value = mutableState.value.copy(cover = bitmap)
+                                }
                             }
                         }
                     }.setErrorCallback {
@@ -424,13 +427,13 @@ class SpotifyPlayer(private val context: Context) {
             .setErrorCallback(::report)
     }
 
-    fun dispatchMediaKey(keyCode: Int): Boolean {
+    fun dispatchMediaKey(keyCode: Int): Boolean = runCatching {
         val manager = context.getSystemService(AudioManager::class.java) ?: return false
         val now = SystemClock.uptimeMillis()
         manager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
         manager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
-        return true
-    }
+        true
+    }.getOrDefault(false)
 
     fun seekViaAndroid(positionMs: Long): Boolean =
         SpotifyNotificationListenerService.seekTo(context, positionMs)
@@ -442,7 +445,10 @@ class SpotifyPlayer(private val context: Context) {
     }.getOrDefault(false)
 
     fun playPlaylistTrack(playlistUri: String, index: Int) {
-        require(playlistUri.startsWith("spotify:playlist:") && index >= 0)
+        if (!playlistUri.startsWith("spotify:playlist:") || index < 0) {
+            report(IllegalArgumentException("Invalid Spotify playlist URI"))
+            return
+        }
         pendingSeek = null
         playRequest++
         remote?.playerApi?.skipToIndex(playlistUri, index)?.setErrorCallback(::report)
