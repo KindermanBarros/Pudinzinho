@@ -62,9 +62,9 @@ internal fun ArtworkFrostBackground(
     } else still
     Box(modifier.fillMaxSize().clipToBounds()
         .background(MaterialTheme.colorScheme.background).testTag("album-background")) {
-        Crossfade(artwork, animationSpec = tween(1200), label = "album-crossfade") { bitmap ->
-            if (bitmap != null) {
-                if (Build.VERSION.SDK_INT >= 33) ShaderArtwork(bitmap, seconds)
+        Crossfade(artwork?.takeUnless { it.isRecycled }, animationSpec = tween(1200), label = "album-crossfade") { bitmap ->
+            if (bitmap != null && !bitmap.isRecycled) {
+                if (Build.VERSION.SDK_INT >= 33) ShaderArtwork(bitmap, seconds, resumed)
                 else SoftwareArtwork(bitmap, seconds, resumed)
             }
         }
@@ -77,22 +77,33 @@ internal fun ArtworkFrostBackground(
 
 @RequiresApi(33)
 @Composable
-private fun ShaderArtwork(bitmap: Bitmap, seconds: State<Float>) {
+private fun ShaderArtwork(bitmap: Bitmap, seconds: State<Float>, moving: Boolean) {
     val shader = remember(bitmap) {
-        RuntimeShader(ARTWORK_FLUID_SHADER).apply {
-            setInputShader("artwork", BitmapShader(bitmap, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR)
-                .apply { setFilterMode(BitmapShader.FILTER_MODE_LINEAR) })
-            setFloatUniform("artworkSize", bitmap.width.toFloat(), bitmap.height.toFloat())
+        try {
+            RuntimeShader(ARTWORK_FLUID_SHADER).apply {
+                setInputShader("artwork", BitmapShader(bitmap, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR)
+                    .apply { setFilterMode(BitmapShader.FILTER_MODE_LINEAR) })
+                setFloatUniform("artworkSize", bitmap.width.toFloat(), bitmap.height.toFloat())
+            }
+        } catch (_: RuntimeException) {
+            null
         }
+    }
+    if (shader == null) {
+        SoftwareArtwork(bitmap, seconds, moving)
+        return
     }
     val paint = remember(shader) { Paint().apply { this.shader = shader } }
     Canvas(Modifier.fillMaxSize().graphicsLayer {
         val radius = size.minDimension * .065f
         if (radius > 0f) {
-            renderEffect = RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP)
-                .asComposeRenderEffect()
+            renderEffect = runCatching {
+                RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP)
+                    .asComposeRenderEffect()
+            }.getOrNull()
         }
     }) {
+        if (size.width <= 0f || size.height <= 0f || bitmap.isRecycled) return@Canvas
         shader.setFloatUniform("resolution", size.width, size.height)
         shader.setFloatUniform("seconds", seconds.value)
         drawIntoCanvas { it.nativeCanvas.drawRect(0f, 0f, size.width, size.height, paint) }
