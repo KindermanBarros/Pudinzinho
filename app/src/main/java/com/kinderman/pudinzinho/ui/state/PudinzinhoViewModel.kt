@@ -2031,6 +2031,10 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                android.util.Log.w(
+                    "LyricsTranslator",
+                    "Lyrics translation failed: ${e::class.java.simpleName}: ${e.message.orEmpty()}",
+                )
                 if (state.value.lyricsTrackUri == trackUri) {
                     mutableState.update {
                         it.copy(
