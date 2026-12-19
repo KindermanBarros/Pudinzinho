@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,10 +28,14 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -42,6 +48,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,6 +65,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -66,6 +74,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import com.kinderman.pudinzinho.R
@@ -107,8 +116,16 @@ fun SearchScreen(
     shuffleCollection: (List<MusicTrack>, String) -> Unit = { _, _ -> },
     enqueueCollection: (List<MusicTrack>, String) -> Unit = { _, _ -> },
     playMemoriesDiscovery: () -> Unit = {},
+    clearRecentSearches: () -> Unit = {},
+    openPlaylist: (MusicPlaylist) -> Unit = {},
+    onGoToAlbum: ((MusicTrack) -> Unit)? = null,
+    onGoToArtist: ((MusicTrack) -> Unit)? = null,
+    onOpenLyrics: ((MusicTrack) -> Unit)? = null,
+    onChooseMoment: ((MusicTrack) -> Unit)? = null,
+    globalSearch: Boolean = false,
 ) {
     var query by rememberSaveable { mutableStateOf(state.catalogQuery) }
+    var searchCategory by rememberSaveable { mutableStateOf(0) }
     LaunchedEffect(state.catalogQuery) {
         if (state.catalogQuery.isNotBlank() && query.isBlank()) query = state.catalogQuery
     }
@@ -138,12 +155,17 @@ fun SearchScreen(
         }
     }
     Column(
-        Modifier.fillMaxSize().imePadding().nestedScroll(scrollConnection).padding(horizontal = 24.dp),
+        Modifier.fillMaxSize().imePadding().nestedScroll(scrollConnection).padding(horizontal = 20.dp)
+            .then(if (globalSearch) Modifier.testTag("global-search") else Modifier),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (state.partner == null) {
-            Text("A nossa trilha", style = MaterialTheme.typography.titleLarge)
-            Text("Encontre aquela que faz lembrar da gente.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (globalSearch) Text(
+            stringResource(R.string.library_search_destination),
+            modifier = Modifier.padding(top = 8.dp),
+            style = MaterialTheme.typography.headlineLarge,
+        )
+        if (state.partner == null || (globalSearch && state.needsMusicAuthorization)) {
+            if (!globalSearch) Text("A nossa trilha", style = MaterialTheme.typography.titleLarge)
             ConnectCard(login)
             return@Column
         }
@@ -226,24 +248,94 @@ fun SearchScreen(
             }
         }
         if (state.collection == MusicCollection.Search) {
+            val searchShape = RoundedCornerShape(20.dp)
             OutlinedTextField(
                 value = query,
                 onValueChange = {
                     query = it
                     searchDebounced(it)
                 },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Música ou artista") },
+                modifier = Modifier.fillMaxWidth().memoryFrost(searchShape),
+                placeholder = { Text(stringResource(R.string.library_search_hint)) },
                 singleLine = true,
-                trailingIcon = {
-                    IconButton(onClick = { search(query) }) { Icon(Icons.Rounded.Search, "Buscar") }
+                leadingIcon = {
+                    IconButton(onClick = { search(query) }, enabled = query.isNotBlank()) {
+                        Icon(Icons.Rounded.Search, stringResource(R.string.library_search_submit))
+                    }
                 },
-                shape = RoundedCornerShape(20.dp),
+                trailingIcon = {
+                    if (query.isNotEmpty()) IconButton(onClick = { query = ""; search("") }) {
+                        Icon(Icons.Rounded.Close, stringResource(R.string.library_search_reset))
+                    }
+                },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { search(query) }),
+                shape = searchShape,
+                colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Color.Transparent),
             )
-            Button(onClick = { search(query) }, enabled = query.isNotBlank() && !state.searching) {
-                Text("Buscar músicas")
+            if (query.isBlank() && state.recentSearches.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.library_recent_searches),
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = clearRecentSearches) { Text(stringResource(R.string.library_clear)) }
+                }
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    state.recentSearches.forEach { recent ->
+                        FilterChip(
+                            selected = false,
+                            onClick = { query = recent; search(recent) },
+                            label = { Text(recent, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        )
+                    }
+                }
             }
-            if (state.searchAlbums.isNotEmpty()) {
+            if (query.isNotBlank()) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf(
+                        0 to R.string.library_search_all,
+                        1 to R.string.library_search_tracks,
+                        2 to R.string.library_albums_section,
+                        3 to R.string.library_artists_section,
+                        4 to R.string.library_tab_playlists,
+                    ).forEach { (id, labelRes) ->
+                        FilterChip(
+                            selected = searchCategory == id,
+                            onClick = { searchCategory = id },
+                            label = { Text(stringResource(labelRes)) },
+                        )
+                    }
+                }
+                val localPlaylists = remember(state.playlists, query) {
+                    state.playlists.filter {
+                        !LibraryFilter.isTechnicalPlaylist(it.name) &&
+                            (it.name.contains(query.trim(), ignoreCase = true) ||
+                                it.owner.contains(query.trim(), ignoreCase = true))
+                    }
+                }
+                if ((searchCategory == 0 || searchCategory == 4) && localPlaylists.isNotEmpty()) {
+                    Text(stringResource(R.string.library_search_local), style = MaterialTheme.typography.titleSmall)
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        localPlaylists.forEach { pl ->
+                            OutlinedButton(onClick = { openPlaylist(pl) }) {
+                                Text(pl.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
+            if ((searchCategory == 0 || searchCategory == 2) && state.searchAlbums.isNotEmpty()) {
                 Text(stringResource(R.string.library_albums_section), style = MaterialTheme.typography.titleSmall)
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -256,7 +348,7 @@ fun SearchScreen(
                     }
                 }
             }
-            if (state.searchArtists.isNotEmpty()) {
+            if ((searchCategory == 0 || searchCategory == 3) && state.searchArtists.isNotEmpty()) {
                 Text(stringResource(R.string.library_artists_section), style = MaterialTheme.typography.titleSmall)
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -282,7 +374,22 @@ fun SearchScreen(
                 }
             }
         }
-        TrackResults(state, play, more, retry, Modifier.weight(1f), addQueue, playNext, listState)
+        if (state.collection != MusicCollection.Search || searchCategory == 0 || searchCategory == 1) {
+            TrackResults(
+                state = state,
+                play = play,
+                more = more,
+                retry = retry,
+                modifier = Modifier.weight(1f),
+                addQueue = addQueue,
+                playNext = playNext,
+                listState = listState,
+                onGoToAlbum = onGoToAlbum,
+                onGoToArtist = onGoToArtist,
+                onOpenLyrics = onOpenLyrics,
+                onChooseMoment = onChooseMoment,
+            )
+        }
     }
 }
 
@@ -298,8 +405,17 @@ fun PlaylistTracksScreen(
     sortChange: (LibrarySort) -> Unit = {},
     playAll: (List<MusicTrack>, String, String?, Boolean) -> Unit = { _, _, _, _ -> },
     enqueueAll: (List<MusicTrack>, String) -> Unit = { _, _ -> },
+    onTogglePin: (() -> Unit)? = null,
+    onGoToAlbum: ((MusicTrack) -> Unit)? = null,
+    onGoToArtist: ((MusicTrack) -> Unit)? = null,
+    onOpenLyrics: ((MusicTrack) -> Unit)? = null,
+    onChooseMoment: ((MusicTrack) -> Unit)? = null,
 ) {
     val playlist = state.selectedPlaylist
+    val dark = MaterialTheme.colorScheme.background.luminance() < .5f
+    var coverDrawable by remember(playlist?.imageUrl) { mutableStateOf<Drawable?>(null) }
+    val headerAccent = rememberArtworkAccent(playlist?.imageUrl, coverDrawable, dark)
+    val pinned = playlist != null && playlist.id in state.pinnedIds
     val displayed = remember(state.searchResults, state.libraryFilter, state.librarySort) {
         LibraryFilter.apply(
             state.searchResults, state.libraryFilter, state.librarySort,
@@ -310,13 +426,18 @@ fun PlaylistTracksScreen(
         Modifier.fillMaxSize().padding(horizontal = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            Modifier.fillMaxWidth().memoryFrost(RoundedCornerShape(20.dp), accent = headerAccent).padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             playlist?.imageUrl?.let { cover ->
                 AsyncImage(
                     model = cover,
                     contentDescription = null,
                     modifier = Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)),
                     contentScale = ContentScale.Crop,
+                    onSuccess = { coverDrawable = it.result.drawable },
                 )
             }
             Column(Modifier.weight(1f)) {
@@ -327,6 +448,11 @@ fun PlaylistTracksScreen(
                 ).joinToString(" · ")
                 if (subtitle.isNotBlank()) {
                     Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            onTogglePin?.let { toggle ->
+                TextButton(onClick = toggle) {
+                    Text(stringResource(if (pinned) R.string.library_unpin else R.string.library_pin))
                 }
             }
         }
@@ -358,7 +484,19 @@ fun PlaylistTracksScreen(
                 onSortChange = sortChange,
             )
         }
-        TrackResults(state, play, more, retry, Modifier.weight(1f), addQueue, playNext)
+        TrackResults(
+            state = state,
+            play = play,
+            more = more,
+            retry = retry,
+            modifier = Modifier.weight(1f),
+            addQueue = addQueue,
+            playNext = playNext,
+            onGoToAlbum = onGoToAlbum,
+            onGoToArtist = onGoToArtist,
+            onOpenLyrics = onOpenLyrics,
+            onChooseMoment = onChooseMoment,
+        )
     }
 }
 
@@ -381,10 +519,18 @@ fun CollectionDetailScreen(
     onPlayNext: (MusicTrack) -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    pinned: Boolean = false,
+    onTogglePin: (() -> Unit)? = null,
+    onGoToAlbum: ((MusicTrack) -> Unit)? = null,
+    onGoToArtist: ((MusicTrack) -> Unit)? = null,
+    onOpenLyrics: ((MusicTrack) -> Unit)? = null,
+    onChooseMoment: ((MusicTrack) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val dark = MaterialTheme.colorScheme.background.luminance() < .5f
+    var coverDrawable by remember(imageUrl) { mutableStateOf<Drawable?>(null) }
+    val headerAccent = rememberArtworkAccent(imageUrl, coverDrawable, dark)
     val displayed = remember(tracks, filter, sort) {
         LibraryFilter.apply(
             tracks, filter, sort,
@@ -395,18 +541,28 @@ fun CollectionDetailScreen(
         modifier.fillMaxSize().padding(horizontal = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            Modifier.fillMaxWidth().memoryFrost(RoundedCornerShape(20.dp), accent = headerAccent).padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             imageUrl?.let { cover ->
                 AsyncImage(
                     model = cover,
                     contentDescription = null,
                     modifier = Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)),
                     contentScale = ContentScale.Crop,
+                    onSuccess = { coverDrawable = it.result.drawable },
                 )
             }
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            onTogglePin?.let { toggle ->
+                TextButton(onClick = toggle) {
+                    Text(stringResource(if (pinned) R.string.library_unpin else R.string.library_pin))
+                }
             }
         }
         if (displayed.isNotEmpty()) {
@@ -442,6 +598,11 @@ fun CollectionDetailScreen(
                     onAddQueue = { onAddQueue(track) },
                     onPlayNext = { onPlayNext(track) },
                     onShare = { MusicSharing.shareTrack(context, track, scope) },
+                    onGoToAlbum = onGoToAlbum?.takeIf { track.albumId != null }?.let { cb -> { cb(track) } },
+                    onGoToArtist = onGoToArtist?.takeIf { track.artistId != null }?.let { cb -> { cb(track) } },
+                    onOpenLyrics = onOpenLyrics?.let { cb -> { cb(track) } },
+                    onChooseMoment = onChooseMoment?.let { cb -> { cb(track) } },
+                    onOpenSpotify = { MusicSharing.openSpotify(context, track.uri) },
                 )
             }
         }
@@ -502,6 +663,10 @@ private fun TrackResults(
     addQueue: (MusicTrack) -> Unit,
     playNext: (MusicTrack) -> Unit,
     listState: LazyListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() },
+    onGoToAlbum: ((MusicTrack) -> Unit)? = null,
+    onGoToArtist: ((MusicTrack) -> Unit)? = null,
+    onOpenLyrics: ((MusicTrack) -> Unit)? = null,
+    onChooseMoment: ((MusicTrack) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -544,6 +709,11 @@ private fun TrackResults(
                     onPlayNext = { playNext(track) },
                     onShare = { MusicSharing.shareTrack(context, track, scope) },
                     modifier = Modifier.testTag("track-card-$index"),
+                    onGoToAlbum = onGoToAlbum?.takeIf { track.albumId != null }?.let { cb -> { cb(track) } },
+                    onGoToArtist = onGoToArtist?.takeIf { track.artistId != null }?.let { cb -> { cb(track) } },
+                    onOpenLyrics = onOpenLyrics?.let { cb -> { cb(track) } },
+                    onChooseMoment = onChooseMoment?.let { cb -> { cb(track) } },
+                    onOpenSpotify = { MusicSharing.openSpotify(context, track.uri) },
                 )
             }
             if (state.nextCursor != null) {
@@ -565,55 +735,326 @@ fun TogetherScreen(
     openLink: (String) -> Unit,
     login: () -> Unit,
     browse: (MusicPlaylist) -> Unit,
+    embedded: Boolean = false,
+    onTogglePin: (String) -> Unit = {},
+    onToggleGridMode: (Boolean) -> Unit = {},
 ) {
+    val (technical, regular) = remember(state.playlists) {
+        state.playlists.partition { LibraryFilter.isTechnicalPlaylist(it.name) }
+    }
+    val ordered = remember(regular, state.pinnedIds) {
+        LibraryFilter.sortWithPinned(regular, state.pinnedIds) { it.id }
+    }
     Column(
         Modifier.fillMaxSize().padding(horizontal = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Nós duas ♡", style = MaterialTheme.typography.headlineLarge)
-        Text("Um lugar para as nossas playlists.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (!embedded) {
+            Text("Nós duas ♡", style = MaterialTheme.typography.headlineLarge)
+            Text("Um lugar para as nossas playlists.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if (state.partner == null) {
             ConnectCard(login)
             return@Column
         }
-        OutlinedButton(onClick = refresh, enabled = !state.loadingPlaylists) { Text("Atualizar playlists") }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedButton(onClick = refresh, enabled = !state.loadingPlaylists) { Text("Atualizar playlists") }
+            FilterChip(
+                selected = state.libraryGridMode,
+                onClick = { onToggleGridMode(true) },
+                label = { Text(stringResource(R.string.library_view_grid)) },
+            )
+            FilterChip(
+                selected = !state.libraryGridMode,
+                onClick = { onToggleGridMode(false) },
+                label = { Text(stringResource(R.string.library_view_list)) },
+            )
+        }
         if (state.loadingPlaylists) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (!state.loadingPlaylists && state.playlists.isEmpty()) {
             Text("Suas playlists aparecerão aqui depois da atualização.")
         }
+        val columns = if (state.libraryGridMode) GridCells.Adaptive(200.dp) else GridCells.Fixed(1)
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(240.dp),
+            columns = columns,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(bottom = 24.dp),
+            modifier = Modifier.weight(1f),
         ) {
             items(
-                items = state.playlists,
+                items = ordered,
                 key = { it.id },
                 contentType = { "playlist_card" },
             ) { playlist ->
+                PlaylistCard(
+                    playlist = playlist,
+                    pinned = playlist.id in state.pinnedIds,
+                    gridMode = state.libraryGridMode,
+                    onBrowse = { browse(playlist) },
+                    onPlay = { play(playlist.uri) },
+                    onOpenLink = { openLink("https://open.spotify.com/playlist/${playlist.id}") },
+                    onTogglePin = { onTogglePin(playlist.id) },
+                )
+            }
+            if (technical.isNotEmpty()) {
+                item(key = "technical_header") {
+                    Text(
+                        stringResource(R.string.library_technical_playlists),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+                items(
+                    items = technical,
+                    key = { "tech_${it.id}" },
+                    contentType = { "playlist_card" },
+                ) { playlist ->
+                    PlaylistCard(
+                        playlist = playlist,
+                        pinned = false,
+                        gridMode = false,
+                        onBrowse = { browse(playlist) },
+                        onPlay = { play(playlist.uri) },
+                        onOpenLink = { openLink("https://open.spotify.com/playlist/${playlist.id}") },
+                        onTogglePin = null,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaylistCard(
+    playlist: MusicPlaylist,
+    pinned: Boolean,
+    gridMode: Boolean,
+    onBrowse: () -> Unit,
+    onPlay: () -> Unit,
+    onOpenLink: () -> Unit,
+    onTogglePin: (() -> Unit)?,
+) {
+    val dark = MaterialTheme.colorScheme.background.luminance() < .5f
+    var coverDrawable by remember(playlist.imageUrl) { mutableStateOf<Drawable?>(null) }
+    val accent = rememberArtworkAccent(playlist.imageUrl, coverDrawable, dark)
+    OutlinedCard(
+        shape = RoundedCornerShape(24.dp),
+        modifier = Modifier.memoryFrost(RoundedCornerShape(24.dp), accent = accent),
+        border = androidx.compose.foundation.BorderStroke(0.dp, androidx.compose.ui.graphics.Color.Transparent),
+        colors = libraryCardColors(),
+    ) {
+        if (gridMode) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AsyncImage(
+                    model = playlist.imageUrl,
+                    contentDescription = "Capa de ${playlist.name}",
+                    modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)),
+                    contentScale = ContentScale.Crop,
+                    onSuccess = { coverDrawable = it.result.drawable },
+                )
+                Text(playlist.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    if (playlist.collaborative) "Compartilhada · ${playlist.owner}" else playlist.owner,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = onBrowse) { Text("Ver músicas") }
+                    onTogglePin?.let { pin ->
+                        TextButton(onClick = pin) {
+                            Text(stringResource(if (pinned) R.string.library_unpin else R.string.library_pin))
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(onClick = onPlay) { Text("Ouvir") }
+                    TextButton(onClick = onOpenLink) { Text("Spotify") }
+                }
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth().padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                AsyncImage(
+                    model = playlist.imageUrl,
+                    contentDescription = "Capa de ${playlist.name}",
+                    modifier = Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)),
+                    contentScale = ContentScale.Crop,
+                    onSuccess = { coverDrawable = it.result.drawable },
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(playlist.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        if (playlist.collaborative) "Compartilhada · ${playlist.owner}" else playlist.owner,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                TextButton(onClick = onBrowse) { Text("Ver músicas") }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SavedAlbumsTab(
+    state: AppUiState,
+    refresh: () -> Unit,
+    openAlbum: (MusicAlbum) -> Unit,
+    onTogglePin: (String) -> Unit,
+) {
+    val ordered = remember(state.savedAlbums, state.pinnedIds) {
+        LibraryFilter.sortWithPinned(state.savedAlbums, state.pinnedIds) { it.id }
+    }
+    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedButton(onClick = refresh, enabled = !state.loadingAlbums) {
+            Text(stringResource(R.string.library_refresh_albums))
+        }
+        if (state.loadingAlbums) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (!state.loadingAlbums && ordered.isEmpty()) {
+            Text(stringResource(R.string.library_albums_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(160.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(bottom = 24.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            items(ordered, key = { it.id }) { album ->
                 val dark = MaterialTheme.colorScheme.background.luminance() < .5f
-                var coverDrawable by remember(playlist.imageUrl) { mutableStateOf<Drawable?>(null) }
-                val accent = rememberArtworkAccent(playlist.imageUrl, coverDrawable, dark)
-                OutlinedCard(shape = RoundedCornerShape(24.dp), modifier = Modifier.memoryFrost(RoundedCornerShape(24.dp), accent = accent), border = androidx.compose.foundation.BorderStroke(0.dp, androidx.compose.ui.graphics.Color.Transparent), colors = libraryCardColors()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                var coverDrawable by remember(album.imageUrl) { mutableStateOf<Drawable?>(null) }
+                val accent = rememberArtworkAccent(album.imageUrl, coverDrawable, dark)
+                val pinned = album.id in state.pinnedIds
+                OutlinedCard(
+                    onClick = { openAlbum(album) },
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier.memoryFrost(RoundedCornerShape(20.dp), accent = accent),
+                    border = androidx.compose.foundation.BorderStroke(0.dp, androidx.compose.ui.graphics.Color.Transparent),
+                    colors = libraryCardColors(),
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         AsyncImage(
-                            model = playlist.imageUrl,
-                            contentDescription = "Capa de ${playlist.name}",
-                            modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)),
+                            model = album.imageUrl,
+                            contentDescription = "Capa de ${album.name}",
+                            modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp)),
                             contentScale = ContentScale.Crop,
                             onSuccess = { coverDrawable = it.result.drawable },
                         )
-                        Text(playlist.name, style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            if (playlist.collaborative) "Compartilhada · ${playlist.owner}" else playlist.owner,
-                            style = MaterialTheme.typography.bodySmall,
+                        Text(album.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(album.artist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        TextButton(onClick = { onTogglePin(album.id) }) {
+                            Text(stringResource(if (pinned) R.string.library_unpin else R.string.library_pin))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun FollowedArtistsTab(
+    state: AppUiState,
+    refresh: () -> Unit,
+    openArtist: (MusicArtist) -> Unit,
+) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedButton(onClick = refresh, enabled = !state.loadingArtists) {
+            Text(stringResource(R.string.library_refresh_artists))
+        }
+        if (state.loadingArtists) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (!state.loadingArtists && state.followedArtists.isEmpty()) {
+            Text(stringResource(R.string.library_artists_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        LazyColumn(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(bottom = 24.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            itemsIndexed(state.followedArtists, key = { _, artist -> artist.id }) { _, artist ->
+                val dark = MaterialTheme.colorScheme.background.luminance() < .5f
+                var coverDrawable by remember(artist.imageUrl) { mutableStateOf<Drawable?>(null) }
+                val accent = rememberArtworkAccent(artist.imageUrl, coverDrawable, dark)
+                OutlinedCard(
+                    onClick = { openArtist(artist) },
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier.fillMaxWidth().memoryFrost(RoundedCornerShape(20.dp), accent = accent),
+                    border = androidx.compose.foundation.BorderStroke(0.dp, androidx.compose.ui.graphics.Color.Transparent),
+                    colors = libraryCardColors(),
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        AsyncImage(
+                            model = artist.imageUrl,
+                            contentDescription = artist.name,
+                            modifier = Modifier.size(56.dp).clip(RoundedCornerShape(28.dp)),
+                            contentScale = ContentScale.Crop,
+                            onSuccess = { coverDrawable = it.result.drawable },
                         )
-                        TextButton(onClick = { browse(playlist) }) { Text("Ver músicas") }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilledTonalButton(onClick = { play(playlist.uri) }) { Text("Ouvir") }
-                            TextButton(onClick = { openLink("https://open.spotify.com/playlist/${playlist.id}") }) {
-                                Text("Spotify")
+                        Text(artist.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DiscoverTab(
+    state: AppUiState,
+    playMemoriesDiscovery: () -> Unit,
+    openSharedLikes: () -> Unit,
+    openLocalTop: () -> Unit,
+    onFeedback: (String, String) -> Unit,
+) {
+    LazyColumn(
+        Modifier.fillMaxSize().padding(horizontal = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(bottom = 24.dp),
+    ) {
+        val shelves = listOf(
+            Triple("memories", R.string.library_discovery_memories_title, R.string.library_discovery_memories_reason) to playMemoriesDiscovery,
+            Triple("shared_likes", R.string.library_discover_shared_title, R.string.library_discover_shared_reason) to openSharedLikes,
+            Triple("local_top", R.string.library_discover_local_title, R.string.library_discover_local_reason) to openLocalTop,
+        )
+        itemsIndexed(shelves, key = { _, item -> item.first.first }) { _, (meta, action) ->
+            val (key, titleRes, reasonRes) = meta
+            val feedback = state.discoveryFeedback[key]
+            if (feedback != "hide") {
+                OutlinedCard(
+                    onClick = action,
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier.fillMaxWidth().memoryFrost(RoundedCornerShape(20.dp), MaterialTheme.colorScheme.primary),
+                    border = androidx.compose.foundation.BorderStroke(0.dp, androidx.compose.ui.graphics.Color.Transparent),
+                    colors = libraryCardColors(),
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(titleRes), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(reasonRes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(
+                                selected = feedback == "interested",
+                                onClick = { onFeedback(key, "interested") },
+                                label = { Text(stringResource(R.string.library_feedback_interested)) },
+                            )
+                            FilterChip(
+                                selected = feedback == "known",
+                                onClick = { onFeedback(key, "known") },
+                                label = { Text(stringResource(R.string.library_feedback_known)) },
+                            )
+                            TextButton(onClick = { onFeedback(key, "hide") }) {
+                                Text(stringResource(R.string.library_feedback_hide))
                             }
                         }
                     }
@@ -633,6 +1074,11 @@ internal fun TrackCard(
     onShare: () -> Unit,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    onGoToAlbum: (() -> Unit)? = null,
+    onGoToArtist: (() -> Unit)? = null,
+    onOpenLyrics: (() -> Unit)? = null,
+    onChooseMoment: (() -> Unit)? = null,
+    onOpenSpotify: (() -> Unit)? = null,
 ) {
     var coverDrawable by remember(track.uri, track.imageUrl) { mutableStateOf<Drawable?>(null) }
     val accent = rememberArtworkAccent(track.imageUrl ?: track.uri, coverDrawable, dark)
@@ -699,6 +1145,36 @@ internal fun TrackCard(
                         text = { Text("Compartilhar música") },
                         onClick = { expanded = false; onShare() },
                     )
+                    onGoToAlbum?.let { action ->
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.library_menu_go_album)) },
+                            onClick = { expanded = false; action() },
+                        )
+                    }
+                    onGoToArtist?.let { action ->
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.library_menu_go_artist)) },
+                            onClick = { expanded = false; action() },
+                        )
+                    }
+                    onOpenLyrics?.let { action ->
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.library_menu_lyrics)) },
+                            onClick = { expanded = false; action() },
+                        )
+                    }
+                    onChooseMoment?.let { action ->
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.library_menu_two_sides)) },
+                            onClick = { expanded = false; action() },
+                        )
+                    }
+                    onOpenSpotify?.let { action ->
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.library_menu_open_spotify)) },
+                            onClick = { expanded = false; action() },
+                        )
+                    }
                 }
             }
         }

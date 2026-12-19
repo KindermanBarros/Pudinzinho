@@ -1,6 +1,8 @@
 package com.kinderman.pudinzinho.ui.games
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,12 +20,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HourglassTop
@@ -43,11 +48,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -59,23 +69,38 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.kinderman.pudinzinho.R
+import com.kinderman.pudinzinho.core.ArtworkSource
 import com.kinderman.pudinzinho.core.CapsuleStatus
 import com.kinderman.pudinzinho.core.Couple
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.kinderman.pudinzinho.core.AnnualCapsulePlaylist
 import com.kinderman.pudinzinho.core.ShowMePromptBank
+import com.kinderman.pudinzinho.core.TwoSidesEngine
+import com.kinderman.pudinzinho.core.SoundCapsule
 import com.kinderman.pudinzinho.core.TwoSidesStatus
 import com.kinderman.pudinzinho.data.spotify.MusicTrack
+import com.kinderman.pudinzinho.data.spotify.SPOTIFY_TRACK_URI_REGEX
+import com.kinderman.pudinzinho.ui.components.memoryFrost
+import com.kinderman.pudinzinho.ui.player.lyricLineStyle
+import com.kinderman.pudinzinho.ui.player.rememberLyricAccent
 import com.kinderman.pudinzinho.ui.state.AppUiState
+import com.kinderman.pudinzinho.ui.theme.Pixelify
 import com.kinderman.pudinzinho.ui.theme.rememberArtworkAccent
 import java.time.Instant
 import java.time.LocalDate
@@ -89,13 +114,23 @@ data class GamesActions(
     val withdrawTwoSides: (String) -> Unit = {},
     val archiveTwoSides: (String) -> Unit = {},
     val contributeCapsule: (monthKey: String, track: MusicTrack, note: String, openAtMs: Long) -> Unit = { _, _, _, _ -> },
+    val agreeCapsuleDate: (monthKey: String, openAtMs: Long) -> Unit = { _, _ -> },
     val openCapsule: (String) -> Unit = {},
     val createGuessQuestion: (prompt: String, correct: MusicTrack, wrongA: MusicTrack, wrongB: MusicTrack) -> Unit = { _, _, _, _ -> },
     val answerGuess: (weekId: String, questionId: String, chosenUri: String) -> Unit = { _, _, _ -> },
     val startShowMe: () -> Unit = {},
     val answerShowMe: (sessionId: String, promptId: String, track: MusicTrack, note: String) -> Unit = { _, _, _, _ -> },
     val voteSkipShowMe: (sessionId: String, promptId: String) -> Unit = { _, _ -> },
+    val syncGames: () -> Unit = {},
+    val rollTwoSidesTrack: () -> Unit = {},
+    val loadTwoSidesLyrics: (MusicTrack) -> Unit = {},
+    val generateGuessWeek: () -> Unit = {},
+    val playAnnualCapsule: (AnnualCapsulePlaylist) -> Unit = {},
+    val loadArtwork: suspend (String, String?) -> Bitmap? = { _, _ -> null },
 )
+
+private val LocalGameArtwork =
+    compositionLocalOf<suspend (String, String?) -> Bitmap?> { { _, _ -> null } }
 
 private enum class ActiveGame { HUB, TWO_SIDES, CAPSULE, GUESS, SHOW_ME }
 
@@ -107,23 +142,34 @@ fun GamesScreen(
     nowPlaying: MusicTrack?,
     actions: GamesActions,
     modifier: Modifier = Modifier,
-) {
+) = CompositionLocalProvider(LocalGameArtwork provides actions.loadArtwork) {
     var active by rememberSaveable { mutableStateOf(ActiveGame.HUB) }
     var pickerCallback by remember { mutableStateOf<((MusicTrack) -> Unit)?>(null) }
+    BackHandler(enabled = active != ActiveGame.HUB) { active = ActiveGame.HUB }
     val viewerId = state.partner?.spotifyId ?: Couple.kinderman.spotifyId
     val nowMs = System.currentTimeMillis()
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
     if (pickerCallback != null) {
-        ModalBottomSheet(onDismissRequest = { pickerCallback = null; actions.searchTracks("") }) {
+        val closePicker = {
+            pickerCallback = null
+            actions.searchTracks("")
+        }
+        ModalBottomSheet(
+            onDismissRequest = closePicker,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp,
+        ) {
             TrackPickerSheet(
                 state = state,
                 nowPlaying = nowPlaying,
                 onSearch = actions.searchTracks,
+                onClose = closePicker,
                 onSelect = { track ->
                     pickerCallback?.invoke(track)
-                    pickerCallback = null
-                    actions.searchTracks("")
+                    closePicker()
                 },
             )
         }
@@ -134,7 +180,17 @@ fun GamesScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (active == ActiveGame.HUB) {
-            Text(stringResource(R.string.games_title), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.games_title),
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = actions.syncGames) {
+                    Text(stringResource(R.string.game_sync))
+                }
+            }
             Text(
                 stringResource(R.string.games_subtitle),
                 style = MaterialTheme.typography.bodySmall,
@@ -183,6 +239,10 @@ private fun GamesHub(
     val revealedSides = state.games.twoSidesRounds.count { it.status == TwoSidesStatus.REVEALED }
     val currentMonth = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy-MM", Locale.ROOT))
     val currentCapsule = state.games.capsules.firstOrNull { it.monthKey == currentMonth }
+    val capsuleSong = currentCapsule?.visibleContributionsFor(viewerId, nowMs)?.values?.firstOrNull()
+    val twoSides = state.games.twoSidesRounds.firstOrNull()
+    val suggestion = state.twoSidesSuggestedTrack
+    val guessSong = state.games.guessWeeks.firstOrNull()?.questions?.firstOrNull()?.options?.firstOrNull()
     val capsuleBadge = when (currentCapsule?.status(nowMs)) {
         CapsuleStatus.SEALED -> "Selada"
         CapsuleStatus.ELIGIBLE_TO_OPEN -> "Pronta para abrir!"
@@ -192,6 +252,7 @@ private fun GamesHub(
     }
     val totalGuessPoints = state.games.guessWeeks.sumOf { it.scoreFor(viewerId).points }
     val activeShowMe = state.games.showMeSessions.firstOrNull()
+    val showMeSong = activeShowMe?.playableTracks()?.firstOrNull()
     val showMeBadge = if (activeShowMe != null) {
         val done = activeShowMe.promptIds.count { activeShowMe.isRevealed(it) || activeShowMe.isSkipped(it) }
         "$done / ${activeShowMe.promptIds.size} reveladas"
@@ -213,7 +274,8 @@ private fun GamesHub(
                 },
                 icon = Icons.Rounded.GraphicEq,
                 accent = Color(0xFFE07A9A),
-                coverUrl = state.games.twoSidesRounds.firstOrNull()?.imageUrl,
+                coverUri = twoSides?.trackUri ?: suggestion?.uri,
+                coverUrl = if (twoSides != null) twoSides.imageUrl else suggestion?.imageUrl,
                 dark = dark,
                 onClick = { onOpen(ActiveGame.TWO_SIDES) },
             )
@@ -225,7 +287,8 @@ private fun GamesHub(
                 badge = capsuleBadge,
                 icon = Icons.Rounded.HourglassTop,
                 accent = Color(0xFF8B9FE8),
-                coverUrl = currentCapsule?.visibleContributionsFor(viewerId, nowMs)?.values?.firstOrNull()?.imageUrl,
+                coverUri = capsuleSong?.trackUri,
+                coverUrl = capsuleSong?.imageUrl,
                 dark = dark,
                 onClick = { onOpen(ActiveGame.CAPSULE) },
             )
@@ -237,7 +300,8 @@ private fun GamesHub(
                 badge = "$totalGuessPoints pts",
                 icon = Icons.Rounded.Psychology,
                 accent = Color(0xFF6BC5A8),
-                coverUrl = state.games.guessWeeks.firstOrNull()?.questions?.firstOrNull()?.options?.firstOrNull()?.imageUrl,
+                coverUri = guessSong?.uri,
+                coverUrl = guessSong?.imageUrl,
                 dark = dark,
                 onClick = { onOpen(ActiveGame.GUESS) },
             )
@@ -249,7 +313,8 @@ private fun GamesHub(
                 badge = showMeBadge,
                 icon = Icons.Rounded.QuestionAnswer,
                 accent = Color(0xFFE6A86B),
-                coverUrl = activeShowMe?.playableTracks()?.firstOrNull()?.imageUrl,
+                coverUri = showMeSong?.trackUri,
+                coverUrl = showMeSong?.imageUrl,
                 dark = dark,
                 onClick = { onOpen(ActiveGame.SHOW_ME) },
             )
@@ -264,6 +329,7 @@ private fun GameHubCard(
     badge: String,
     icon: ImageVector,
     accent: Color,
+    coverUri: String?,
     coverUrl: String?,
     dark: Boolean,
     onClick: () -> Unit,
@@ -289,16 +355,8 @@ private fun GameHubCard(
                     Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(accent.copy(alpha = 0.24f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (coverUrl != null) {
-                        AsyncImage(
-                            model = coverUrl,
-                            contentDescription = null,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop,
-                        )
-                    } else {
-                        Icon(icon, null, tint = accent, modifier = Modifier.size(28.dp))
-                    }
+                    Icon(icon, null, tint = accent, modifier = Modifier.size(28.dp))
+                    GameCoverImage(coverUri, coverUrl)
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -327,7 +385,17 @@ private fun TwoSidesView(
 ) {
     var picked by remember { mutableStateOf<MusicTrack?>(null) }
     var range by remember { mutableStateOf(0.15f..0.35f) }
+    var selectedVerses by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var verseError by remember { mutableStateOf(false) }
     var note by rememberSaveable { mutableStateOf("") }
+    val activeTrack = picked ?: state.twoSidesSuggestedTrack
+    val lyricAccent = rememberLyricAccent(dark)
+
+    androidx.compose.runtime.LaunchedEffect(activeTrack?.uri) {
+        selectedVerses = emptySet()
+        verseError = false
+        activeTrack?.let { actions.loadTwoSidesLyrics(it) }
+    }
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -338,27 +406,124 @@ private fun TwoSidesView(
             Text(stringResource(R.string.game_two_sides_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         item {
-            FrostedGameCard(imageUrl = picked?.imageUrl, dark = dark) {
+            FrostedGameCard(imageUrl = activeTrack?.imageUrl, dark = dark) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (picked == null && state.twoSidesSuggestedTrack != null) {
+                        PillBadge(
+                            text = stringResource(
+                                if (state.twoSidesSuggestedShared) R.string.game_two_sides_weekly_shared
+                                else R.string.game_two_sides_weekly_one,
+                            ),
+                            accent = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                     SelectedTrackRow(
-                        track = picked,
+                        track = activeTrack,
                         placeholder = stringResource(R.string.game_pick_song),
                         onClick = { openPicker { picked = it; range = 0.15f..0.35f } },
                     )
-                    picked?.let { track ->
+                    OutlinedButton(
+                        onClick = { picked = null; range = 0.15f..0.35f; actions.rollTwoSidesTrack() },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(R.string.game_two_sides_roll)) }
+                    activeTrack?.let { track ->
                         val totalMs = track.durationMs.takeIf { it > 0L } ?: 210_000L
-                        val startMs = (range.start * totalMs).toLong()
-                        val endMs = (range.endInclusive * totalMs).toLong()
-                        Text(
-                            stringResource(R.string.game_moment_range, formatSec(startMs), formatSec(endMs)),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        RangeSlider(
-                            value = range,
-                            onValueChange = { range = it },
-                            valueRange = 0f..1f,
-                        )
+                        val doc = state.twoSidesLyrics.takeIf { state.twoSidesLyricsTrackUri == track.uri }
+                        val timedLines = remember(doc) { doc?.lines?.filter { it.text.isNotBlank() }.orEmpty() }
+                        val plainLines = remember(doc) {
+                            if (timedLines.isNotEmpty()) emptyList()
+                            else doc?.plainText?.lines()?.map { it.trim() }?.filter { it.isNotBlank() }.orEmpty()
+                        }
+                        val hasLyrics = timedLines.isNotEmpty() || plainLines.isNotEmpty()
+                        val verseTexts = remember(timedLines, plainLines) {
+                            if (timedLines.isNotEmpty()) timedLines.map { it.text } else plainLines
+                        }
+                        val (startMs, endMs) = remember(selectedVerses, timedLines, plainLines, range, totalMs) {
+                            if (hasLyrics && selectedVerses.isNotEmpty()) {
+                                val minIdx = selectedVerses.min()
+                                val maxIdx = selectedVerses.max()
+                                if (timedLines.isNotEmpty()) {
+                                    val s = timedLines[minIdx].startMs.coerceAtLeast(0L)
+                                    val nextStart = timedLines.getOrNull(maxIdx + 1)?.startMs
+                                    val e = (timedLines[maxIdx].endMs ?: nextStart ?: (s + 8_000L)).coerceAtLeast(s + 1_000L)
+                                    s to e
+                                } else {
+                                    val count = plainLines.size.coerceAtLeast(1)
+                                    val s = (totalMs * minIdx) / count
+                                    val e = ((totalMs * (maxIdx + 1)) / count).coerceAtLeast(s + 1_000L)
+                                    s to e
+                                }
+                            } else {
+                                (range.start * totalMs).toLong() to (range.endInclusive * totalMs).toLong()
+                            }
+                        }
+
+                        if (state.twoSidesLyricsLoading && state.twoSidesLyricsTrackUri == track.uri) {
+                            Text(
+                                stringResource(R.string.game_two_sides_lyrics_loading),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                        } else if (hasLyrics) {
+                            Text(
+                                if (selectedVerses.isEmpty()) stringResource(R.string.game_two_sides_lyrics_hint)
+                                else stringResource(
+                                    R.string.game_two_sides_verses_selected,
+                                    selectedVerses.size,
+                                    formatSec(startMs),
+                                    formatSec(endMs),
+                                ),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = lyricAccent,
+                            )
+                            if (verseError) {
+                                Text(
+                                    stringResource(R.string.game_two_sides_contiguous_error),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                            Column(
+                                Modifier.fillMaxWidth().heightIn(max = 280.dp)
+                                    .memoryFrost(RoundedCornerShape(20.dp), lyricAccent)
+                                    .verticalScroll(rememberScrollState()).padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                verseTexts.forEachIndexed { idx, line ->
+                                    val isSelected = idx in selectedVerses
+                                    Text(
+                                        text = line,
+                                        style = lyricLineStyle(),
+                                        color = if (isSelected) lyricAccent
+                                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(
+                                                if (isSelected) lyricAccent.copy(alpha = 0.16f)
+                                                else Color.Transparent,
+                                            )
+                                            .selectable(selected = isSelected) {
+                                                val (next, valid) = TwoSidesEngine.toggleContiguousVerse(selectedVerses, idx)
+                                                selectedVerses = next
+                                                verseError = !valid
+                                            }
+                                            .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+                                    )
+                                }
+                            }
+                        } else {
+                            Text(
+                                stringResource(R.string.game_moment_range, formatSec(startMs), formatSec(endMs)),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            RangeSlider(
+                                value = range,
+                                onValueChange = { range = it },
+                                valueRange = 0f..1f,
+                            )
+                        }
                         OutlinedTextField(
                             value = note,
                             onValueChange = { note = it },
@@ -369,10 +534,16 @@ private fun TwoSidesView(
                         )
                         Button(
                             onClick = {
-                                actions.submitTwoSides(track, startMs, endMs, note)
+                                val excerptNote = if (hasLyrics && selectedVerses.isNotEmpty() && note.isBlank()) {
+                                    selectedVerses.sorted().joinToString(" / ") { verseTexts[it] }.take(500)
+                                } else note
+                                actions.submitTwoSides(track, startMs, endMs, excerptNote)
                                 picked = null
+                                selectedVerses = emptySet()
+                                verseError = false
                                 note = ""
                             },
+                            enabled = !hasLyrics || selectedVerses.isNotEmpty(),
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text(stringResource(R.string.game_submit)) }
                     }
@@ -384,7 +555,7 @@ private fun TwoSidesView(
             FrostedGameCard(imageUrl = round.imageUrl, dark = dark) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        CoverThumb(round.imageUrl, 52.dp)
+                        CoverThumb(round.trackUri, round.imageUrl, 52.dp)
                         Column(Modifier.weight(1f)) {
                             Text(round.trackTitle, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (round.trackArtist.isNotBlank()) {
@@ -453,7 +624,9 @@ private fun CapsuleView(
     val monthKey = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy-MM", Locale.ROOT))
     var picked by remember { mutableStateOf<MusicTrack?>(null) }
     var note by rememberSaveable { mutableStateOf("") }
-    var monthsAhead by rememberSaveable { mutableIntStateOf(1) }
+    val annualPlaylists = remember(state.games.capsules, nowMs) {
+        SoundCapsule.buildAnnualPlaylists(state.games.capsules, nowMs)
+    }
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -462,6 +635,53 @@ private fun CapsuleView(
     ) {
         item {
             Text(stringResource(R.string.game_capsule_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        items(annualPlaylists, key = { "annual-${it.year}" }) { annual ->
+            val unlockDate = Instant.ofEpochMilli(annual.unlockAtMs).atZone(ZoneId.systemDefault()).toLocalDate().toString()
+            FrostedGameCard(imageUrl = annual.tracks.firstOrNull()?.imageUrl, dark = dark) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(
+                            if (annual.unlocked) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
+                            null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            stringResource(R.string.game_capsule_annual_title, annual.year),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        PillBadge("${annual.trackCount}/24", MaterialTheme.colorScheme.primary)
+                    }
+                    Text(
+                        stringResource(R.string.game_capsule_annual_progress, annual.trackCount, unlockDate),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (annual.unlocked && annual.tracks.isNotEmpty()) {
+                        Button(
+                            onClick = { actions.playAnnualCapsule(annual) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text(stringResource(R.string.game_capsule_annual_play)) }
+                        annual.tracks.forEach { item ->
+                            val who = Couple.identify(item.authorId)?.name ?: item.authorId
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                CoverThumb(item.trackUri, item.imageUrl, 44.dp)
+                                Text(
+                                    "$who · ${item.trackTitle} — ${item.trackArtist}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
         item {
             FrostedGameCard(imageUrl = picked?.imageUrl, dark = dark) {
@@ -483,17 +703,15 @@ private fun CapsuleView(
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(1 to R.string.game_capsule_1m, 6 to R.string.game_capsule_6m, 12 to R.string.game_capsule_1y)
-                            .forEach { (m, label) ->
-                                FilterChip(selected = monthsAhead == m, onClick = { monthsAhead = m }, label = { Text(stringResource(label)) })
-                            }
-                    }
+                    Text(
+                        stringResource(R.string.game_capsule_monthly_rule),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     Button(
                         onClick = {
                             val track = picked ?: return@Button
-                            val openAt = LocalDate.now().plusMonths(monthsAhead.toLong())
-                                .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                            val openAt = SoundCapsule.monthlyUnlockAtMs(monthKey)
                             actions.contributeCapsule(monthKey, track, note, openAt)
                             picked = null
                             note = ""
@@ -517,11 +735,37 @@ private fun CapsuleView(
                             tint = MaterialTheme.colorScheme.primary,
                         )
                         Text("Cápsula ${capsule.monthKey}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        PillBadge(status.name, MaterialTheme.colorScheme.primary)
+                        val statusLabel = when (status) {
+                            CapsuleStatus.COLLECTING -> stringResource(R.string.game_capsule_status_collecting)
+                            CapsuleStatus.AWAITING_DATE -> stringResource(R.string.game_capsule_status_awaiting)
+                            CapsuleStatus.SEALED -> stringResource(R.string.game_capsule_status_sealed)
+                            CapsuleStatus.ELIGIBLE_TO_OPEN -> stringResource(R.string.game_capsule_status_ready)
+                            CapsuleStatus.OPENED -> stringResource(R.string.game_capsule_status_opened)
+                            CapsuleStatus.ARCHIVED -> stringResource(R.string.game_capsule_status_archived)
+                        }
+                        PillBadge(statusLabel, MaterialTheme.colorScheme.primary)
                     }
                     capsule.agreedOpenAtMs?.let { openMs ->
                         val dateText = Instant.ofEpochMilli(openMs).atZone(ZoneId.systemDefault()).toLocalDate().toString()
-                        Text(stringResource(R.string.game_capsule_sealed, dateText), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val daysLeft = ((openMs - nowMs) / 86_400_000L).coerceAtLeast(0L)
+                        val info = if (status == CapsuleStatus.SEALED && daysLeft > 0L) {
+                            "${stringResource(R.string.game_capsule_sealed, dateText)} · ${stringResource(R.string.game_capsule_days_left, daysLeft)}"
+                        } else {
+                            stringResource(R.string.game_capsule_sealed, dateText)
+                        }
+                        Text(info, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (status == CapsuleStatus.AWAITING_DATE) {
+                        val otherProposal = capsule.proposedOpenAtMs.entries.firstOrNull { it.key != viewerId }?.value
+                        if (otherProposal != null) {
+                            val dateText = Instant.ofEpochMilli(otherProposal).atZone(ZoneId.systemDefault()).toLocalDate().toString()
+                            Button(
+                                onClick = { actions.agreeCapsuleDate(capsule.monthKey, otherProposal) },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(stringResource(R.string.game_capsule_agree_date, dateText))
+                            }
+                        }
                     }
                     if (status == CapsuleStatus.ELIGIBLE_TO_OPEN) {
                         Button(onClick = { actions.openCapsule(capsule.monthKey) }, modifier = Modifier.fillMaxWidth()) {
@@ -531,7 +775,7 @@ private fun CapsuleView(
                     visible.forEach { (author, item) ->
                         val who = Couple.identify(author)?.name ?: author
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            CoverThumb(item.imageUrl, 44.dp)
+                            CoverThumb(item.trackUri, item.imageUrl, 44.dp)
                             Column(Modifier.weight(1f)) {
                                 Text("$who · ${item.trackTitle}", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
@@ -557,10 +801,9 @@ private fun GuessPlayView(
     actions: GamesActions,
     openPicker: ((MusicTrack) -> Unit) -> Unit,
 ) {
-    var correct by remember { mutableStateOf<MusicTrack?>(null) }
-    var wrongA by remember { mutableStateOf<MusicTrack?>(null) }
-    var wrongB by remember { mutableStateOf<MusicTrack?>(null) }
-
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        actions.generateGuessWeek()
+    }
     LazyColumn(
         Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -569,24 +812,28 @@ private fun GuessPlayView(
         item {
             Text(stringResource(R.string.game_guess_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        item {
-            FrostedGameCard(imageUrl = correct?.imageUrl, dark = dark) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SelectedTrackRow(correct, stringResource(R.string.game_guess_pick_correct)) { openPicker { correct = it } }
-                    SelectedTrackRow(wrongA, stringResource(R.string.game_guess_pick_wrong_a)) { openPicker { wrongA = it } }
-                    SelectedTrackRow(wrongB, stringResource(R.string.game_guess_pick_wrong_b)) { openPicker { wrongB = it } }
-                    Button(
-                        onClick = {
-                            val c = correct ?: return@Button
-                            val a = wrongA ?: return@Button
-                            val b = wrongB ?: return@Button
-                            actions.createGuessQuestion("", c, a, b)
-                            correct = null; wrongA = null; wrongB = null
-                        },
-                        enabled = correct != null && wrongA != null && wrongB != null,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text(stringResource(R.string.game_guess_add)) }
+        if (state.games.guessWeeks.isEmpty()) {
+            item {
+                FrostedGameCard(imageUrl = null, dark = dark) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            stringResource(R.string.game_guess_waiting_firebase),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Button(
+                            onClick = actions.generateGuessWeek,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text(stringResource(R.string.game_guess_generate)) }
+                    }
                 }
+            }
+        } else {
+            item {
+                OutlinedButton(
+                    onClick = actions.generateGuessWeek,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.game_guess_generate)) }
             }
         }
         items(state.games.guessWeeks, key = { it.weekId }) { week ->
@@ -620,7 +867,7 @@ private fun GuessPlayView(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    CoverThumb(opt.imageUrl, 40.dp)
+                                    CoverThumb(opt.uri, opt.imageUrl, 40.dp)
                                     Column(Modifier.weight(1f)) {
                                         Text(opt.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         if (opt.artist.isNotBlank()) {
@@ -681,7 +928,7 @@ private fun ShowMeView(
                                 visible.forEach { (author, ans) ->
                                     val who = Couple.identify(author)?.name ?: author
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        CoverThumb(ans.imageUrl, 44.dp)
+                                        CoverThumb(ans.trackUri, ans.imageUrl, 44.dp)
                                         Column(Modifier.weight(1f)) {
                                             Text("$who · ${ans.trackTitle}", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             Text(
@@ -741,28 +988,48 @@ private fun TrackPickerSheet(
     state: AppUiState,
     nowPlaying: MusicTrack?,
     onSearch: (String) -> Unit,
+    onClose: () -> Unit,
     onSelect: (MusicTrack) -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val localSuggestions = remember(state.searchResults, state.queueTracks) {
         (state.searchResults + state.queueTracks.values).distinctBy { it.uri }.take(20)
     }
+    val colors = MaterialTheme.colorScheme
+    val accent = rememberLyricAccent(colors.background.luminance() < 0.5f)
+    val searchShape = RoundedCornerShape(18.dp)
     Column(
-        Modifier.fillMaxWidth().fillMaxHeight(0.82f).padding(horizontal = 20.dp),
+        Modifier.fillMaxWidth().fillMaxHeight(0.82f)
+            .background(Brush.verticalGradient(listOf(colors.primary.copy(alpha = 0.08f), Color.Transparent)))
+            .padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(stringResource(R.string.game_picker_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.game_picker_title),
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.headlineMedium,
+            )
+            IconButton(onClick = onClose) {
+                Icon(Icons.Rounded.Close, stringResource(R.string.game_picker_close))
+            }
+        }
         OutlinedTextField(
             value = query,
             onValueChange = {
                 query = it
                 onSearch(it)
             },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().memoryFrost(searchShape),
             label = { Text(stringResource(R.string.game_picker_search)) },
             leadingIcon = { Icon(Icons.Rounded.Search, null) },
             singleLine = true,
-            shape = RoundedCornerShape(20.dp),
+            shape = searchShape,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = accent,
+                unfocusedBorderColor = Color.Transparent,
+                focusedLeadingIconColor = accent,
+            ),
         )
         if (state.gamePickerLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
         LazyColumn(
@@ -772,10 +1039,14 @@ private fun TrackPickerSheet(
         ) {
             if (nowPlaying != null && query.isBlank()) {
                 item {
-                    Text(stringResource(R.string.game_picker_now_playing), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        stringResource(R.string.game_picker_now_playing),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = accent,
+                    )
                 }
                 item {
-                    PickerTrackRow(nowPlaying) { onSelect(nowPlaying) }
+                    PickerTrackRow(nowPlaying, featured = true) { onSelect(nowPlaying) }
                 }
             }
             val list = if (query.isNotBlank()) state.gamePickerResults else localSuggestions
@@ -783,7 +1054,7 @@ private fun TrackPickerSheet(
                 item {
                     Text(
                         stringResource(if (query.isNotBlank()) R.string.game_picker_results else R.string.game_picker_suggestions),
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -800,29 +1071,34 @@ private fun TrackPickerSheet(
 }
 
 @Composable
-private fun PickerTrackRow(track: MusicTrack, onClick: () -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+private fun PickerTrackRow(track: MusicTrack, featured: Boolean = false, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    val colors = MaterialTheme.colorScheme
+    val background = if (featured) Modifier.memoryFrost(shape)
+        else Modifier.clip(shape).background(colors.onSurface.copy(alpha = 0.05f))
+    Row(
+        Modifier.fillMaxWidth().then(background)
+            .clickable(role = Role.Button, onClick = onClick).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
-            Modifier.padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            CoverThumb(track.imageUrl, 48.dp)
-            Column(Modifier.weight(1f)) {
-                Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    listOfNotNull(track.artist.takeIf { it.isNotBlank() }, track.album.takeIf { it.isNotBlank() }).joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+        CoverThumb(track.uri, track.imageUrl, if (featured) 60.dp else 48.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                track.title,
+                style = MaterialTheme.typography.titleLarge.copy(fontFamily = Pixelify),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = colors.primary)
     }
 }
 
@@ -832,38 +1108,35 @@ private fun SelectedTrackRow(
     placeholder: String,
     onClick: () -> Unit,
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = if (track != null) 0.45f else 0.2f)),
+    Row(
+        Modifier.fillMaxWidth().memoryFrost(RoundedCornerShape(18.dp))
+            .clickable(
+                onClickLabel = if (track != null) stringResource(R.string.game_change_song) else null,
+                role = Role.Button,
+                onClick = onClick,
+            ).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
-            Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            CoverThumb(track?.imageUrl, 48.dp)
-            Column(Modifier.weight(1f)) {
+        CoverThumb(track?.uri, track?.imageUrl, 48.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                track?.title ?: placeholder,
+                style = MaterialTheme.typography.titleLarge.copy(fontFamily = Pixelify),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (track != null) {
                 Text(
-                    track?.title ?: placeholder,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    track?.artist?.takeIf { it.isNotBlank() } ?: stringResource(R.string.game_picker_search),
+                    listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            Text(
-                stringResource(if (track != null) R.string.game_change_song else R.string.game_pick_song),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
         }
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.primary)
     }
 }
 
@@ -892,22 +1165,33 @@ private fun FrostedGameCard(
 }
 
 @Composable
-private fun CoverThumb(url: String?, size: Dp) {
+private fun CoverThumb(uri: String?, url: String?, size: Dp) {
     Box(
         Modifier.size(size).clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
         contentAlignment = Alignment.Center,
     ) {
-        if (url != null) {
-            AsyncImage(
-                model = url,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-            )
-        } else {
-            Icon(Icons.Rounded.MusicNote, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        Icon(Icons.Rounded.MusicNote, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        GameCoverImage(uri, url)
+    }
+}
+
+@Composable
+private fun GameCoverImage(uri: String?, url: String?) {
+    val source = ArtworkSource.url(url)
+    val imageModifier = Modifier.fillMaxSize().testTag("game-track-artwork")
+    if (uri == null || !SPOTIFY_TRACK_URI_REGEX.matches(uri)) {
+        if (source != null) AsyncImage(source, null, imageModifier, contentScale = ContentScale.Crop)
+        return
+    }
+
+    var artwork by remember(uri) { mutableStateOf<Bitmap?>(null) }
+    val load = LocalGameArtwork.current
+    LaunchedEffect(uri, source) {
+        if (artwork == null) artwork = load(uri, source)
+    }
+    artwork?.let { bitmap ->
+        Image(bitmap.asImageBitmap(), null, imageModifier, contentScale = ContentScale.Crop)
     }
 }
 

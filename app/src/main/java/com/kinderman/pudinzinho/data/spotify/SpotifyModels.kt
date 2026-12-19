@@ -13,6 +13,8 @@ data class MusicTrack(
     val durationMs: Long,
     val imageUrl: String? = null,
     val artists: List<String> = emptyList(),
+    val albumId: String? = null,
+    val artistId: String? = null,
 )
 
 data class MusicPlaylist(
@@ -86,4 +88,6 @@ data class PlaybackState(
     val error: String? = null,
     val sdkObservedAtMs: Long? = null,
     val savedInLibrary: Boolean? = null,
+    val contextUri: String? = null,
+    val contextTitle: String? = null,
 )

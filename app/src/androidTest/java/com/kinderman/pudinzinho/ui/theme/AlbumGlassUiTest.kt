@@ -9,6 +9,8 @@ import android.os.SystemClock
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.lifecycle.Lifecycle
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.platform.io.PlatformTestStorageRegistry
 import com.kinderman.pudinzinho.MainActivity
 import com.kinderman.pudinzinho.PudinzinhoApplication
@@ -57,6 +59,24 @@ class AlbumGlassUiTest {
             (compose.activity.application as PudinzinhoApplication).container.player.clear()
         }
         files.forEach { it.delete() }
+    }
+
+    @Test fun miniPlayerKeepsTheSongAfterTheActivityLeavesAndRegainsFocus() {
+        val container = (compose.activity.application as PudinzinhoApplication).container
+        val track = MusicTrack("spotify:track:${"d".repeat(22)}", "Focus test song", "Artist", "Album", 90_000)
+        compose.runOnIdle {
+            container.player.applyWebPlayback(WebPlayback(track, false, 12_000, null,
+                SystemClock.elapsedRealtime()), container.player.revision)
+        }
+        compose.onNodeWithTag("mini-player").assertIsDisplayed()
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.runOnIdle { container.player.applyWebPlayback(null, container.player.revision) }
+        compose.onNodeWithTag("mini-player").assertIsDisplayed()
+        compose.onNode(hasTestTag("mini-player") and hasText(track.title)).assertIsDisplayed()
+        InstrumentationRegistry.getInstrumentation().uiAutomation
+            .executeShellCommand("screencap -p /sdcard/mini-player-focus-restored.png")
+            .use { java.io.FileInputStream(it.fileDescriptor).readBytes() }
     }
 
     @Test fun albumColorsContinueBehindCompactNavigationAndFixedHeaderKeepsAllActions() {

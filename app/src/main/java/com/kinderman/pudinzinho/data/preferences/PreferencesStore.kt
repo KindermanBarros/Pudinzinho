@@ -22,10 +22,33 @@ class PreferencesStore(
             raw.edit { putBoolean(KEY_DARK, value) }
         }
 
-    var mediaListenerPrompted: Boolean
-        get() = raw.getBoolean("media-listener-prompted", false)
+    var libraryGridMode: Boolean
+        get() = raw.getBoolean(KEY_LIBRARY_GRID, true)
         set(value) {
-            raw.edit { putBoolean("media-listener-prompted", value) }
+            raw.edit { putBoolean(KEY_LIBRARY_GRID, value) }
+        }
+
+    fun recentSearches(): List<String> = raw.getString(KEY_RECENT_SEARCHES, "")
+        .orEmpty()
+        .split("\n")
+        .map { it.trim() }
+        .filter { it.isNotBlank() }
+
+    fun saveRecentSearches(queries: List<String>) {
+        raw.edit { putString(KEY_RECENT_SEARCHES, queries.joinToString("\n")) }
+    }
+
+    fun pinnedCollections(): Set<String> =
+        raw.getStringSet(KEY_PINNED_COLLECTIONS, emptySet())?.toSet().orEmpty()
+
+    fun savePinnedCollections(ids: Set<String>) {
+        raw.edit { putStringSet(KEY_PINNED_COLLECTIONS, ids) }
+    }
+
+    var mediaListenerPrompted: Boolean
+        get() = raw.getBoolean("spotify-notification-access-prompted", false)
+        set(value) {
+            raw.edit { putBoolean("spotify-notification-access-prompted", value) }
         }
 
     fun lyricOffsetMs(trackUri: String): Long = raw.getLong("$KEY_OFFSET_PREFIX$trackUri", 0L)
@@ -93,5 +116,8 @@ class PreferencesStore(
         private const val KEY_FLOATING_BUBBLE_X = "floating_bubble_x"
         private const val KEY_FLOATING_BUBBLE_Y = "floating_bubble_y"
         private const val KEY_FLOATING_FULL = "floating_full"
+        private const val KEY_LIBRARY_GRID = "library_grid_mode"
+        private const val KEY_RECENT_SEARCHES = "library_recent_searches"
+        private const val KEY_PINNED_COLLECTIONS = "library_pinned_collections"
     }
 }

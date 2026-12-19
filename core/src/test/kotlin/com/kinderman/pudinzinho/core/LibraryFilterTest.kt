@@ -63,4 +63,30 @@ class LibraryFilterTest {
         )
         assertEquals(listOf("Ainda Bem"), byArtist.map { it.title })
     }
+
+    @Test
+    fun recentQueriesDeduplicatesCaseInsensitivelyAndCapsSize() {
+        var recent = emptyList<String>()
+        listOf("Los Hermanos", "Marisa", "los hermanos", "  ", "Nando").forEach {
+            recent = LibraryFilter.updateRecentQueries(recent, it, maxSize = 2)
+        }
+        assertEquals(listOf("Nando", "los hermanos"), recent)
+    }
+
+    @Test
+    fun technicalPlaylistsAreIdentifiedWithoutLosingNormalPlaylists() {
+        assertEquals(true, LibraryFilter.isTechnicalPlaylist("Pudinzinho — Fila"))
+        assertEquals(true, LibraryFilter.isTechnicalPlaylist("Pudinzinho — Créditos Finais"))
+        assertEquals(false, LibraryFilter.isTechnicalPlaylist("Nossa trilha de viagem"))
+    }
+
+    @Test
+    fun sortWithPinnedPlacesPinnedItemsFirstPreservingRelativeOrder() {
+        val items = listOf("a", "b", "c", "d")
+        val pinned = LibraryFilter.togglePinned(setOf("c"), "a")
+        val ordered = LibraryFilter.sortWithPinned(items, pinned) { it }
+        assertEquals(listOf("a", "c", "b", "d"), ordered)
+        val unpinned = LibraryFilter.togglePinned(pinned, "a")
+        assertEquals(setOf("c"), unpinned)
+    }
 }

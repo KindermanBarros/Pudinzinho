@@ -324,7 +324,8 @@ service cloud.firestore {
         && isValidTwoSidesRound(request.resource.data)
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.trackUri == resource.data.trackUri
-        && (request.resource.data.status != 'REVEALED'
+        && (request.resource.data.status !in ['REVEALED', 'ARCHIVED']
+          || resource.data.status == 'REVEALED'
           || (exists(/databases/$(database)/documents/twoSidesRounds/$(roundId)/submissions/31owpvi6woahif2uq4jcpu6q2r5m)
             && exists(/databases/$(database)/documents/twoSidesRounds/$(roundId)/submissions/lyndsay000)));
       allow delete: if false;
@@ -363,7 +364,11 @@ service cloud.firestore {
         && request.resource.data.status in ['COLLECTING', 'AWAITING_DATE'];
       allow update: if allowedGoogle() && monthId.matches('20[0-9]{2}-(0[1-9]|1[0-2])')
         && isValidSoundCapsule(request.resource.data)
-        && (request.resource.data.status != 'OPENED'
+        && (resource.data.status != 'SEALED'
+          || (request.resource.data.agreedOpenAt == resource.data.agreedOpenAt
+            && request.resource.data.sealedAt == resource.data.sealedAt))
+        && (request.resource.data.status !in ['OPENED', 'ARCHIVED']
+          || resource.data.status == 'OPENED'
           || (resource.data.status == 'SEALED'
             && 'agreedOpenAt' in resource.data
             && request.time >= resource.data.agreedOpenAt));

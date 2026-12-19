@@ -19,6 +19,8 @@ import com.kinderman.pudinzinho.data.network.HttpFailure
 import com.kinderman.pudinzinho.data.spotify.MusicCollection
 import com.kinderman.pudinzinho.data.spotify.MusicPlaylist
 import com.kinderman.pudinzinho.data.spotify.MusicTrack
+import com.kinderman.pudinzinho.data.spotify.MAX_PLAYBACK_SEQUENCE
+import com.kinderman.pudinzinho.data.spotify.observedQueueMatches
 import com.kinderman.pudinzinho.data.spotify.PlaybackCommandRouter
 import com.kinderman.pudinzinho.data.spotify.SharedLikesStore
 import kotlinx.coroutines.CancellationException
@@ -80,12 +82,17 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     private val collectionCache = android.util.LruCache<String,
         Pair<Long, com.kinderman.pudinzinho.data.spotify.TrackPage>>(32)
     private var playlistsJob: Job? = null
+    private var albumsJob: Job? = null
+    private var artistsJob: Job? = null
     private var detailJob: Job? = null
     private var gamePickerJob: Job? = null
+    private var twoSidesLyricsJob: Job? = null
     private var lyricsJob: Job? = null
     private var translateJob: Job? = null
     private var sessionJob: Job? = null
     private var loadedPlaylists = false
+    private var loadedAlbums = false
+    private var loadedArtists = false
     private var cachedSavedTracks: Pair<String, List<MusicTrack>>? = null
     private var queueJob: Job? = null
     private var queueOwner = "local"
@@ -95,6 +102,9 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     private var queueApplyJob: Job? = null
     private var queueAttached = false
     private var queueRemote: com.kinderman.pudinzinho.data.spotify.WebPlayback? = null
+    private var queueStartUntilMs = 0L
+    private var queueCollectionJob: Job? = null
+    private var lastObservedQueueContextUri: String? = null
     private var lastQueueAnchor: com.kinderman.pudinzinho.core.PlaybackAnchor? = null
     private var lastObservedQueueTrackUri: String? = null
     private val queueWrites = Channel<Pair<String, SavedQueue>>(Channel.UNLIMITED)
@@ -157,7 +167,17 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         }
         viewModelScope.launch {
             val loadedGames = withContext(Dispatchers.IO) { container.gamesStore.read() }
-            mutableState.update { it.copy(games = loadedGames) }
+            val recent = withContext(Dispatchers.IO) { container.preferences.recentSearches() }
+            val pinned = withContext(Dispatchers.IO) { container.preferences.pinnedCollections() }
+            val grid = withContext(Dispatchers.IO) { container.preferences.libraryGridMode }
+            mutableState.update {
+                it.copy(
+                    games = loadedGames,
+                    recentSearches = recent,
+                    pinnedIds = pinned,
+                    libraryGridMode = grid,
+                )
+            }
         }
         viewModelScope.launch {
             container.sdkListening.state.collect { stats ->
@@ -355,10 +375,11 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
             while (foreground) { refreshSdkStatistics(); delay(30_000) }
         }
         val synced = container.auth.syncState()
+        container.player.beginForegroundPlaybackHandoff()
+        container.player.acquire(this)
         if (synced.hasToken && state.value.partner != null) {
             refreshWebPlayback(force = true)
         }
-        container.player.acquire(this)
         playbackRefreshJob?.cancel()
         playbackRefreshJob = viewModelScope.launch {
             while (true) {
@@ -395,8 +416,10 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun resume() {
+        container.player.beginForegroundPlaybackHandoff()
         container.player.refresh(force = true)
         refreshWebPlayback(force = true)
+        scheduleQueueRefresh(delayMs = 550L)
         if (loadedPlaylists) loadPlaylists(force = true)
     }
 
@@ -526,11 +549,16 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     private fun scheduleQueueRefresh(delayMs: Long) {
-        queueJob?.cancel()
+        if (queueJob?.isActive == true) return
         queueJob = viewModelScope.launch {
             state.first { it.queueReady }
             delay(delayMs)
             observeInitialQueue(force = !state.value.queueSession.hasPendingChanges)
+            val queue = state.value.queueSession
+            if (foreground && queueAttached && queue.hasPendingChanges && !queue.conflict &&
+                container.auth.hasScope("user-modify-playback-state")) {
+                scheduleQueueApply()
+            }
         }
     }
 
@@ -542,13 +570,20 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     ) {
         if (!state.value.queueReady || tracks.isEmpty() || currentIndex !in tracks.indices) return
         queueDebounceJob?.cancel()
-        val entries = tracks.take(PlaybackSession.MAX_ENTRIES).map {
+        queueJob?.cancel()
+        queueCollectionJob?.cancel()
+        queueRemote = null
+        queueStartUntilMs = SystemClock.elapsedRealtime() + 4_000
+        val offset = (currentIndex - PlaybackSession.MAX_ENTRIES + 1).coerceAtLeast(0)
+        val window = tracks.drop(offset).take(PlaybackSession.MAX_ENTRIES)
+        val entries = window.map {
             QueueEntry(UUID.randomUUID().toString(), it.uri, source)
         }
-        val currentEntry = entries.getOrNull(currentIndex) ?: return
+        val currentEntry = entries[currentIndex - offset]
         queueAttached = true
         queueObserved = true
         lastObservedQueueTrackUri = currentEntry.uri
+        lastObservedQueueContextUri = contextUri
         mutableState.update { it.copy(queuePartiallyObserved = false) }
         updateQueue(
             PlaybackSession(
@@ -560,7 +595,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
                 source = source,
                 contextUri = contextUri,
             ),
-            tracks.associateBy { it.uri },
+            window.associateBy { it.uri },
             schedule = false,
         )
     }
@@ -690,12 +725,13 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
             return
         }
         searchJob?.cancel()
+        val keepExisting = state.value.collection == MusicCollection.Saved && state.value.sharedLikes
         mutableState.update {
             it.copy(
                 collection = MusicCollection.Saved,
                 sharedLikes = true,
                 searching = true,
-                searchResults = emptyList(),
+                searchResults = if (keepExisting) it.searchResults else emptyList(),
                 nextCursor = null,
                 catalogError = null,
                 selectedPlaylist = null,
@@ -803,28 +839,30 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
             observeInitialQueue()
             if (owner != queueOwner) return@launch
             val currentSession = state.value.queueSession
-            val useFastAppend = !playNext && queueAttached && !currentSession.hasPendingChanges &&
-                queueApplyJob?.isActive != true && container.auth.hasScope("user-modify-playback-state")
+            val canQueue = container.player.isReady || container.auth.hasScope("user-modify-playback-state")
+            val useFastAppend = (playNext || currentSession.contextUri == null) && canQueue &&
+                queueAttached && !currentSession.hasPendingChanges && queueApplyJob?.isActive != true
             if (useFastAppend) {
-                fastAppendQueue(owner, track)
+                fastAppendQueue(owner, track, playNext)
             } else {
                 appendQueue(track, playNext)
             }
         }
     }
 
-    private suspend fun fastAppendQueue(owner: String, track: MusicTrack) {
+    private suspend fun fastAppendQueue(owner: String, track: MusicTrack, playNext: Boolean) {
         val session = state.value.queueSession
         if (session.entries.size >= PlaybackSession.MAX_ENTRIES) {
             reportError(container.resources.getString(R.string.queue_limit, PlaybackSession.MAX_ENTRIES))
             return
         }
         val entry = QueueEntry(UUID.randomUUID().toString(), track.uri, state.value.collection.label)
-        val appended = session.append(entry, playNext = false).beginApply()
+        val appended = session.append(entry, playNext).beginApply()
         updateQueue(appended, state.value.queueTracks + (track.uri to track), schedule = false)
         try {
             commandRouter.serialized {
-                container.spotify.addToQueue(track.uri, state.value.playbackDeviceId)
+                if (container.player.isReady) container.player.enqueueTrack(track.uri)
+                else container.spotify.addToQueue(track.uri, state.value.playbackDeviceId)
             }
             if (owner == queueOwner) {
                 updateQueue(state.value.queueSession.acknowledge(appended.revision), schedule = false)
@@ -868,26 +906,32 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /** ponytail: without Web access, retain the partial SDK observation in the same queue. */
-    private suspend fun observeInitialQueue(force: Boolean = false) = queueInitialization.withLock {
+    private suspend fun observeInitialQueue(force: Boolean = false, discardPending: Boolean = false) =
+        queueInitialization.withLock {
         if ((!force && queueObserved) || !state.value.queueReady) return@withLock
+        if (SystemClock.elapsedRealtime() < queueStartUntilMs) return@withLock
         queueObserved = true
         val owner = queueOwner
+        val before = state.value.queueSession
         var observed: com.kinderman.pudinzinho.data.spotify.WebPlayback? = null
         var upcoming = emptyList<MusicTrack>()
         var contextTracks: List<MusicTrack>? = null
         var contextSource: String? = null
         try {
             if (container.auth.hasScope("user-read-playback-state")) {
-                observed = container.spotify.playback(force = true)
+                observed = container.spotify.playback()
                 upcoming = container.spotify.tracks(MusicCollection.Queue).tracks
-                val contextUri = observed?.contextUri
-                if (contextUri != null && !observed.shuffle) {
-                    val resolved = runCatching { container.spotify.contextTracks(contextUri) }.getOrNull()
-                    if (resolved != null) {
-                        contextSource = resolved.first
-                            ?: state.value.playlists.firstOrNull { it.uri == contextUri }?.name
-                        contextTracks = resolved.second
-                    }
+            }
+            val sdkContext = playback.value.contextUri
+            val contextUri = sdkContext ?: observed?.contextUri
+            if (contextUri != null && observed?.shuffle != true &&
+                (before.contextUri != contextUri || before.entries.isEmpty())
+            ) {
+                val resolved = container.spotify.contextTracks(contextUri)
+                if (resolved != null) {
+                    contextSource = resolved.first
+                        ?: state.value.playlists.firstOrNull { it.uri == contextUri }?.name
+                    contextTracks = resolved.second
                 }
             }
         } catch (error: CancellationException) {
@@ -895,12 +939,43 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
             throw error
         } catch (error: Exception) {
         }
-        if (owner != queueOwner) return@withLock
-        val current = observed?.track ?: playback.value.track
+        if (owner != queueOwner || SystemClock.elapsedRealtime() < queueStartUntilMs) return@withLock
+        val live = playback.value
+        val current = if (live.connected) live.track ?: observed?.track else observed?.track ?: live.track
+        val observedContext = live.contextUri ?: observed?.contextUri
+        val saved = state.value.queueSession
+        val sameCollection = saved.contextUri != null &&
+            (observedContext == null || observedContext == saved.contextUri)
+        val reconciled = current?.let { saved.reconcileObservedTrack(it.uri) }
+        if (saved.entries.isNotEmpty() && !discardPending &&
+            (sameCollection || observed == null) && (current == null || reconciled != null) &&
+            (observedContext == null || saved.contextUri == observedContext)
+        ) {
+            queueAttached = current != null
+            queueRemote = observed?.takeIf { it.track?.uri == current?.uri }
+            updateQueue(
+                (reconciled ?: saved).checkpoint(
+                    live.anchor.positionAt(SystemClock.elapsedRealtime()), live.paused,
+                ),
+                schedule = false,
+            )
+            return@withLock
+        }
+        if (discardPending && observed == null && !sameCollection) return@withLock
+        if (discardPending && sameCollection && contextTracks == null && observedContext != null) {
+            try {
+                contextTracks = container.spotify.contextTracks(observedContext)?.second
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                return@withLock
+            }
+            if (contextTracks == null && observed == null) return@withLock
+        }
         val materialized = materializeObservedUpcoming(current, upcoming, contextTracks)
         val effectiveUpcoming = materialized.first
         val contextMaterialized = materialized.second
-        val sourceLabel = contextSource
+        val sourceLabel = contextSource ?: live.contextTitle
             ?: observed?.contextUri?.let { uri ->
                 state.value.playlists.firstOrNull { it.uri == uri }?.name
             }
@@ -911,8 +986,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
                     (!contextMaterialized && (observed.contextUri != null || upcoming.size >= 20)),
             )
         }
-        val saved = state.value.queueSession
-        if (saved.entries.isNotEmpty() && !(force && !saved.hasPendingChanges)) {
+        if (saved.entries.isNotEmpty() && !discardPending && !(force && !saved.hasPendingChanges)) {
             queueRemote = observed
             if (saved.current?.uri == current?.uri && current != null) {
                 queueAttached = true
@@ -924,7 +998,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
                     queueAttached = false
                     updateQueue(saved.externalChange(), schedule = false)
                 } else {
-                    adoptObservedQueue(current, effectiveUpcoming, observed, sourceLabel)
+                    adoptObservedQueue(current, effectiveUpcoming, observed, sourceLabel, observedContext)
                 }
             } else if (saved.currentId == null && current != null) {
                 if (saved.entries.size + effectiveUpcoming.size >= PlaybackSession.MAX_ENTRIES) return@withLock
@@ -954,7 +1028,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
             }
             return@withLock
         }
-        adoptObservedQueue(current, effectiveUpcoming, observed, sourceLabel)
+        adoptObservedQueue(current, effectiveUpcoming, observed, sourceLabel, observedContext)
         if (current == null && effectiveUpcoming.isEmpty()) queueObserved = false
     }
 
@@ -985,6 +1059,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         upcoming: List<Pair<MusicTrack, Boolean>>,
         observed: com.kinderman.pudinzinho.data.spotify.WebPlayback?,
         sourceLabel: String,
+        contextUri: String?,
     ) {
         val entries = buildList {
             if (current != null) add(QueueEntry(UUID.randomUUID().toString(), current.uri, sourceLabel))
@@ -999,6 +1074,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         queueAttached = current != null
         queueRemote = observed
         lastObservedQueueTrackUri = current?.uri
+        lastObservedQueueContextUri = contextUri
         updateQueue(
             PlaybackSession(
                 entries = entries,
@@ -1008,7 +1084,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
                     ?: playback.value.anchor.positionAt(SystemClock.elapsedRealtime()),
                 paused = observed?.let { !it.playing } ?: playback.value.paused,
                 source = sourceLabel,
-                contextUri = observed?.contextUri,
+                contextUri = contextUri,
             ),
             tracksMap,
             schedule = false,
@@ -1074,6 +1150,23 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         if (!state.value.queueReady || queueApplyJob?.isActive == true) return
         val session = state.value.queueSession
         val positionMs = live.anchor.positionAt(SystemClock.elapsedRealtime())
+        val now = SystemClock.elapsedRealtime()
+        if (now < queueStartUntilMs) {
+            if (track.uri != session.current?.uri) return
+            queueStartUntilMs = 0L
+        }
+        if (live.contextUri != null && session.contextUri != live.contextUri &&
+            lastObservedQueueContextUri != live.contextUri
+        ) {
+            lastObservedQueueContextUri = live.contextUri
+            if (session.hasPendingChanges && session.entries.isNotEmpty()) {
+                queueAttached = false
+                updateQueue(session.externalChange(), schedule = false)
+            } else {
+                scheduleQueueRefresh(delayMs = 450L)
+            }
+            return
+        }
         if (!queueObserved) {
             lastObservedQueueTrackUri = track.uri
             scheduleQueueRefresh(delayMs = 350L)
@@ -1106,7 +1199,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         queueDebounceJob?.cancel()
         queueJob?.cancel()
         queueJob = viewModelScope.launch {
-            observeInitialQueue(force = true)
+            observeInitialQueue(force = true, discardPending = true)
         }
     }
 
@@ -1141,41 +1234,6 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
                 )
             }
         }
-    }
-
-    private suspend fun applyManagedPlaylist(
-        owner: String,
-        uris: List<String>,
-        deviceId: String?,
-        position: Long,
-    ): String {
-        check(container.auth.hasScope("playlist-modify-private")) {
-            container.resources.getString(R.string.queue_playlist_authorize)
-        }
-        var playlistId = withContext(Dispatchers.IO) { container.queueSessions.managedPlaylistId(owner) }
-        if (playlistId == null) {
-            val existing = runCatching { container.spotify.playlists() }.getOrDefault(emptyList())
-                .firstOrNull { !it.collaborative && it.name == MANAGED_QUEUE_PLAYLIST_NAME }
-            playlistId = existing?.id ?: container.spotify.createPrivatePlaylist(
-                MANAGED_QUEUE_PLAYLIST_NAME,
-                "Fila gerenciada automaticamente pelo Pudinzinho",
-            ).id
-            withContext(Dispatchers.IO) { container.queueSessions.saveManagedPlaylistId(owner, playlistId) }
-        }
-        try {
-            container.spotify.replacePlaylistTracks(playlistId, uris)
-        } catch (error: HttpFailure) {
-            if (error.status != 404 && error.status != 403) throw error
-            playlistId = container.spotify.createPrivatePlaylist(
-                MANAGED_QUEUE_PLAYLIST_NAME,
-                "Fila gerenciada automaticamente pelo Pudinzinho",
-            ).id
-            withContext(Dispatchers.IO) { container.queueSessions.saveManagedPlaylistId(owner, playlistId) }
-            container.spotify.replacePlaylistTracks(playlistId, uris)
-        }
-        val contextUri = "spotify:playlist:$playlistId"
-        container.spotify.playContext(contextUri, offsetPosition = 0, startMs = position, deviceId = deviceId)
-        return contextUri
     }
 
     private fun applyQueue(start: Boolean) {
@@ -1213,24 +1271,20 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
                         updateQueue(state.value.queueSession.externalChange(), schedule = false)
                         return@serialized
                     }
-                    val alreadyQueued = container.spotify.tracks(MusicCollection.Queue).tracks.map { it.uri }
-                    val expectedPrefix = uris.drop(1).take(20)
+                    val alreadyQueued = container.spotify.observedQueueUris()
                     val alreadyMatches = before?.track?.uri == first.uri && before.playing != paused &&
                         kotlin.math.abs(before.progressMs - position) < 3_000 &&
-                        alreadyQueued.size >= expectedPrefix.size &&
-                        alreadyQueued.take(expectedPrefix.size) == expectedPrefix
-                    var appliedContextUri = applying.contextUri
-                    if (!alreadyMatches || uris.size > 21) {
-                        if (uris.size <= 100) {
-                            container.spotify.playSequence(uris, state.value.playbackDeviceId, position)
-                            appliedContextUri = null
-                        } else {
-                            appliedContextUri = applyManagedPlaylist(owner, uris, state.value.playbackDeviceId, position)
+                        observedQueueMatches(uris.drop(1), alreadyQueued)
+                    if (!alreadyMatches) {
+                        check(uris.size <= MAX_PLAYBACK_SEQUENCE) {
+                            container.resources.getString(R.string.queue_large_pending, MAX_PLAYBACK_SEQUENCE)
                         }
-                        if (paused) container.spotify.pause(state.value.playbackDeviceId)
+                        val deviceId = before?.deviceId ?: state.value.playbackDeviceId
+                        container.spotify.playSequence(uris, deviceId, position)
+                        if (paused) container.spotify.pause(deviceId)
                         delay(450)
                     }
-                    var confirmed = container.spotify.playback(force = true)
+                    var confirmed = if (alreadyMatches) before else container.spotify.playback(force = true)
                     if (confirmed?.track?.uri != first.uri || confirmed.playing == paused) {
                         delay(350)
                         confirmed = container.spotify.playback(force = true)
@@ -1244,7 +1298,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
                         mutableState.update { it.copy(queuePartiallyObserved = false) }
                         val latest = state.value.queueSession
                         updateQueue(
-                            latest.copy(currentId = first.id, contextUri = appliedContextUri ?: confirmed.contextUri)
+                            latest.copy(currentId = first.id, contextUri = confirmed.contextUri)
                                 .checkpoint(confirmed.progressMs, !confirmed.playing)
                                 .acknowledge(applying.revision),
                             schedule = false,
@@ -1280,17 +1334,29 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         mutableState.update { it.copy(librarySort = sort) }
     }
 
+    private var lastCatalogQuery = ""
+
+    fun openCatalogSearch() {
+        if (state.value.collection == MusicCollection.Search) return
+        browse(MusicCollection.Search)
+        search(lastCatalogQuery)
+        loadPlaylists()
+    }
+
     fun search(query: String, debounceMs: Long = 0L) {
+        lastCatalogQuery = query
         val trimmed = query.trim()
         mutableState.update { it.copy(catalogQuery = query) }
         if (trimmed.isBlank()) {
             searchJob?.cancel()
             mutableState.update {
                 it.copy(
+                    collection = MusicCollection.Search,
                     searching = false,
                     searchResults = emptyList(),
                     searchAlbums = emptyList(),
                     searchArtists = emptyList(),
+                    selectedPlaylist = null,
                     nextCursor = null,
                     catalogError = null,
                 )
@@ -1310,12 +1376,17 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
             if (debounceMs > 0L) delay(debounceMs)
             try {
                 val result = container.spotify.searchCatalogue(trimmed)
+                val updatedRecent = com.kinderman.pudinzinho.core.LibraryFilter.updateRecentQueries(
+                    state.value.recentSearches, trimmed,
+                )
+                withContext(Dispatchers.IO) { container.preferences.saveRecentSearches(updatedRecent) }
                 mutableState.update {
                     it.copy(
                         searchResults = result.tracks,
                         searchAlbums = result.albums,
                         searchArtists = result.artists,
                         nextCursor = result.nextTrackCursor,
+                        recentSearches = updatedRecent,
                         searching = false,
                     )
                 }
@@ -1334,11 +1405,12 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
 
     fun openAlbum(album: com.kinderman.pudinzinho.data.spotify.MusicAlbum) {
         detailJob?.cancel()
+        val sameAlbum = state.value.selectedAlbum?.id == album.id
         mutableState.update {
             it.copy(
                 selectedAlbum = album,
                 selectedArtist = null,
-                detailTracks = emptyList(),
+                detailTracks = if (sameAlbum) it.detailTracks else emptyList(),
                 detailLoading = true,
                 detailError = null,
                 libraryFilter = "",
@@ -1361,11 +1433,12 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
 
     fun openArtist(artist: com.kinderman.pudinzinho.data.spotify.MusicArtist) {
         detailJob?.cancel()
+        val sameArtist = state.value.selectedArtist?.id == artist.id
         mutableState.update {
             it.copy(
                 selectedArtist = artist,
                 selectedAlbum = null,
-                detailTracks = emptyList(),
+                detailTracks = if (sameArtist) it.detailTracks else emptyList(),
                 detailLoading = true,
                 detailError = null,
                 libraryFilter = "",
@@ -1398,15 +1471,15 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         val safeIndex = if (shuffle) 0 else startIndex.coerceIn(0, ordered.lastIndex)
         val remaining = ordered.drop(safeIndex).map { it.uri }
         seedQueueFromList(ordered, safeIndex, source, if (shuffle) null else contextUri)
-        if (remaining.size > 100) {
+        if (remaining.size > MAX_PLAYBACK_SEQUENCE && (shuffle || contextUri == null)) {
             queueAttached = false
             applyQueue(start = true)
             return
         }
         runPlaybackControl(
             sdk = {
-                if (!shuffle && contextUri != null && contextUri.startsWith("spotify:playlist:")) {
-                    container.player.playPlaylistTrack(contextUri, safeIndex)
+                if (!shuffle && contextUri != null) {
+                    container.player.playContextTrack(contextUri, safeIndex)
                 } else {
                     container.player.playSequence(remaining)
                 }
@@ -1418,8 +1491,34 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
                     container.spotify.playSequence(remaining, deviceId)
                 }
             },
-            fallback = { container.player.openUri(ordered[safeIndex].uri) },
+            fallback = { container.player.openUri(contextUri ?: ordered[safeIndex].uri) },
         )
+        if (!shuffle && contextUri != null && state.value.selectedPlaylist?.uri == contextUri &&
+            state.value.nextCursor != null) hydrateCollectionTail(contextUri, ordered)
+    }
+
+    private fun hydrateCollectionTail(contextUri: String, loaded: List<MusicTrack>) {
+        val firstId = state.value.queueSession.entries.firstOrNull()?.id ?: return
+        val prefix = loaded.map { it.uri }
+        queueCollectionJob = viewModelScope.launch {
+            val full = try {
+                container.spotify.contextTracks(contextUri, PlaybackSession.MAX_ENTRIES)?.second
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                null
+            } ?: return@launch
+            if (full.take(prefix.size).map { it.uri } != prefix) return@launch
+            val current = state.value.queueSession
+            if (current.contextUri != contextUri || current.entries.firstOrNull()?.id != firstId) return@launch
+            val tail = full.drop(prefix.size)
+            val extended = current.extendObservedCollection(
+                prefix, tail.map { QueueEntry(UUID.randomUUID().toString(), it.uri, current.source) },
+            )
+            if (extended != current) {
+                updateQueue(extended, state.value.queueTracks + tail.associateBy { it.uri }, schedule = false)
+            }
+        }
     }
 
     fun enqueueCollectionTracks(tracks: List<MusicTrack>, source: String) {
@@ -1523,13 +1622,17 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
             SystemClock.elapsedRealtime() - it.first < ttl
         }?.second
         searchJob?.cancel()
+        val sameContext = snapshot.collection == source &&
+            snapshot.selectedPlaylist?.id == playlist?.id &&
+            snapshot.catalogQuery == query &&
+            !snapshot.sharedLikes
         mutableState.update {
             it.copy(
                 collection = source,
                 sharedLikes = false,
                 catalogQuery = query,
                 selectedPlaylist = playlist,
-                searchResults = if (cursor == null) emptyList() else it.searchResults,
+                searchResults = if (cursor == null && !sameContext) emptyList() else it.searchResults,
                 nextCursor = cursor,
                 searching = true,
                 catalogError = null,
@@ -1578,6 +1681,81 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
             }
             mutableState.update { it.copy(loadingPlaylists = false) }
         }
+    }
+
+    fun loadSavedAlbums(force: Boolean = false) {
+        if (state.value.partner == null || state.value.loadingAlbums || (loadedAlbums && !force)) return
+        albumsJob?.cancel()
+        albumsJob = viewModelScope.launch {
+            mutableState.update { it.copy(loadingAlbums = true) }
+            runAction {
+                val albums = container.spotify.savedAlbums()
+                mutableState.update { it.copy(savedAlbums = albums) }
+                loadedAlbums = true
+            }
+            mutableState.update { it.copy(loadingAlbums = false) }
+        }
+    }
+
+    fun loadFollowedArtists(force: Boolean = false) {
+        if (state.value.partner == null || state.value.loadingArtists || (loadedArtists && !force)) return
+        artistsJob?.cancel()
+        artistsJob = viewModelScope.launch {
+            mutableState.update { it.copy(loadingArtists = true) }
+            runAction {
+                val artists = container.spotify.followedArtists()
+                mutableState.update { it.copy(followedArtists = artists) }
+                loadedArtists = true
+            }
+            mutableState.update { it.copy(loadingArtists = false) }
+        }
+    }
+
+    fun openAlbumForTrack(track: MusicTrack): Boolean {
+        val albumId = track.albumId ?: return false
+        openAlbum(
+            com.kinderman.pudinzinho.data.spotify.MusicAlbum(
+                id = albumId,
+                uri = "spotify:album:$albumId",
+                name = track.album.ifBlank { track.title },
+                artist = track.artist,
+                imageUrl = track.imageUrl,
+            ),
+        )
+        return true
+    }
+
+    fun openArtistForTrack(track: MusicTrack): Boolean {
+        val artistId = track.artistId ?: return false
+        openArtist(
+            com.kinderman.pudinzinho.data.spotify.MusicArtist(
+                id = artistId,
+                uri = "spotify:artist:$artistId",
+                name = track.artists.firstOrNull().orEmpty().ifBlank { track.artist },
+                imageUrl = track.imageUrl,
+            ),
+        )
+        return true
+    }
+
+    fun clearRecentSearches() {
+        mutableState.update { it.copy(recentSearches = emptyList()) }
+        viewModelScope.launch(Dispatchers.IO) { container.preferences.saveRecentSearches(emptyList()) }
+    }
+
+    fun togglePinned(id: String) {
+        val updated = com.kinderman.pudinzinho.core.LibraryFilter.togglePinned(state.value.pinnedIds, id)
+        mutableState.update { it.copy(pinnedIds = updated) }
+        viewModelScope.launch(Dispatchers.IO) { container.preferences.savePinnedCollections(updated) }
+    }
+
+    fun setLibraryGridMode(grid: Boolean) {
+        mutableState.update { it.copy(libraryGridMode = grid) }
+        viewModelScope.launch(Dispatchers.IO) { container.preferences.libraryGridMode = grid }
+    }
+
+    fun setDiscoveryFeedback(key: String, feedback: String) {
+        mutableState.update { it.copy(discoveryFeedback = it.discoveryFeedback + (key to feedback)) }
     }
 
     fun signInGoogle(context: Context) {
@@ -1679,6 +1857,9 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     suspend fun sdkContentArtwork(item: com.spotify.protocol.types.ListItem) = container.player.contentArtwork(item)
+
+    suspend fun gameTrackArtwork(uri: String, imageUrl: String?) =
+        container.artwork.loadGameCover(uri, imageUrl ?: state.value.sdkListening.artwork[uri])
 
     fun backSdkContent() {
         if (sdkContentBackStack.isEmpty()) return
@@ -1898,7 +2079,160 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     private fun updateGames(transform: (com.kinderman.pudinzinho.data.games.GamesState) -> com.kinderman.pudinzinho.data.games.GamesState) {
         val next = transform(state.value.games)
         mutableState.update { it.copy(games = next) }
-        viewModelScope.launch(Dispatchers.IO) { container.gamesStore.save(next) }
+        viewModelScope.launch(Dispatchers.IO) {
+            container.gamesStore.save(next)
+            runCatching { container.gamesCloud.sync(next) }.getOrNull()?.let { merged ->
+                mutableState.update { it.copy(games = merged) }
+            }
+        }
+    }
+
+    fun syncGames() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { container.sdkListening.sync() }
+            runCatching { container.gamesCloud.sync(state.value.games) }.getOrNull()?.let { merged ->
+                mutableState.update { it.copy(games = merged) }
+            }
+            refreshTwoSidesWeeklyTrack()
+            ensureWeeklyGuessChallenge()
+        }
+    }
+
+    private fun weeklyFirebasePlays(accountId: String): List<com.kinderman.pudinzinho.core.ListeningPlay> {
+        val now = System.currentTimeMillis()
+        val sdkPlays = container.sdkListening.playsFor(accountId)
+        val recapPlays = container.listeningHistory.read(accountId, now)
+        return (sdkPlays + recapPlays).distinctBy { it.trackUri to it.playedAtMs }
+    }
+
+    fun loadTwoSidesLyrics(track: MusicTrack) {
+        if (state.value.twoSidesLyricsTrackUri == track.uri &&
+            (state.value.twoSidesLyrics != null || twoSidesLyricsJob?.isActive == true)
+        ) return
+        twoSidesLyricsJob?.cancel()
+        mutableState.update {
+            it.copy(twoSidesLyricsTrackUri = track.uri, twoSidesLyrics = null, twoSidesLyricsLoading = true)
+        }
+        twoSidesLyricsJob = viewModelScope.launch {
+            try {
+                val doc = container.lyrics.find(track, refresh = false)
+                if (state.value.twoSidesLyricsTrackUri == track.uri) {
+                    mutableState.update { it.copy(twoSidesLyrics = doc, twoSidesLyricsLoading = false) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (state.value.twoSidesLyricsTrackUri == track.uri) {
+                    mutableState.update { it.copy(twoSidesLyricsLoading = false) }
+                }
+            }
+        }
+    }
+
+    fun pickWeeklyTwoSidesTrack() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { container.sdkListening.sync() }
+            refreshTwoSidesWeeklyTrack(excludeCurrent = true)
+        }
+    }
+
+    private fun refreshTwoSidesWeeklyTrack(excludeCurrent: Boolean = false) {
+        val playsA = weeklyFirebasePlays(Couple.kinderman.spotifyId)
+        val playsB = weeklyFirebasePlays(Couple.lyndsay.spotifyId)
+        val exclude = buildSet {
+            state.value.games.twoSidesRounds
+                .filter { it.status != com.kinderman.pudinzinho.core.TwoSidesStatus.ARCHIVED }
+                .mapTo(this) { it.trackUri }
+            if (excludeCurrent) state.value.twoSidesSuggestedTrack?.uri?.let { add(it) }
+        }
+        val picked = com.kinderman.pudinzinho.core.TwoSidesEngine.pickWeeklyTrack(playsA, playsB, exclude)
+        if (picked == null) return
+        val (play, shared) = picked
+        val artwork = state.value.sdkListening.artwork[play.trackUri]
+        val track = MusicTrack(
+            uri = play.trackUri,
+            title = play.title,
+            artist = play.artists.joinToString(", "),
+            album = play.album,
+            durationMs = play.durationMs,
+            imageUrl = artwork,
+            artists = play.artists,
+        )
+        mutableState.update {
+            it.copy(twoSidesSuggestedTrack = track, twoSidesSuggestedShared = shared)
+        }
+    }
+
+    fun playAnnualCapsule(playlist: com.kinderman.pudinzinho.core.AnnualCapsulePlaylist) {
+        if (!playlist.unlocked || playlist.tracks.isEmpty()) return
+        val tracks = playlist.tracks.map { c ->
+            MusicTrack(
+                uri = c.trackUri,
+                title = c.trackTitle,
+                artist = c.trackArtist,
+                album = "Cápsula ${playlist.year}",
+                durationMs = 0L,
+                imageUrl = c.imageUrl,
+            )
+        }
+        playCollectionTracks(tracks, startIndex = 0, source = "Cápsula ${playlist.year}")
+    }
+
+    fun generateWeeklyGuessChallenge(force: Boolean = false) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { container.sdkListening.sync() }
+            ensureWeeklyGuessChallenge(force)
+        }
+    }
+
+    private suspend fun ensureWeeklyGuessChallenge(force: Boolean = false) {
+        val now = java.time.LocalDate.now()
+        val wf = java.time.temporal.WeekFields.ISO
+        val weekId = "%04d-W%02d".format(java.util.Locale.ROOT, now.get(wf.weekBasedYear()), now.get(wf.weekOfWeekBasedYear()))
+        val existingWeek = state.value.games.guessWeeks.firstOrNull { it.weekId == weekId }
+        if (!force && existingWeek != null && existingWeek.questions.isNotEmpty()) return
+
+        val myId = currentGameAuthorId()
+        val partnerId = Couple.other(myId)?.spotifyId ?: Couple.lyndsay.spotifyId
+        val partnerPlays = weeklyFirebasePlays(partnerId)
+        val myPlays = weeklyFirebasePlays(myId)
+        val targetId = if (partnerPlays.isNotEmpty()) partnerId else myId
+        val sourcePlays = if (partnerPlays.isNotEmpty()) partnerPlays else myPlays
+        if (sourcePlays.isEmpty()) return
+
+        val artwork = state.value.sdkListening.artwork
+        fun com.kinderman.pudinzinho.core.ListeningPlay.toGuessTrack() =
+            com.kinderman.pudinzinho.core.GuessTrack(
+                uri = trackUri,
+                title = title,
+                artist = artists.joinToString(", "),
+                imageUrl = artwork[trackUri],
+            )
+        val targetTracks = sourcePlays.map { it.toGuessTrack() }
+        val memoryDistractors = runCatching { container.memories.load() }.getOrDefault(emptyList()).map { m ->
+            com.kinderman.pudinzinho.core.GuessTrack(m.trackUri, m.title, m.artist, m.imageUrl)
+        }
+        val pool = (myPlays.map { it.toGuessTrack() } + targetTracks + memoryDistractors).distinctBy { it.uri }
+        val questions = com.kinderman.pudinzinho.core.GuessPlayEngine.generateQuestions(
+            weekId = weekId,
+            targetPartnerId = targetId,
+            partnerPlays = targetTracks,
+            distractorPool = pool,
+            maxQuestions = 5,
+        )
+        if (questions.isEmpty()) return
+        updateGames { current ->
+            val idx = current.guessWeeks.indexOfFirst { it.weekId == weekId }
+            val updated = if (idx >= 0) {
+                current.guessWeeks.toMutableList().apply {
+                    val prev = this[idx]
+                    this[idx] = prev.copy(questions = questions)
+                }
+            } else {
+                listOf(com.kinderman.pudinzinho.core.GuessPlayWeek(weekId, questions)) + current.guessWeeks
+            }
+            current.copy(guessWeeks = updated)
+        }
     }
 
     /** Metadata-only search for the in-game song picker; never triggers playback. */
@@ -2137,6 +2471,5 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     private companion object {
-        const val MANAGED_QUEUE_PLAYLIST_NAME = "Pudinzinho — Fila"
     }
 }

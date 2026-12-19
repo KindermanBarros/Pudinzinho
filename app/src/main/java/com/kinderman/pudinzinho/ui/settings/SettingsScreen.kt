@@ -43,6 +43,8 @@ fun SettingsScreen(
     importLikes: (String) -> Unit = {},
     googleLogin: () -> Unit = {},
     googleLogout: () -> Unit = {},
+    notificationAccessEnabled: Boolean = false,
+    onNotificationAccessSettings: (() -> Unit)? = null,
 ) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -59,6 +61,21 @@ fun SettingsScreen(
             )
         }
         AccountSetupCard(state, googleLogin, googleLogout, login, logout)
+        if (onNotificationAccessSettings != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(R.string.notification_access_title), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    stringResource(if (notificationAccessEnabled) R.string.notification_access_enabled
+                        else R.string.notification_access_explanation),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedButton(onClick = onNotificationAccessSettings) {
+                    Text(stringResource(if (notificationAccessEnabled) R.string.notification_access_open_settings
+                        else R.string.notification_access_enable))
+                }
+            }
+        }
         state.playbackApiError?.let {
             Text(stringResource(R.string.spotify_api_status), style = MaterialTheme.typography.titleMedium)
             Text(it, color = MaterialTheme.colorScheme.error)

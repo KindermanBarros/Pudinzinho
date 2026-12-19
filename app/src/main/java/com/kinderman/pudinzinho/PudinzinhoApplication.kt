@@ -65,6 +65,8 @@ class AppContainer(
     val auth = SpotifyAuth(SecureStore(application), http, spotifyClientId)
     val googleAuth = GoogleAuth(SecureStore(application, "firebase_session"), http,
         resources.getString(R.string.firebase_api_key), resources.getString(R.string.google_web_client_id))
+    val gamesCloud = com.kinderman.pudinzinho.data.games.GamesCloudStore(
+        googleAuth, http, gamesStore, resources.getString(R.string.firebase_project_id))
     val spotify = SpotifyRepository(auth, http)
     val lyricsCache = LyricsCache(application.getSharedPreferences("lyrics_cache", Application.MODE_PRIVATE))
     val lyrics = LyricsRepository(listOf(UnisonProvider(http), LrclibProvider(http), com.kinderman.pudinzinho.data.lyrics.MProvider(http, SecureStore(application, "lyrics_provider_session")), com.kinderman.pudinzinho.data.lyrics.NetEaseProvider(http), LyricsOvhProvider(http)), persistentCache = lyricsCache)
@@ -85,6 +87,8 @@ class AppContainer(
         trackArtwork = { null },
         albumArtwork = albumCovers::coverUrl,
         sdkArtwork = player::trackArtwork,
+        publicArtwork = { uri -> com.kinderman.pudinzinho.data.spotify.spotifyTrackThumbnail(http, uri) },
+        gameDiskCache = application.imageLoader.diskCache,
         fetch = { url ->
             val result = application.imageLoader.execute(
                 ImageRequest.Builder(application)
@@ -105,7 +109,7 @@ class AppContainer(
     val recapCloud = RecapCloudStore(googleAuth, http, listeningHistory, preferences.raw,
         resources.getString(R.string.firebase_project_id))
     private val sdkPreferences = application.getSharedPreferences("sdk_listening", Application.MODE_PRIVATE)
-    private val sdkHistory = ListeningHistoryStore(sdkPreferences)
+    private val sdkHistory = ListeningHistoryStore(sdkPreferences, keepDailyTotals = true)
     private val sdkCloud = RecapCloudStore(googleAuth, http, sdkHistory, sdkPreferences,
         resources.getString(R.string.firebase_project_id), "observedRecaps")
     val sdkListening = com.kinderman.pudinzinho.data.spotify.SdkListeningStore(

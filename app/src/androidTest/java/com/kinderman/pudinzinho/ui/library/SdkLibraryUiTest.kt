@@ -54,7 +54,7 @@ class SdkLibraryUiTest {
                     if (source == com.kinderman.pudinzinho.data.spotify.MusicCollection.Queue) opened = true
                 }, webContent = { browsedWeb = true })
         } } }
-        compose.onNodeWithText("Fila").performScrollTo().assertIsEnabled().performClick()
+        openHubItem(R.string.queue_title)
         compose.runOnIdle { assertTrue(opened); assertFalse(browsedWeb) }
     }
 
@@ -68,8 +68,7 @@ class SdkLibraryUiTest {
                 false, { played = it }, { _, _ -> reads++ }, {}, {}, {})
         } } }
         val label = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.sdk_filter_history)
-        val recent = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.sdk_local_recent)
-        compose.onNodeWithText(recent).performScrollTo().performClick()
+        openHubItem(R.string.library_tab_history)
         compose.onNodeWithText(label).performTextInput("Our")
         compose.onNodeWithText("Our song").assertIsDisplayed()
         compose.onNodeWithText("Other").assertDoesNotExist()
@@ -95,5 +94,43 @@ class SdkLibraryUiTest {
         compose.onNodeWithTag("sdk-music-lists").performScrollToNode(hasText("Song"))
         compose.onNodeWithText("Song").performClick()
         compose.runOnIdle { assertEquals(song, played) }
+    }
+
+    @Test fun authenticatedUserCanOpenCurtidasPlaylistsAndDiscover() {
+        var webRendered = false
+        var playlistsLoaded = false
+        compose.setContent { PudinzinhoTheme { Surface {
+            SdkLibraryScreen(
+                state = AppUiState(partner = com.kinderman.pudinzinho.core.Couple.kinderman),
+                connected = false,
+                play = {},
+                content = { _, _ -> },
+                playContent = {},
+                connect = {},
+                webLibrary = {},
+                loadPlaylists = { playlistsLoaded = true },
+                webContent = { webRendered = true; androidx.compose.material3.Text("web-curtidas") },
+            )
+        } } }
+        openHubItem(R.string.library_hub_likes)
+        compose.onNodeWithText("web-curtidas").assertIsDisplayed()
+        compose.runOnIdle { assertTrue(webRendered) }
+        backToHub()
+        openHubItem(R.string.library_tab_playlists)
+        compose.runOnIdle { assertTrue(playlistsLoaded) }
+        backToHub()
+        openHubItem(R.string.library_tab_discover)
+        compose.onNodeWithText("De volta à nossa história").assertIsDisplayed()
+    }
+
+    private fun openHubItem(label: Int) {
+        val title = InstrumentationRegistry.getInstrumentation().targetContext.getString(label)
+        compose.onNodeWithTag("library-hub").performScrollToNode(hasText(title))
+        compose.onNodeWithText(title).assertIsEnabled().performClick()
+    }
+
+    private fun backToHub() {
+        val label = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.library_back_hub)
+        compose.onNodeWithContentDescription(label).performClick()
     }
 }

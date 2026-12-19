@@ -14,6 +14,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +46,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private val albumPaletteCache = LruCache<String, AlbumPalette>(128)
+private val albumPaletteSaver = Saver<AlbumPalette?, IntArray>(
+    save = { it?.let { palette -> intArrayOf(palette.top, palette.bottom, palette.glow, palette.accent) } },
+    restore = { AlbumPalette(it[0], it[1], it[2], it[3]) },
+)
 
 internal data class AlbumVisuals(
     val artwork: Bitmap?,
@@ -61,8 +67,6 @@ internal fun rememberAlbumVisuals(
         (LocalContext.current.applicationContext as? PudinzinhoApplication)?.container?.artwork,
 ): AlbumVisuals {
     val track = playback.track
-    val fallback = remember(dark) { AlbumPalette.fromPixels(intArrayOf(), dark) }
-    val neutralLoading = remember(dark) { AlbumPalette.fromPixels(intArrayOf(0xFF202020.toInt()), dark) }
     val cacheKey = track?.let { "${it.imageUrl?.takeIf(String::isNotBlank) ?: it.uri}:$dark" }
     val cached = remember(cacheKey) { cacheKey?.let { albumPaletteCache.get(it) } }
     var palette by remember(dark) { mutableStateOf(cached ?: if (track == null) fallback else neutralLoading) }

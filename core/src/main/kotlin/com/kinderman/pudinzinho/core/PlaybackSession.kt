@@ -123,6 +123,13 @@ data class PlaybackSession(
         return copy(currentId = id, positionMs = 0, undoEntries = null)
     }
 
+    /** Extend a confirmed, partially loaded collection without changing its occurrence IDs. */
+    fun extendObservedCollection(prefix: List<String>, tail: List<QueueEntry>): PlaybackSession {
+        if (hasPendingChanges || entries.map { it.uri } != prefix || tail.isEmpty()) return this
+        val appended = tail.take(MAX_ENTRIES - entries.size)
+        return copy(entries = entries + appended, originalOrder = originalOrder + appended.map { it.id })
+    }
+
     /** Match an observed track against current, next, previous, or a short forward skip window. */
     fun reconcileObservedTrack(trackUri: String): PlaybackSession? {
         if (current?.uri == trackUri) return this

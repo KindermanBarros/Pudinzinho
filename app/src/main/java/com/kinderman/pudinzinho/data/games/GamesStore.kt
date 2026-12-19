@@ -83,59 +83,10 @@ class GamesStore(private val preferences: SharedPreferences) {
             }
         })
         put("guessWeeks", JSONArray().apply {
-            state.guessWeeks.forEach { week ->
-                put(JSONObject()
-                    .put("weekId", week.weekId)
-                    .put("questions", JSONArray().apply {
-                        week.questions.forEach { q ->
-                            put(JSONObject()
-                                .put("id", q.id)
-                                .put("targetPartnerId", q.targetPartnerId)
-                                .put("prompt", q.prompt)
-                                .put("answerUri", q.answerUri)
-                                .put("options", JSONArray().apply {
-                                    q.options.forEach { o ->
-                                        put(JSONObject()
-                                            .put("uri", o.uri)
-                                            .put("title", o.title)
-                                            .put("artist", o.artist)
-                                            .put("imageUrl", o.imageUrl ?: JSONObject.NULL))
-                                    }
-                                }))
-                        }
-                    })
-                    .put("answers", JSONObject().apply {
-                        week.answers.forEach { (player, map) ->
-                            put(player, JSONObject().apply { map.forEach { (qId, uri) -> put(qId, uri) } })
-                        }
-                    }))
-            }
+            state.guessWeeks.forEach { put(encodeGuessWeek(it)) }
         })
         put("showMe", JSONArray().apply {
-            state.showMeSessions.forEach { session ->
-                put(JSONObject()
-                    .put("id", session.id)
-                    .put("version", session.version)
-                    .put("promptIds", JSONArray(session.promptIds))
-                    .put("answers", JSONObject().apply {
-                        session.answers.forEach { (pid, map) ->
-                            put(pid, JSONArray().apply {
-                                map.values.forEach { a ->
-                                    put(JSONObject()
-                                        .put("authorId", a.authorId)
-                                        .put("trackUri", a.trackUri)
-                                        .put("trackTitle", a.trackTitle)
-                                        .put("trackArtist", a.trackArtist)
-                                        .put("note", a.note)
-                                        .put("imageUrl", a.imageUrl ?: JSONObject.NULL))
-                                }
-                            })
-                        }
-                    })
-                    .put("skips", JSONObject().apply {
-                        session.skipVotes.forEach { (pid, set) -> put(pid, JSONArray(set.toList())) }
-                    }))
-            }
+            state.showMeSessions.forEach { put(encodeShowMeSession(it)) }
         })
         put("recentPrompts", JSONArray(state.recentPromptIds.toList()))
     }
@@ -192,60 +143,11 @@ class GamesStore(private val preferences: SharedPreferences) {
         }.orEmpty()
 
         val guessWeeks = json.optJSONArray("guessWeeks")?.let { arr ->
-            (0 until arr.length()).map { i ->
-                val obj = arr.getJSONObject(i)
-                val qs = obj.optJSONArray("questions")?.let { qArr ->
-                    (0 until qArr.length()).map { j ->
-                        val q = qArr.getJSONObject(j)
-                        val opts = q.getJSONArray("options").let { oArr ->
-                            (0 until oArr.length()).map { k ->
-                                val o = oArr.getJSONObject(k)
-                                GuessTrack(o.getString("uri"), o.getString("title"), o.optString("artist"),
-                                    o.optString("imageUrl").takeIf { it.isNotBlank() && it != "null" })
-                            }
-                        }
-                        GuessQuestion(q.getString("id"), q.getString("targetPartnerId"),
-                            q.getString("prompt"), opts, q.getString("answerUri"))
-                    }
-                }.orEmpty()
-                val ansObj = obj.optJSONObject("answers")
-                val ans = buildMap<String, Map<String, String>> {
-                    ansObj?.keys()?.forEach { player ->
-                        val pObj = ansObj.getJSONObject(player)
-                        put(player, buildMap { pObj.keys().forEach { qId -> put(qId, pObj.getString(qId)) } })
-                    }
-                }
-                GuessPlayWeek(obj.getString("weekId"), qs, ans)
-            }
+            (0 until arr.length()).map { i -> decodeGuessWeek(arr.getJSONObject(i)) }
         }.orEmpty()
 
         val showMe = json.optJSONArray("showMe")?.let { arr ->
-            (0 until arr.length()).map { i ->
-                val obj = arr.getJSONObject(i)
-                val pIds = obj.getJSONArray("promptIds").let { pArr ->
-                    (0 until pArr.length()).map { pArr.getString(it) }
-                }
-                val ansObj = obj.optJSONObject("answers")
-                val ans = buildMap<String, Map<String, PromptAnswer>> {
-                    ansObj?.keys()?.forEach { pid ->
-                        val aArr = ansObj.getJSONArray(pid)
-                        put(pid, (0 until aArr.length()).map { k ->
-                            val a = aArr.getJSONObject(k)
-                            PromptAnswer(a.getString("authorId"), a.getString("trackUri"),
-                                a.getString("trackTitle"), a.optString("trackArtist"), a.optString("note"),
-                                a.optString("imageUrl").takeIf { it.isNotBlank() && it != "null" })
-                        }.associateBy { it.authorId })
-                    }
-                }
-                val skipObj = obj.optJSONObject("skips")
-                val skips = buildMap<String, Set<String>> {
-                    skipObj?.keys()?.forEach { pid ->
-                        val sArr = skipObj.getJSONArray(pid)
-                        put(pid, (0 until sArr.length()).map { sArr.getString(it) }.toSet())
-                    }
-                }
-                ShowMeSession(obj.getString("id"), obj.optInt("version", 1), pIds, ans, skips)
-            }
+            (0 until arr.length()).map { i -> decodeShowMeSession(arr.getJSONObject(i)) }
         }.orEmpty()
 
         val recent = json.optJSONArray("recentPrompts")?.let { arr ->
@@ -253,6 +155,106 @@ class GamesStore(private val preferences: SharedPreferences) {
         }.orEmpty()
 
         return GamesState(twoSides, capsules, guessWeeks, showMe, recent)
+    }
+
+    internal fun encodeGuessWeek(week: GuessPlayWeek): JSONObject = JSONObject()
+        .put("weekId", week.weekId)
+        .put("questions", JSONArray().apply {
+            week.questions.forEach { q ->
+                put(JSONObject()
+                    .put("id", q.id)
+                    .put("targetPartnerId", q.targetPartnerId)
+                    .put("prompt", q.prompt)
+                    .put("answerUri", q.answerUri)
+                    .put("options", JSONArray().apply {
+                        q.options.forEach { o ->
+                            put(JSONObject()
+                                .put("uri", o.uri)
+                                .put("title", o.title)
+                                .put("artist", o.artist)
+                                .put("imageUrl", o.imageUrl ?: JSONObject.NULL))
+                        }
+                    }))
+            }
+        })
+        .put("answers", JSONObject().apply {
+            week.answers.forEach { (player, map) ->
+                put(player, JSONObject().apply { map.forEach { (qId, uri) -> put(qId, uri) } })
+            }
+        })
+
+    internal fun decodeGuessWeek(obj: JSONObject): GuessPlayWeek {
+        val qs = obj.optJSONArray("questions")?.let { qArr ->
+            (0 until qArr.length()).map { j ->
+                val q = qArr.getJSONObject(j)
+                val opts = q.getJSONArray("options").let { oArr ->
+                    (0 until oArr.length()).map { k ->
+                        val o = oArr.getJSONObject(k)
+                        GuessTrack(o.getString("uri"), o.getString("title"), o.optString("artist"),
+                            o.optString("imageUrl").takeIf { it.isNotBlank() && it != "null" })
+                    }
+                }
+                GuessQuestion(q.getString("id"), q.getString("targetPartnerId"),
+                    q.getString("prompt"), opts, q.getString("answerUri"))
+            }
+        }.orEmpty()
+        val ansObj = obj.optJSONObject("answers")
+        val ans = buildMap<String, Map<String, String>> {
+            ansObj?.keys()?.forEach { player ->
+                val pObj = ansObj.getJSONObject(player)
+                put(player, buildMap { pObj.keys().forEach { qId -> put(qId, pObj.getString(qId)) } })
+            }
+        }
+        return GuessPlayWeek(obj.getString("weekId"), qs, ans)
+    }
+
+    internal fun encodeShowMeSession(session: ShowMeSession): JSONObject = JSONObject()
+        .put("id", session.id)
+        .put("version", session.version)
+        .put("promptIds", JSONArray(session.promptIds))
+        .put("answers", JSONObject().apply {
+            session.answers.forEach { (pid, map) ->
+                put(pid, JSONArray().apply {
+                    map.values.forEach { a ->
+                        put(JSONObject()
+                            .put("authorId", a.authorId)
+                            .put("trackUri", a.trackUri)
+                            .put("trackTitle", a.trackTitle)
+                            .put("trackArtist", a.trackArtist)
+                            .put("note", a.note)
+                            .put("imageUrl", a.imageUrl ?: JSONObject.NULL))
+                    }
+                })
+            }
+        })
+        .put("skips", JSONObject().apply {
+            session.skipVotes.forEach { (pid, set) -> put(pid, JSONArray(set.toList())) }
+        })
+
+    internal fun decodeShowMeSession(obj: JSONObject): ShowMeSession {
+        val pIds = obj.getJSONArray("promptIds").let { pArr ->
+            (0 until pArr.length()).map { pArr.getString(it) }
+        }
+        val ansObj = obj.optJSONObject("answers")
+        val ans = buildMap<String, Map<String, PromptAnswer>> {
+            ansObj?.keys()?.forEach { pid ->
+                val aArr = ansObj.getJSONArray(pid)
+                put(pid, (0 until aArr.length()).map { k ->
+                    val a = aArr.getJSONObject(k)
+                    PromptAnswer(a.getString("authorId"), a.getString("trackUri"),
+                        a.getString("trackTitle"), a.optString("trackArtist"), a.optString("note"),
+                        a.optString("imageUrl").takeIf { it.isNotBlank() && it != "null" })
+                }.associateBy { it.authorId })
+            }
+        }
+        val skipObj = obj.optJSONObject("skips")
+        val skips = buildMap<String, Set<String>> {
+            skipObj?.keys()?.forEach { pid ->
+                val sArr = skipObj.getJSONArray(pid)
+                put(pid, (0 until sArr.length()).map { sArr.getString(it) }.toSet())
+            }
+        }
+        return ShowMeSession(obj.getString("id"), obj.optInt("version", 1), pIds, ans, skips)
     }
 
     private companion object {
