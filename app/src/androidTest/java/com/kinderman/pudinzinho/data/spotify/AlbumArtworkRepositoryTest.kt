@@ -6,6 +6,7 @@ import coil.annotation.ExperimentalCoilApi
 import coil.disk.DiskCache
 import java.io.IOException
 import kotlin.io.path.createTempDirectory
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -15,6 +16,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.fail
 import org.junit.Test
 
 @OptIn(ExperimentalCoilApi::class)
