@@ -69,3 +69,60 @@ data class WeeklyRecap(
         }
     }
 }
+
+/** Single-metric comparison between the signed-in user and their partner for the active 7-day window. */
+data class RecapMetricDelta(
+    val self: Long,
+    val peer: Long?,
+    val percentDelta: Int?,
+    val sharePercent: Int?,
+) {
+    companion object {
+        fun of(self: Long, peer: Long?): RecapMetricDelta {
+            val safeSelf = self.coerceAtLeast(0)
+            val safePeer = peer?.coerceAtLeast(0)
+            val percentDelta = if (safePeer != null && safePeer > 0) {
+                kotlin.math.round(((safeSelf - safePeer).toDouble() / safePeer) * 100.0).toInt()
+            } else null
+            val sharePercent = if (safePeer != null && safeSelf + safePeer > 0) {
+                kotlin.math.round((safeSelf.toDouble() / (safeSelf + safePeer)) * 100.0).toInt()
+            } else null
+            return RecapMetricDelta(safeSelf, safePeer, percentDelta, sharePercent)
+        }
+    }
+}
+
+/** Side-by-side summary of observed seven-day listening metrics without exposing peer rankings on Home. */
+data class WeeklyRecapComparison(
+    val minutes: RecapMetricDelta,
+    val plays: RecapMetricDelta,
+    val uniqueTracks: RecapMetricDelta,
+    val uniqueArtists: RecapMetricDelta,
+    val uniqueAlbums: RecapMetricDelta,
+    val activeDays: RecapMetricDelta,
+    val peakHour: Int,
+    val combinedMinutes: Long,
+    val hasPeerData: Boolean,
+) {
+    companion object {
+        fun between(self: WeeklyRecap?, peer: WeeklyRecap?): WeeklyRecapComparison {
+            val selfMinutes = (self?.observedListeningMs ?: 0L).coerceAtLeast(0L) / 60_000L
+            val peerHasData = peer != null && peer.playCount > 0
+            val peerMinutes = if (peerHasData) peer.observedListeningMs.coerceAtLeast(0L) / 60_000L else null
+            val selfDays = (self?.dailyPlays?.count { it > 0 } ?: 0).toLong()
+            val peerDays = if (peerHasData) peer.dailyPlays.count { it > 0 }.toLong() else null
+            val peakHour = self?.hourlyPlays?.indices?.maxByOrNull { self.hourlyPlays[it] } ?: 0
+            return WeeklyRecapComparison(
+                minutes = RecapMetricDelta.of(selfMinutes, peerMinutes),
+                plays = RecapMetricDelta.of((self?.playCount ?: 0).toLong(), if (peerHasData) peer.playCount.toLong() else null),
+                uniqueTracks = RecapMetricDelta.of((self?.uniqueTracks ?: 0).toLong(), if (peerHasData) peer.uniqueTracks.toLong() else null),
+                uniqueArtists = RecapMetricDelta.of((self?.uniqueArtists ?: 0).toLong(), if (peerHasData) peer.uniqueArtists.toLong() else null),
+                uniqueAlbums = RecapMetricDelta.of((self?.uniqueAlbums ?: 0).toLong(), if (peerHasData) peer.uniqueAlbums.toLong() else null),
+                activeDays = RecapMetricDelta.of(selfDays, peerDays),
+                peakHour = peakHour,
+                combinedMinutes = selfMinutes + (peerMinutes ?: 0L),
+                hasPeerData = peerHasData,
+            )
+        }
+    }
+}

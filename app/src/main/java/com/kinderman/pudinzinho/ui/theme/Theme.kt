@@ -77,9 +77,11 @@ fun PudinzinhoTheme(
     val base = Typography()
     val seed by animateColorAsState(Color(palette?.glow ?: 0xFF71364D.toInt()),
         tween(1200), label = "album-theme")
-    val scheme = remember(seed, palette?.accent, dark, palette != null) {
+    val accent by animateColorAsState(Color(palette?.accent ?: 0xFF71364D.toInt()),
+        tween(1200), label = "album-theme-accent")
+    val scheme = remember(seed, accent, dark, palette != null) {
         if (palette == null) { if (dark) DarkColors else LightColors }
-        else albumColorScheme(palette.copy(glow = seed.toArgb()), dark)
+        else albumColorScheme(palette.copy(glow = seed.toArgb(), accent = accent.toArgb()), dark)
     }
     MaterialTheme(
         colorScheme = scheme,

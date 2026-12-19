@@ -37,6 +37,88 @@ class SharedGamesTest {
         assertEquals(15_000L, revealed.overlapMs())
         assertTrue(revealed.inSync)
         assertEquals(revealed, revealed.withdraw(k))
+        assertEquals(revealed, revealed.submit(MomentSelection(k, 1_000L, 2_000L, "Tamper")))
+    }
+
+    @Test
+    fun capsulePresetOpenDateIsDeterministicForMonthKey() {
+        val a = SoundCapsule.presetOpenAtMs("2026-12", 1)
+        val b = SoundCapsule.presetOpenAtMs("2026-12", 1)
+        assertEquals(a, b)
+        assertTrue(SoundCapsule.presetOpenAtMs("2026-12", 6) > a)
+        assertEquals(a, SoundCapsule.monthlyUnlockAtMs("2026-12"))
+    }
+
+    @Test
+    fun annualCapsulePlaylistLocksTracksForOneYearAndUnlocksUpTo24Tracks() {
+        val c1 = SoundCapsule("2026-01")
+            .contribute(CapsuleContribution(k, uri, "Jan K", "Artist"), SoundCapsule.monthlyUnlockAtMs("2026-01"))
+            .contribute(CapsuleContribution(l, "spotify:track:" + "b".repeat(22), "Jan L", "Artist"), SoundCapsule.monthlyUnlockAtMs("2026-01"))
+        val unlockAt = SoundCapsule.annualUnlockAtMs(2026)
+
+        val locked = SoundCapsule.buildAnnualPlaylists(listOf(c1), nowMs = unlockAt - 1L).single()
+        assertFalse(locked.unlocked)
+        assertEquals(2, locked.trackCount)
+        assertTrue(locked.tracks.isEmpty())
+
+        val unlocked = SoundCapsule.buildAnnualPlaylists(listOf(c1), nowMs = unlockAt).single()
+        assertTrue(unlocked.unlocked)
+        assertEquals(2, unlocked.tracks.size)
+    }
+
+    @Test
+    fun twoSidesEnginePrefersCommonWeeklyTrackAndFallsBackToEitherPartner() {
+        val common = ListeningPlay(uri, "Common", listOf("A"), 1_000L, 180_000L)
+        val onlyA = ListeningPlay("spotify:track:" + "b".repeat(22), "Only A", listOf("B"), 2_000L, 180_000L)
+        val onlyB = ListeningPlay("spotify:track:" + "c".repeat(22), "Only B", listOf("C"), 3_000L, 180_000L)
+
+        val pickedCommon = requireNotNull(
+            TwoSidesEngine.pickWeeklyTrack(listOf(common, onlyA), listOf(common, onlyB), random = Random(1)),
+        )
+        assertEquals(common.trackUri, pickedCommon.first.trackUri)
+        assertTrue(pickedCommon.second)
+
+        val pickedFallback = requireNotNull(
+            TwoSidesEngine.pickWeeklyTrack(listOf(onlyA), listOf(onlyB), random = Random(2)),
+        )
+        assertTrue(pickedFallback.first.trackUri in setOf(onlyA.trackUri, onlyB.trackUri))
+        assertFalse(pickedFallback.second)
+
+        assertNull(TwoSidesEngine.pickWeeklyTrack(emptyList(), emptyList()))
+    }
+
+    @Test
+    fun twoSidesContiguousVerseSelectionRejectsGapsAndAllowsContiguousToggle() {
+        val (s1, ok1) = TwoSidesEngine.toggleContiguousVerse(emptySet(), 2)
+        assertTrue(ok1)
+        assertEquals(setOf(2), s1)
+
+        val (s2, ok2) = TwoSidesEngine.toggleContiguousVerse(s1, 3)
+        assertTrue(ok2)
+        assertEquals(setOf(2, 3), s2)
+
+        val (s3, ok3) = TwoSidesEngine.toggleContiguousVerse(s2, 5)
+        assertFalse(ok3)
+        assertEquals(setOf(2, 3), s3)
+
+        val (s4, ok4) = TwoSidesEngine.toggleContiguousVerse(setOf(2, 3, 4), 3)
+        assertFalse(ok4)
+        assertEquals(setOf(2, 3, 4), s4)
+
+        val (s5, ok5) = TwoSidesEngine.toggleContiguousVerse(setOf(2, 3, 4), 4)
+        assertTrue(ok5)
+        assertEquals(setOf(2, 3), s5)
+    }
+
+    @Test
+    fun guessPlayLeaderboardAggregatesAcrossWeeks() {
+        val q1 = GuessQuestion("q1", l, "P1", listOf(GuessTrack(uri, "A", "X"), GuessTrack("spotify:track:" + "b".repeat(22), "B", "Y"), GuessTrack("spotify:track:" + "c".repeat(22), "C", "Z")), uri)
+        val w1 = GuessPlayWeek("2026-W49", listOf(q1)).submitAnswer(k, "q1", uri)
+        val w2 = GuessPlayWeek("2026-W50", listOf(q1)).submitAnswer(k, "q1", uri).submitAnswer(l, "q1", uri)
+        val board = GuessPlayEngine.leaderboard(listOf(w1, w2))
+        assertEquals(k, board.first().partnerId)
+        assertEquals(200, board.first().points)
+        assertEquals(100, board.last().points)
     }
 
     @Test(expected = IllegalArgumentException::class)

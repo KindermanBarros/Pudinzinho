@@ -1,7 +1,10 @@
 package com.kinderman.pudinzinho
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -11,9 +14,15 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.kinderman.pudinzinho.data.auth.isSpotifyCallback
+import com.kinderman.pudinzinho.data.spotify.SpotifyNotificationListenerService
 import com.kinderman.pudinzinho.ui.navigation.PudinzinhoApp
 import com.kinderman.pudinzinho.ui.state.PudinzinhoViewModel
 import java.security.MessageDigest
@@ -51,41 +60,46 @@ class MainActivity : ComponentActivity() {
         handleCallback(intent)
         setContent {
             val prefs = (application as PudinzinhoApplication).container.preferences
-            val showMediaPermission = androidx.compose.runtime.remember {
-                androidx.compose.runtime.mutableStateOf(
-                    !prefs.mediaListenerPrompted &&
-                        !com.kinderman.pudinzinho.data.spotify.SpotifyNotificationListenerService.isEnabled(this)
-                )
+            var accessEnabled by remember { mutableStateOf(SpotifyNotificationListenerService.isEnabled(this)) }
+            var prompted by remember { mutableStateOf(prefs.mediaListenerPrompted) }
+            LifecycleResumeEffect(Unit) {
+                accessEnabled = SpotifyNotificationListenerService.isEnabled(this@MainActivity)
+                onPauseOrDispose { }
             }
-            PudinzinhoApp(model)
-            if (showMediaPermission.value) {
-                androidx.compose.material3.AlertDialog(
-                    onDismissRequest = {
-                        prefs.mediaListenerPrompted = true
-                        showMediaPermission.value = false
-                    },
-                    title = { androidx.compose.material3.Text("Permitir leitura de mídia") },
-                    text = {
-                        androidx.compose.material3.Text(
-                            "Para ler a duração da música pelo Android quando a API ou o SDK do Spotify não estiverem disponíveis, ative o acesso às notificações."
-                        )
-                    },
-                    confirmButton = {
-                        androidx.compose.material3.TextButton(onClick = {
-                            prefs.mediaListenerPrompted = true
-                            showMediaPermission.value = false
-                            startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                        }) { androidx.compose.material3.Text("Abrir configurações") }
-                    },
-                    dismissButton = {
-                        androidx.compose.material3.TextButton(onClick = {
-                            prefs.mediaListenerPrompted = true
-                            showMediaPermission.value = false
-                        }) { androidx.compose.material3.Text("Agora não") }
-                    },
-                )
+            val dismissPrompt: () -> Unit = {
+                prefs.mediaListenerPrompted = true
+                prompted = true
             }
+            PudinzinhoApp(
+                model = model,
+                notificationAccessEnabled = accessEnabled,
+                onNotificationAccessSettings = ::openNotificationAccessSettings,
+                dismissNotificationAccessPrompt = dismissPrompt.takeUnless { prompted || accessEnabled },
+            )
         }
+    }
+
+    private fun openNotificationAccessSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val detail = Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                .putExtra(
+                    Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                    SpotifyNotificationListenerService.component(this).flattenToString(),
+                )
+            if (launchSettings(detail)) return
+        }
+        if (!launchSettings(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))) {
+            model.reportError(getString(R.string.notification_access_settings_unavailable))
+        }
+    }
+
+    private fun launchSettings(intent: Intent): Boolean = try {
+        startActivity(intent)
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    } catch (_: SecurityException) {
+        false
     }
 
     override fun onNewIntent(intent: Intent) {

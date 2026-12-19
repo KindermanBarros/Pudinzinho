@@ -12,6 +12,7 @@ import android.net.Uri
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONObject
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
 import org.junit.rules.ExternalResource
 import org.junit.rules.RuleChain
@@ -39,6 +40,21 @@ class NavigationSmokeTest {
                 compose.onRoot().captureToImage().asAndroidBitmap()
                     .compress(android.graphics.Bitmap.CompressFormat.PNG, 100, output)
             }
+    }
+
+    @Test fun searchIsCenteredAndLibraryOpensItsOwnCollections() {
+        val library = compose.onNodeWithContentDescription("Nossa Trilha")
+        val search = compose.onNodeWithContentDescription("Busca")
+        val games = compose.onNodeWithContentDescription("Nossos Jogos")
+        assertTrue(library.fetchSemanticsNode().boundsInRoot.center.x <
+            search.fetchSemanticsNode().boundsInRoot.center.x)
+        assertTrue(search.fetchSemanticsNode().boundsInRoot.center.x <
+            games.fetchSemanticsNode().boundsInRoot.center.x)
+        library.performClick()
+        compose.onNodeWithTag("library-hub").assertIsDisplayed()
+        search.performClick()
+        compose.onNodeWithTag("global-search").assertIsDisplayed()
+        compose.onNodeWithTag("library-hub").assertDoesNotExist()
     }
 
     private val compose = createAndroidComposeRule<MainActivity>()

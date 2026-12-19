@@ -18,6 +18,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.kinderman.pudinzinho.ui.theme.Pixelify
 
+@Composable
+internal fun lyricLineStyle() = MaterialTheme.typography.headlineSmall.copy(
+    fontFamily = Pixelify,
+    fontWeight = FontWeight.Bold,
+)
+
 /** Fills glyphs in reading order, continuing across wraps without restarting each visual row. */
 @Composable
 internal fun FillingLyricText(
@@ -74,8 +80,6 @@ internal fun FillingLyricText(
                 }
             }
         },
-        style = MaterialTheme.typography.headlineSmall.copy(
-            fontFamily = Pixelify, fontWeight = FontWeight.Bold,
-        ),
+        style = lyricLineStyle(),
     )
 }

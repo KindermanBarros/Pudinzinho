@@ -37,7 +37,7 @@ data class TwoSidesRound(
     val inSync: Boolean get() = status == TwoSidesStatus.REVEALED && overlapMs() > 0L
 
     fun submit(selection: MomentSelection): TwoSidesRound {
-        if (status == TwoSidesStatus.ARCHIVED) return this
+        if (status == TwoSidesStatus.REVEALED || status == TwoSidesStatus.ARCHIVED) return this
         val updated = selections + (selection.authorId to selection)
         val nextStatus = if (REQUIRED_PARTNERS.all { it in updated }) {
             TwoSidesStatus.REVEALED
@@ -68,6 +68,49 @@ data class TwoSidesRound(
         val start = maxOf(a.startMs, b.startMs)
         val end = minOf(a.endMs, b.endMs)
         return (end - start).coerceAtLeast(0L)
+    }
+}
+
+object TwoSidesEngine {
+    /**
+     * Picks a random weekly track heard by both partners first (`second == true`),
+     * falling back to a random track heard by either partner (`second == false`).
+     */
+    fun pickWeeklyTrack(
+        playsA: List<ListeningPlay>,
+        playsB: List<ListeningPlay>,
+        excludeUris: Set<String> = emptySet(),
+        random: Random = Random.Default,
+    ): Pair<ListeningPlay, Boolean>? {
+        val byUriA = playsA.associateBy { it.trackUri }
+        val byUriB = playsB.associateBy { it.trackUri }
+        val commonUris = byUriA.keys.intersect(byUriB.keys)
+        if (commonUris.isNotEmpty()) {
+            val fresh = commonUris - excludeUris
+            val pool = (if (fresh.isNotEmpty()) fresh else commonUris).toList()
+            val chosenUri = pool[random.nextInt(pool.size)]
+            val track = byUriA[chosenUri] ?: byUriB[chosenUri] ?: return null
+            return track to true
+        }
+        val allByUri = byUriA + byUriB
+        if (allByUri.isEmpty()) return null
+        val fresh = allByUri.keys - excludeUris
+        val pool = (if (fresh.isNotEmpty()) fresh else allByUri.keys).toList()
+        val chosenUri = pool[random.nextInt(pool.size)]
+        return (allByUri[chosenUri] ?: return null) to false
+    }
+
+    /**
+     * Toggles [index] in [selected] only if the resulting selection remains contiguous.
+     * Returns `(updatedSelection, valid)` so the UI can show error feedback on gaps.
+     */
+    fun toggleContiguousVerse(selected: Set<Int>, index: Int): Pair<Set<Int>, Boolean> {
+        if (index < 0) return selected to false
+        val candidate = if (index in selected) selected - index else selected + index
+        if (candidate.size <= 1) return candidate to true
+        val min = candidate.min()
+        val max = candidate.max()
+        return if (max - min + 1 == candidate.size) candidate to true else selected to false
     }
 }
 
@@ -147,7 +190,55 @@ data class SoundCapsule(
             candidate
         }
     }
+
+    companion object {
+        const val MAX_ANNUAL_TRACKS = 24
+
+        /** Deterministic UTC epoch ms from the 1st of [monthKey] so both partners match on presets. */
+        fun presetOpenAtMs(monthKey: String, monthsAhead: Int): Long {
+            val base = java.time.YearMonth.parse(monthKey).atDay(1).plusMonths(monthsAhead.toLong())
+            return base.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+        }
+
+        /** Monthly capsule unlocks 1 month later. */
+        fun monthlyUnlockAtMs(monthKey: String): Long = presetOpenAtMs(monthKey, 1)
+
+        /** Annual 24-song capsule playlist unlocks after 1 full year (Jan 1 of year + 1). */
+        fun annualUnlockAtMs(year: Int): Long =
+            java.time.LocalDate.of(year + 1, 1, 1).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+
+        fun buildAnnualPlaylists(capsules: List<SoundCapsule>, nowMs: Long): List<AnnualCapsulePlaylist> =
+            capsules.groupBy { it.monthKey.substringBefore("-").toIntOrNull() }
+                .entries
+                .mapNotNull { (year, list) ->
+                    if (year == null) return@mapNotNull null
+                    val ordered = list.sortedBy { it.monthKey }
+                    val allTracks = ordered.flatMap { cap ->
+                        cap.contributions.entries.sortedBy { it.key }.map { it.value }
+                    }.take(MAX_ANNUAL_TRACKS)
+                    val unlockAt = annualUnlockAtMs(year)
+                    val unlocked = nowMs >= unlockAt
+                    AnnualCapsulePlaylist(
+                        year = year,
+                        monthCount = ordered.size,
+                        trackCount = allTracks.size,
+                        unlockAtMs = unlockAt,
+                        unlocked = unlocked,
+                        tracks = if (unlocked) allTracks else emptyList(),
+                    )
+                }
+                .sortedByDescending { it.year }
+    }
 }
+
+data class AnnualCapsulePlaylist(
+    val year: Int,
+    val monthCount: Int,
+    val trackCount: Int,
+    val unlockAtMs: Long,
+    val unlocked: Boolean,
+    val tracks: List<CapsuleContribution>,
+)
 
 // ---------------------------------------------------------------------------
 // Feature 04 — Adivinha Quem Deu Play
@@ -226,6 +317,36 @@ object GuessPlayEngine {
         }
         return questions
     }
+
+    fun leaderboard(weeks: List<GuessPlayWeek>): List<GuessLeaderboardEntry> =
+        Couple.members.map { partner ->
+            var points = 0
+            var correct = 0
+            var answered = 0
+            weeks.forEach { week ->
+                val s = week.scoreFor(partner.spotifyId)
+                points += s.points
+                correct += s.correct
+                answered += s.answered
+            }
+            GuessLeaderboardEntry(
+                partnerId = partner.spotifyId,
+                name = partner.name,
+                points = points,
+                correct = correct,
+                answered = answered,
+            )
+        }.sortedWith(compareByDescending<GuessLeaderboardEntry> { it.points }.thenByDescending { it.correct })
+}
+
+data class GuessLeaderboardEntry(
+    val partnerId: String,
+    val name: String,
+    val points: Int,
+    val correct: Int,
+    val answered: Int,
+) {
+    val accuracyPercent: Int get() = if (answered == 0) 0 else (correct * 100) / answered
 }
 
 // ---------------------------------------------------------------------------

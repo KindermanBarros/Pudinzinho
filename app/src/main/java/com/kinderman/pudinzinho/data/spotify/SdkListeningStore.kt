@@ -7,7 +7,9 @@ import com.kinderman.pudinzinho.core.Couple
 import com.kinderman.pudinzinho.core.LastPlayedTrack
 import com.kinderman.pudinzinho.core.ListeningObservation
 import com.kinderman.pudinzinho.core.ListeningPlay
+import com.kinderman.pudinzinho.core.MonthlyListeningTrend
 import com.kinderman.pudinzinho.core.SdkListeningTracker
+import com.kinderman.pudinzinho.core.WeeklyListeningTrend
 import com.kinderman.pudinzinho.core.WeeklyRecap
 import com.kinderman.pudinzinho.data.auth.GoogleAuth
 import com.kinderman.pudinzinho.data.network.HttpFailure
@@ -32,6 +34,8 @@ data class SdkListeningState(
     val artwork: Map<String, String> = emptyMap(),
     val ownerId: String = "device",
     val histories: Map<String, List<ListeningPlay>> = emptyMap(),
+    val monthlyTrends: Map<String, MonthlyListeningTrend> = emptyMap(),
+    val weeklyTrends: Map<String, WeeklyListeningTrend> = emptyMap(),
 )
 
 /** Owned callers feed confirmed SDK snapshots; anonymous observations never migrate to a Google identity. */
@@ -84,6 +88,8 @@ class SdkListeningStore(
     }
 
     private fun currentOwner() = auth.session.value?.partner?.spotifyId ?: "device"
+
+    fun playsFor(accountId: String): List<ListeningPlay> = history.read(accountId, nowMs())
 
     suspend fun refresh() = withContext(Dispatchers.IO) {
         mutex.withLock { loadOwner(nowMs()); publishLocal(nowMs()) }
@@ -155,7 +161,9 @@ class SdkListeningStore(
 
     private fun publishLocal(now: Long) {
         val account = owner ?: return
-        val own = (history.read(account, now) + listOfNotNull(pending))
+        val accounts = if (account == "device") listOf(account) else Couple.members.map { it.spotifyId }
+        val snapshots = accounts.associateWith { history.snapshot(it, now) }
+        val own = (snapshots.getValue(account).plays + listOfNotNull(pending))
             .groupBy { it.trackUri to it.playedAtMs }.values.map { group ->
                 group.maxBy { it.listenedMs ?: 0 }
             }.sortedBy { it.playedAtMs }

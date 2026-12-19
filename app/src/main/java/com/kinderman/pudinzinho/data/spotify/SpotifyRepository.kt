@@ -167,9 +167,18 @@ class SpotifyRepository(
         )
     }
 
+    /** Keep unrecognized queue items visible to order checks, even if the UI cannot render them. */
+    internal suspend fun observedQueueUris(): List<String?>? {
+        val items = getOptional("me/player/queue")?.optJSONArray("queue") ?: return null
+        return List(items.length()) { index ->
+            items.optJSONObject(index)?.optString("uri")?.takeIf(String::isNotBlank)
+        }
+    }
+
     /** Start a new ordered playback context; Spotify has no native queue reorder endpoint. */
     suspend fun playSequence(uris: List<String>, deviceId: String? = null, startMs: Long = 0) {
-        require(uris.isNotEmpty() && uris.size <= 100 && uris.all { SPOTIFY_TRACK_URI_REGEX.matches(it) })
+        require(uris.isNotEmpty() && uris.size <= MAX_PLAYBACK_SEQUENCE &&
+            uris.all { SPOTIFY_TRACK_URI_REGEX.matches(it) })
         require(startMs >= 0)
         val body = JSONObject().put("uris", JSONArray(uris)).put("position_ms", startMs)
             .toString().toRequestBody(JSON_MEDIA)
@@ -533,13 +542,17 @@ class SpotifyRepository(
         ) return null
         val uri = item.optString("uri").takeIf { it.startsWith("spotify:track:") } ?: return null
         val album = item.optJSONObject("album") ?: return null
+        val artistsArray = (item.optJSONArray("artists") ?: JSONArray()).objects()
         return MusicTrack(
-            uri,
-            item.optString("name"),
-            (item.optJSONArray("artists") ?: JSONArray()).objects().joinToString(", ") { it.getString("name") },
-            album.optString("name"),
-            item.optLong("duration_ms").coerceAtLeast(0),
-            album.optJSONArray("images")?.optJSONObject(0)?.optString("url"),
+            uri = uri,
+            title = item.optString("name"),
+            artist = artistsArray.joinToString(", ") { it.getString("name") },
+            album = album.optString("name"),
+            durationMs = item.optLong("duration_ms").coerceAtLeast(0),
+            imageUrl = album.optJSONArray("images")?.optJSONObject(0)?.optString("url"),
+            artists = artistsArray.map { it.getString("name") },
+            albumId = album.optString("id").takeIf { PLAYLIST_ID_REGEX.matches(it) },
+            artistId = artistsArray.firstOrNull()?.optString("id")?.takeIf { PLAYLIST_ID_REGEX.matches(it) },
         )
     }
 

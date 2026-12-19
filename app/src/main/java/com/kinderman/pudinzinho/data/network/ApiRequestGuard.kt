@@ -50,6 +50,7 @@ class ApiRequestGuard(
     companion object {
         val DEFAULT_LIMITS = mapOf(
             "api.spotify.com" to Limit(30, 2), "accounts.spotify.com" to Limit(6, 1),
+            "open.spotify.com" to Limit(20, 2),
             "apic-appmobile.\u006d\u0075\u0073\u0069\u0078\u006d\u0061\u0074\u0063\u0068.com" to Limit(10, 2), "unison.betterlyrics.org" to Limit(20, 2),
             "lrclib.net" to Limit(30, 2), "music.163.com" to Limit(20, 2),
             "api.lyrics.ovh" to Limit(10, 1), "firestore.googleapis.com" to Limit(120, 4),

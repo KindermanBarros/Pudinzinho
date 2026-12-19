@@ -54,4 +54,30 @@ class SpotifyPlaybackStateTest {
         player.applyWebPlayback(null, player.revision)
         assertNull(player.state.value.track)
     }
+
+    @Test fun foregroundHandoffKeepsTheTrackUntilAnAuthoritativeTrackArrives() {
+        val now = SystemClock.elapsedRealtime()
+        val player = SpotifyPlayer(context)
+        player.applyWebPlayback(WebPlayback(track, false, 12_000, null, now), player.revision)
+        player.disconnect()
+        player.beginForegroundPlaybackHandoff()
+        player.applyWebPlayback(null, player.revision)
+        assertEquals(track, player.state.value.track)
+        assertEquals(12_000L, player.state.value.anchor.positionAt(now + 1_000))
+        player.applyWebPlayback(WebPlayback(null, false, 0, "Spotify", now), player.revision)
+        assertEquals(track, player.state.value.track)
+
+        val next = track.copy(uri = "spotify:track:xyz", title = "Outra música")
+        player.applyWebPlayback(WebPlayback(next, true, 2_000, null, now), player.revision)
+        assertEquals(next, player.state.value.track)
+    }
+
+    @Test fun expiredForegroundHandoffLetsAnIdleResponseClearPlayback() {
+        val now = SystemClock.elapsedRealtime()
+        val player = SpotifyPlayer(context)
+        player.applyWebPlayback(WebPlayback(track, false, 12_000, null, now), player.revision)
+        player.beginForegroundPlaybackHandoff(now - 20_000)
+        player.applyWebPlayback(null, player.revision)
+        assertNull(player.state.value.track)
+    }
 }
