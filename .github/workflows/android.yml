@@ -142,7 +142,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      VERSION: 0.1.6
+      VERSION: 0.1.8
     steps:
       - uses: actions/checkout@v5
       - name: Validate application version
