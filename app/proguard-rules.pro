@@ -16,3 +16,9 @@
 -keep class com.spotify.android.appremote.internal.DebugSpotifyLocator {
     public <init>();
 }
+# ML Kit discovers ComponentRegistrar implementations reflectively and invokes
+# their no-arg constructor; R8 full mode strips <init>() otherwise, causing
+# MlKitContext.get(...) to return null for LanguageId / Translate factories.
+-keep class * implements com.google.firebase.components.ComponentRegistrar {
+    public <init>();
+}
