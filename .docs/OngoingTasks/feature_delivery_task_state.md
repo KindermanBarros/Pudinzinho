@@ -2,7 +2,7 @@
 
 - Date time: 2026-12-12 13:54 America/La_Paz
 - Task objective: Record the ten-feature backlog, audit reusable integration points and keep task plans aligned with the UX specification and confirmed product decisions.
-- Open questions: Q1. Delivery order → roadmap order: Fila Inteligente, then Nossa Trilha 2.0, then Games cloud sync & Group 3 features. Q2. UX spec decisions confirmed (2026-12-12): keep 700 ms queue auto-apply; keep inline Unison/curator lyrics attribution; use Cloudflare R2 for shared photos; keep game Firestore sync/rules practical.
+- Open questions: Q1. Delivery order → roadmap order: Fila Inteligente, then Nossa Trilha 2.0, then Games cloud sync & Group 3 features. Q2. UX spec decisions confirmed (2026-12-12): 700 ms queue auto-apply superseded for the live queue on 2026-12-23; keep inline Unison/curator lyrics attribution; use Cloudflare R2 for shared photos; keep game Firestore sync/rules practical.
 - Shared dependencies and references: D1. [User specification](../../.codex-attachments/556511c9-0561-41da-81a5-27249dfe189c/019c05ee-edba-4668-b81e-a5d1cc7bdc43/Pudinzinho-Feature-Specification.md): requested scope; existing attachment; confirmed source. D2. Existing :core/:app, GoogleAuth, Firestore REST/rules, SpotifyPlayer, PlaybackCommandRouter, PlaybackAnchor and floating service: reuse existing integration; no new dependency selected; source files inspected. D3. [Validation](../VALIDATION.md): existing required commands and device screenshots; no connected device at audit.
 - Sub-tasks:
     - 1 Audit and record the delivery backlog - InDevReview
@@ -30,7 +30,7 @@
 
 ## Feature backlog
 
-Numbers identify specification sections. Delivery order is roadmap order: [Fila Inteligente](fila_inteligente_task_state.md) (`InProgress - 5`), [Nossa Trilha 2.0](nossa_trilha_task_state.md) (`InProgress - 2`), [Dois Lados](dois_lados_task_state.md) (`InProgress - 2`) and remaining games/Group 3 features.
+Numbers identify specification sections. Delivery order is roadmap order: [Fila Inteligente](fila_inteligente_task_state.md) (`InDevReview`), [Nossa Trilha 2.0](nossa_trilha_task_state.md) (`InProgress - 2`), [Dois Lados](dois_lados_task_state.md) (`InProgress - 2`) and remaining games/Group 3 features.
 
 | Feature | Current state & focus | Dependencies / gaps to resolve |
 |---|---|---|
@@ -43,7 +43,7 @@ Numbers identify specification sections. Delivery order is roadmap order: [Fila 
 | 07 — Mapa das Nossas Músicas | `:core` models only (0% UI) | MapLibre/OSM selection, 4 layers, location sheet, R2 photos, filters & offline list fallback |
 | 08 — Créditos Finais | `:core` `WeeklyCreditsBuilder` only (0% UI) | Daily diary/R2 photos, chapter editor, snapshots, reusable playlist & standalone presentation UX |
 | 09 — Nossa Trilha 2.0 | [InProgress](nossa_trilha_task_state.md); partial UI | Fix `Curtidas` default, restore Playlists, add remaining subtabs/search/shelves & 7 track menu actions |
-| 10 — Fila Inteligente | [InProgress](fila_inteligente_task_state.md); engine + editor built | Auto-apply confirmed; finish real-device/active-playlist check, clear-queue confirm & screenshots |
+| 10 — Fila Inteligente | [InDevReview](fila_inteligente_task_state.md); private playlist editor | Spotify owns live order. Edit via a dedicated private playlist. Emulator checks passed. Verify live order and playback continuity on device |
 
 ## Audit findings
 
