@@ -19,6 +19,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal data class LiveQueue(val current: MusicTrack?, val next: List<MusicTrack?>)
+
 class SpotifyRepository(
     private val auth: SpotifyAuth,
     private val http: OkHttpClient,
@@ -167,6 +169,68 @@ class SpotifyRepository(
         )
     }
 
+    internal suspend fun liveQueue(): LiveQueue {
+        val data = checkNotNull(getOptional("me/player/queue"))
+        val items = data.getJSONArray("queue")
+        require(items.length() < 10_000 && data.has("currently_playing"))
+        return LiveQueue(
+            data.optJSONObject("currently_playing")?.let(::parseTrack),
+            List(items.length()) { items.optJSONObject(it)?.let(::parseTrack) },
+        )
+    }
+
+    /** Never use the library cache for ownership or concurrency checks. */
+    internal suspend fun managedVersion(id: String, owner: String): String {
+        require(PLAYLIST_ID_REGEX.matches(id))
+        val data = JSONObject(checkNotNull(send("GET", "playlists/$id",
+            mapOf("fields" to "id,owner(id),public,collaborative,snapshot_id"))))
+        check(data.getString("id") == id && data.getJSONObject("owner").getString("id") == owner)
+        check(!data.getBoolean("public") && !data.optBoolean("collaborative"))
+        return data.getString("snapshot_id").also { check(it.isNotBlank() && it != "null") }
+    }
+
+    internal suspend fun managedTracks(id: String): List<MusicTrack> {
+        require(PLAYLIST_ID_REGEX.matches(id))
+        val tracks = mutableListOf<MusicTrack>()
+        do {
+            val page = JSONObject(checkNotNull(send("GET", "playlists/$id/items",
+                mapOf("offset" to tracks.size.toString(), "limit" to "50"))))
+            val items = page.getJSONArray("items")
+            val total = page.getInt("total")
+            check(total in 0..10_000 && tracks.size + items.length() <= total)
+            repeat(items.length()) { index ->
+                val row = items.getJSONObject(index)
+                val song = row.optJSONObject("item") ?: row.getJSONObject("track")
+                tracks += checkNotNull(parseTrack(song))
+            }
+            if (tracks.size == total) return tracks
+            check(items.length() > 0)
+        } while (true)
+    }
+
+    internal suspend fun removeManagedTracks(id: String, version: String, uris: List<String>) {
+        require(PLAYLIST_ID_REGEX.matches(id) && uris.size in 1..100)
+        val items = JSONArray(uris.map { JSONObject().put("uri", it) })
+        val body = JSONObject().put("snapshot_id", version).put("items", items)
+        send("DELETE", "playlists/$id/items", body = body.toString().toRequestBody(JSON_MEDIA))
+        synchronized(responseCache) { responseCache.clear() }
+    }
+
+    internal suspend fun insertManagedTracks(id: String, insertion: Pair<Int, List<String>>) {
+        require(PLAYLIST_ID_REGEX.matches(id) && insertion.second.size in 1..100)
+        val body = JSONObject().put("position", insertion.first).put("uris", JSONArray(insertion.second))
+        send("POST", "playlists/$id/items", body = body.toString().toRequestBody(JSON_MEDIA))
+        synchronized(responseCache) { responseCache.clear() }
+    }
+
+    internal suspend fun moveManagedTrack(id: String, version: String, move: Pair<Int, Int>) {
+        require(PLAYLIST_ID_REGEX.matches(id))
+        val body = JSONObject().put("snapshot_id", version).put("range_start", move.first)
+            .put("insert_before", move.second).put("range_length", 1)
+        send("PUT", "playlists/$id/items", body = body.toString().toRequestBody(JSON_MEDIA))
+        synchronized(responseCache) { responseCache.clear() }
+    }
+
     /** Keep unrecognized queue items visible to order checks, even if the UI cannot render them. */
     internal suspend fun observedQueueUris(): List<String?>? {
         val items = getOptional("me/player/queue")?.optJSONArray("queue") ?: return null
@@ -204,13 +268,19 @@ class SpotifyRepository(
     }
 
     /** Replace all items in an owned playlist using documented 100-URI batches. */
-    suspend fun replacePlaylistTracks(playlistId: String, uris: List<String>) {
+    suspend fun replacePlaylistTracks(
+        playlistId: String,
+        uris: List<String>,
+        beforeBatch: suspend (Int) -> Unit = {},
+    ) {
         require(PLAYLIST_ID_REGEX.matches(playlistId))
         require(uris.all { SPOTIFY_TRACK_URI_REGEX.matches(it) })
         val chunks = if (uris.isEmpty()) listOf(emptyList()) else uris.chunked(100)
         chunks.forEachIndexed { index, batch ->
+            beforeBatch(index)
             val body = JSONObject().put("uris", JSONArray(batch)).toString().toRequestBody(JSON_MEDIA)
             send(if (index == 0) "PUT" else "POST", "playlists/$playlistId/items", body = body)
+            synchronized(responseCache) { responseCache.clear() }
         }
     }
 
