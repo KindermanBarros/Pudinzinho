@@ -20,7 +20,9 @@ import com.kinderman.pudinzinho.data.spotify.MusicCollection
 import com.kinderman.pudinzinho.data.spotify.MusicPlaylist
 import com.kinderman.pudinzinho.data.spotify.MusicTrack
 import com.kinderman.pudinzinho.data.spotify.MAX_PLAYBACK_SEQUENCE
-import com.kinderman.pudinzinho.data.spotify.observedQueueMatches
+import com.kinderman.pudinzinho.data.spotify.ManagedQueue
+import com.kinderman.pudinzinho.data.spotify.QueueSnapshot
+import com.kinderman.pudinzinho.data.spotify.PlaybackState
 import com.kinderman.pudinzinho.data.spotify.PlaybackCommandRouter
 import com.kinderman.pudinzinho.data.spotify.SharedLikesStore
 import kotlinx.coroutines.CancellationException
@@ -40,11 +42,8 @@ import java.io.IOException
 import java.util.UUID
 import com.kinderman.pudinzinho.core.PlaybackSession
 import com.kinderman.pudinzinho.core.QueueEntry
-import com.kinderman.pudinzinho.data.spotify.SavedQueue
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -95,19 +94,15 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     private var loadedArtists = false
     private var cachedSavedTracks: Pair<String, List<MusicTrack>>? = null
     private var queueJob: Job? = null
-    private var queueOwner = "local"
-    private val queueInitialization = Mutex()
-    private var queueObserved = false
+    private val managedQueue = ManagedQueue(container.spotify, container.auth, container.queueSessions)
+    private var queueOwner: String? = null
+    private var queueBase: QueueSnapshot? = null
+    private var confirmedQueue = PlaybackSession(confirmedRevision = 0)
     private var queueDebounceJob: Job? = null
     private var queueApplyJob: Job? = null
-    private var queueAttached = false
-    private var queueRemote: com.kinderman.pudinzinho.data.spotify.WebPlayback? = null
-    private var queueStartUntilMs = 0L
-    private var queueCollectionJob: Job? = null
-    private var lastObservedQueueContextUri: String? = null
-    private var lastQueueAnchor: com.kinderman.pudinzinho.core.PlaybackAnchor? = null
-    private var lastObservedQueueTrackUri: String? = null
-    private val queueWrites = Channel<Pair<String, SavedQueue>>(Channel.UNLIMITED)
+    private val queueReads = Mutex()
+    private var queueQuotaExceeded = false
+    private var lastPlaybackKey: Triple<String?, String?, Boolean>? = null
     private var likesTransferJob: Job? = null
     private var contributionJob: Job? = null
     private var recapJob: Job? = null
@@ -128,42 +123,20 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
 
     init {
         viewModelScope.launch {
-            for ((owner, value) in queueWrites) {
-                try {
-                    val saved = withContext(Dispatchers.IO) { container.queueSessions.save(owner, value) }
-                    if (!saved && owner == queueOwner) reportError(
-                        container.resources.getString(R.string.queue_save_failed))
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    if (owner == queueOwner) reportError(
-                        container.resources.getString(R.string.queue_save_failed))
+            container.auth.state.map { if (it.hasToken) it.partner?.spotifyId else null }
+                .distinctUntilChanged().collect { owner ->
+                    queueJob?.cancel()
+                    queueApplyJob?.cancel()
+                    queueDebounceJob?.cancel()
+                    queueOwner = owner
+                    queueQuotaExceeded = false
+                    queueBase = null
+                    confirmedQueue = PlaybackSession(confirmedRevision = 0)
+                    mutableState.update { it.copy(queueReady = true, queueSession = confirmedQueue,
+                        queueTracks = emptyMap(), queueEditable = false, queueActivation = false, queueReactivate = false,
+                        queueNotice = null, queuePartiallyObserved = false) }
+                    scheduleQueueRefresh(0)
                 }
-            }
-        }
-        viewModelScope.launch {
-            combine(container.auth.state, container.googleAuth.session) { auth, google ->
-                auth.partner?.spotifyId ?: google?.partner?.spotifyId ?: "local"
-            }.distinctUntilChanged().collectLatest { owner ->
-                queueDebounceJob?.cancel()
-                queueApplyJob?.cancel()
-                queueAttached = false
-                queueObserved = false
-                queueOwner = owner
-                mutableState.update { it.copy(queueReady = false,
-                    queueSession = PlaybackSession(), queueTracks = emptyMap()) }
-                try {
-                    val saved = withContext(Dispatchers.IO) { container.queueSessions.read(owner) }
-                    val session = saved?.session ?: PlaybackSession()
-                    val tracks = saved?.tracks.orEmpty()
-                    mutableState.update { it.copy(queueReady = true, queueSession = session,
-                        queueTracks = tracks) }
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    reportError(container.resources.getString(R.string.queue_restore_failed))
-                }
-            }
         }
         viewModelScope.launch {
             val loadedGames = withContext(Dispatchers.IO) { container.gamesStore.read() }
@@ -212,7 +185,6 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         }
         viewModelScope.launch {
             container.auth.state.collect { authState ->
-                queueObserved = false
                 if (!authState.hasToken) {
                     if (mutableState.value.partner != null) {
                         cancelAllWork()
@@ -398,8 +370,11 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun stop() {
-        checkpointQueue()
-        queueDebounceJob?.cancel()
+        if (queueDebounceJob?.isActive == true) {
+            queueDebounceJob?.cancel()
+            mutableState.update { it.copy(queueSession = it.queueSession.copy(
+                error = queueText(R.string.queue_unconfirmed))) }
+        }
         sdkRefreshJob?.cancel()
         sdkSyncJob?.cancel()
         likesSyncJob?.cancel()
@@ -476,9 +451,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
 
     fun play(uri: String) {
         queueDebounceJob?.cancel()
-        queueAttached = false
-        queueObserved = false
-        lastObservedQueueTrackUri = null
+        queueBase = null
         runPlaybackControl(
             sdk = { container.player.play(uri) },
             web = { container.spotify.play(uri, it) },
@@ -533,9 +506,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
 
     fun playFromPosition(entry: MemoryCardEntry): Boolean {
         queueDebounceJob?.cancel()
-        queueAttached = false
-        queueObserved = false
-        lastObservedQueueTrackUri = null
+        queueBase = null
         runPlaybackControl(
             sdk = { container.player.playFromPosition(entry.trackUri, entry.startMs) },
             web = { deviceId ->
@@ -546,58 +517,6 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         )
         scheduleQueueRefresh(delayMs = 800L)
         return true
-    }
-
-    private fun scheduleQueueRefresh(delayMs: Long) {
-        if (queueJob?.isActive == true) return
-        queueJob = viewModelScope.launch {
-            state.first { it.queueReady }
-            delay(delayMs)
-            observeInitialQueue(force = !state.value.queueSession.hasPendingChanges)
-            val queue = state.value.queueSession
-            if (foreground && queueAttached && queue.hasPendingChanges && !queue.conflict &&
-                container.auth.hasScope("user-modify-playback-state")) {
-                scheduleQueueApply()
-            }
-        }
-    }
-
-    private fun seedQueueFromList(
-        tracks: List<MusicTrack>,
-        currentIndex: Int,
-        source: String,
-        contextUri: String?,
-    ) {
-        if (!state.value.queueReady || tracks.isEmpty() || currentIndex !in tracks.indices) return
-        queueDebounceJob?.cancel()
-        queueJob?.cancel()
-        queueCollectionJob?.cancel()
-        queueRemote = null
-        queueStartUntilMs = SystemClock.elapsedRealtime() + 4_000
-        val offset = (currentIndex - PlaybackSession.MAX_ENTRIES + 1).coerceAtLeast(0)
-        val window = tracks.drop(offset).take(PlaybackSession.MAX_ENTRIES)
-        val entries = window.map {
-            QueueEntry(UUID.randomUUID().toString(), it.uri, source)
-        }
-        val currentEntry = entries[currentIndex - offset]
-        queueAttached = true
-        queueObserved = true
-        lastObservedQueueTrackUri = currentEntry.uri
-        lastObservedQueueContextUri = contextUri
-        mutableState.update { it.copy(queuePartiallyObserved = false) }
-        updateQueue(
-            PlaybackSession(
-                entries = entries,
-                currentId = currentEntry.id,
-                confirmedRevision = 0,
-                positionMs = 0,
-                paused = false,
-                source = source,
-                contextUri = contextUri,
-            ),
-            window.associateBy { it.uri },
-            schedule = false,
-        )
     }
 
     private fun clearPlaybackControlFailure() {
@@ -676,6 +595,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
             try {
                 val snapshot = container.spotify.playback(force = force)
                 container.player.applyWebPlayback(snapshot, revision)
+                if (snapshot?.deviceId != state.value.playbackDeviceId) scheduleQueueRefresh(400)
                 val canModify = container.auth.hasScope("user-modify-playback-state")
                 mutableState.update {
                     it.copy(
@@ -823,283 +743,162 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun addToQueue(track: MusicTrack) {
-        enqueueTrack(track, playNext = false)
-    }
-
-    fun playNextInQueue(track: MusicTrack) {
-        enqueueTrack(track, playNext = true)
-    }
-
-    private fun enqueueTrack(track: MusicTrack, playNext: Boolean) {
-        val owner = queueOwner
-        viewModelScope.launch {
-            state.first { it.queueReady }
-            if (owner != queueOwner) return@launch
-            observeInitialQueue()
-            if (owner != queueOwner) return@launch
-            val currentSession = state.value.queueSession
-            val canQueue = container.player.isReady || container.auth.hasScope("user-modify-playback-state")
-            val useFastAppend = (playNext || currentSession.contextUri == null) && canQueue &&
-                queueAttached && !currentSession.hasPendingChanges && queueApplyJob?.isActive != true
-            if (useFastAppend) {
-                fastAppendQueue(owner, track, playNext)
-            } else {
-                appendQueue(track, playNext)
-            }
-        }
-    }
-
-    private suspend fun fastAppendQueue(owner: String, track: MusicTrack, playNext: Boolean) {
-        val session = state.value.queueSession
-        if (session.entries.size >= PlaybackSession.MAX_ENTRIES) {
-            reportError(container.resources.getString(R.string.queue_limit, PlaybackSession.MAX_ENTRIES))
-            return
-        }
-        val entry = QueueEntry(UUID.randomUUID().toString(), track.uri, state.value.collection.label)
-        val appended = session.append(entry, playNext).beginApply()
-        updateQueue(appended, state.value.queueTracks + (track.uri to track), schedule = false)
-        try {
-            commandRouter.serialized {
-                if (container.player.isReady) container.player.enqueueTrack(track.uri)
-                else container.spotify.addToQueue(track.uri, state.value.playbackDeviceId)
-            }
-            if (owner == queueOwner) {
-                updateQueue(state.value.queueSession.acknowledge(appended.revision), schedule = false)
-            }
-        } catch (error: CancellationException) {
-            if (owner == queueOwner) {
-                updateQueue(
-                    state.value.queueSession.failApply(
-                        appended.revision,
-                        container.resources.getString(R.string.queue_unconfirmed),
-                    ),
-                    schedule = false,
-                )
-            }
-            throw error
-        } catch (error: Exception) {
-            if (owner == queueOwner) {
-                updateQueue(
-                    state.value.queueSession.failApply(
-                        appended.revision,
-                        error.userMessage(container.resources)
-                            ?: error.message ?: container.resources.getString(R.string.queue_unconfirmed),
-                    ),
-                    schedule = false,
-                )
-            }
-        }
+    private fun observeQueuePlayback(live: PlaybackState) {
+        val key = Triple(live.track?.uri, live.contextUri, live.connected)
+        if (key == lastPlaybackKey) return
+        lastPlaybackKey = key
+        scheduleQueueRefresh(450)
     }
 
     fun openQueue() {
         mutableState.update { it.copy(queueVisible = true) }
-        queueJob?.cancel()
-        queueJob = viewModelScope.launch {
-            state.first { it.queueReady }
-            observeInitialQueue(force = !state.value.queueSession.hasPendingChanges)
-        }
+        scheduleQueueRefresh(0)
     }
 
     fun closeQueue() {
+        queueJob?.cancel()
         mutableState.update { it.copy(queueVisible = false) }
     }
 
-    /** ponytail: without Web access, retain the partial SDK observation in the same queue. */
-    private suspend fun observeInitialQueue(force: Boolean = false, discardPending: Boolean = false) =
-        queueInitialization.withLock {
-        if ((!force && queueObserved) || !state.value.queueReady) return@withLock
-        if (SystemClock.elapsedRealtime() < queueStartUntilMs) return@withLock
-        queueObserved = true
+    private fun scheduleQueueRefresh(delayMs: Long) {
+        if (!foreground || !state.value.queueVisible || queueQuotaExceeded) return
+        queueJob?.cancel()
+        queueJob = viewModelScope.launch {
+            delay(delayMs)
+            while (foreground && state.value.queueVisible && !queueQuotaExceeded) {
+                if (queueApplyJob?.isActive != true) refreshQueue()
+                delay(15_000)
+            }
+        }
+    }
+
+    private fun queueText(id: Int) = container.resources.getString(id)
+
+    private suspend fun refreshQueue(discard: Boolean = false): Boolean = queueReads.withLock {
+        readQueue(discard)
+    }
+
+    private suspend fun readQueue(discard: Boolean): Boolean {
         val owner = queueOwner
-        val before = state.value.queueSession
-        var observed: com.kinderman.pudinzinho.data.spotify.WebPlayback? = null
-        var upcoming = emptyList<MusicTrack>()
-        var contextTracks: List<MusicTrack>? = null
-        var contextSource: String? = null
-        try {
-            if (container.auth.hasScope("user-read-playback-state")) {
-                observed = container.spotify.playback()
-                upcoming = container.spotify.tracks(MusicCollection.Queue).tracks
-            }
-            val sdkContext = playback.value.contextUri
-            val contextUri = sdkContext ?: observed?.contextUri
-            if (contextUri != null && observed?.shuffle != true &&
-                (before.contextUri != contextUri || before.entries.isEmpty())
+        if (owner == null || !container.auth.hasScope("user-read-playback-state")) {
+            val song = playback.value.track
+            val entries = listOfNotNull(song?.let { QueueEntry("sdk", it.uri) })
+            confirmedQueue = PlaybackSession(entries, entries.firstOrNull()?.id, confirmedRevision = 0)
+            queueBase = null
+            mutableState.update { it.copy(queueSession = confirmedQueue, queueReady = true,
+                queueTracks = listOfNotNull(song).associateBy { t -> t.uri },
+                queueNotice = queueText(R.string.queue_web_needed), queuePartiallyObserved = true,
+                queueEditable = false, queueObservedCount = 0,
+                queueActivation = false, queueReactivate = false) }
+            return false
+        }
+        return try {
+            val base = managedQueue.read(owner, queueBase)
+            if (owner != queueOwner) return false
+            val prior = queueBase
+            if (!discard && state.value.queueSession.hasPendingChanges && prior != null &&
+                prior.samePlayback(base.player) && prior.matches(base.live) && prior.version == base.version
             ) {
-                val resolved = container.spotify.contextTracks(contextUri)
-                if (resolved != null) {
-                    contextSource = resolved.first
-                        ?: state.value.playlists.firstOrNull { it.uri == contextUri }?.name
-                    contextTracks = resolved.second
-                }
+                mutableState.update { it.copy(queueEditable = base.editable, queueNotice = null) }
+                return true
             }
-        } catch (error: CancellationException) {
-            queueObserved = false
-            throw error
-        } catch (error: Exception) {
-        }
-        if (owner != queueOwner || SystemClock.elapsedRealtime() < queueStartUntilMs) return@withLock
-        val live = playback.value
-        val current = if (live.connected) live.track ?: observed?.track else observed?.track ?: live.track
-        val observedContext = live.contextUri ?: observed?.contextUri
-        val saved = state.value.queueSession
-        val sameCollection = saved.contextUri != null &&
-            (observedContext == null || observedContext == saved.contextUri)
-        val reconciled = current?.let { saved.reconcileObservedTrack(it.uri) }
-        if (saved.entries.isNotEmpty() && !discardPending &&
-            (sameCollection || observed == null) && (current == null || reconciled != null) &&
-            (observedContext == null || saved.contextUri == observedContext)
-        ) {
-            queueAttached = current != null
-            queueRemote = observed?.takeIf { it.track?.uri == current?.uri }
-            updateQueue(
-                (reconciled ?: saved).checkpoint(
-                    live.anchor.positionAt(SystemClock.elapsedRealtime()), live.paused,
-                ),
-                schedule = false,
-            )
-            return@withLock
-        }
-        if (discardPending && observed == null && !sameCollection) return@withLock
-        if (discardPending && sameCollection && contextTracks == null && observedContext != null) {
-            try {
-                contextTracks = container.spotify.contextTracks(observedContext)?.second
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                return@withLock
+            val (session, tracks) = base.session(confirmedQueue, queueText(R.string.queue_unknown))
+            val changed = !discard && state.value.queueSession.hasPendingChanges
+            val divergent = base.managed && base.cursor == null
+            val notice = when {
+                divergent -> R.string.queue_diverged
+                !base.editable && base.live.next.isNotEmpty() -> R.string.queue_incompatible
+                changed -> R.string.queue_conflict
+                else -> null
             }
-            if (contextTracks == null && observed == null) return@withLock
+            queueBase = base
+            confirmedQueue = session
+            mutableState.update { it.copy(queueSession = session, queueReady = true,
+                queueTracks = tracks + it.queueTracks.filterKeys { uri ->
+                    session.undoEntries?.any { entry -> entry.uri == uri } == true && uri !in tracks
+                },
+                queueActivation = false, queuePartiallyObserved = !base.managed || divergent,
+                queueEditable = base.editable, queueObservedCount = base.live.next.size,
+                queueReactivate = divergent && base.playlist.count { t -> t.uri == base.live.current?.uri } == 1,
+                queueNotice = notice?.let(::queueText)) }
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (owner != queueOwner) return false
+            if (e is HttpFailure && e.reason == "QUOTA_EXCEEDED") queueQuotaExceeded = true
+            mutableState.update { it.copy(queueNotice = queueText(R.string.queue_stale),
+                queueReady = true, queuePartiallyObserved = true, queueEditable = false) }
+            false
         }
-        val materialized = materializeObservedUpcoming(current, upcoming, contextTracks)
-        val effectiveUpcoming = materialized.first
-        val contextMaterialized = materialized.second
-        val sourceLabel = contextSource ?: live.contextTitle
-            ?: observed?.contextUri?.let { uri ->
-                state.value.playlists.firstOrNull { it.uri == uri }?.name
-            }
-            ?: "Spotify"
-        mutableState.update {
-            it.copy(
-                queuePartiallyObserved = observed == null ||
-                    (!contextMaterialized && (observed.contextUri != null || upcoming.size >= 20)),
-            )
-        }
-        if (saved.entries.isNotEmpty() && !discardPending && !(force && !saved.hasPendingChanges)) {
-            queueRemote = observed
-            if (saved.current?.uri == current?.uri && current != null) {
-                queueAttached = true
-                updateQueue(saved.checkpoint(observed?.progressMs
-                    ?: playback.value.anchor.positionAt(SystemClock.elapsedRealtime()),
-                    observed?.let { !it.playing } ?: playback.value.paused), schedule = false)
-            } else if (saved.currentId != null && current != null) {
-                if (saved.hasPendingChanges) {
-                    queueAttached = false
-                    updateQueue(saved.externalChange(), schedule = false)
-                } else {
-                    adoptObservedQueue(current, effectiveUpcoming, observed, sourceLabel, observedContext)
-                }
-            } else if (saved.currentId == null && current != null) {
-                if (saved.entries.size + effectiveUpcoming.size >= PlaybackSession.MAX_ENTRIES) return@withLock
-                val playing = QueueEntry(UUID.randomUUID().toString(), current.uri, sourceLabel)
-                val observedEntries = effectiveUpcoming.map { (track, priority) ->
-                    QueueEntry(UUID.randomUUID().toString(), track.uri, sourceLabel, priority)
-                }
-                val base = PlaybackSession(
-                    entries = listOf(playing) + observedEntries,
-                    currentId = playing.id,
-                    positionMs = observed?.progressMs
-                        ?: playback.value.anchor.positionAt(SystemClock.elapsedRealtime()),
-                    paused = observed?.let { !it.playing } ?: playback.value.paused,
-                    source = sourceLabel,
-                    contextUri = observed?.contextUri,
-                )
-                val merged = saved.entries.fold(base) { session, entry ->
-                    session.append(entry, playNext = entry.priority)
-                }
-                queueAttached = true
-                updateQueue(
-                    merged,
-                    effectiveUpcoming.associate { it.first.uri to it.first } + state.value.queueTracks +
-                        (current.uri to current),
-                    schedule = false,
-                )
-            }
-            return@withLock
-        }
-        adoptObservedQueue(current, effectiveUpcoming, observed, sourceLabel, observedContext)
-        if (current == null && effectiveUpcoming.isEmpty()) queueObserved = false
     }
 
-    private fun materializeObservedUpcoming(
-        current: MusicTrack?,
-        queueTracks: List<MusicTrack>,
-        contextTracks: List<MusicTrack>?,
-    ): Pair<List<Pair<MusicTrack, Boolean>>, Boolean> {
-        if (current == null || contextTracks.isNullOrEmpty()) {
-            return queueTracks.map { it to false } to false
-        }
-        val currentIdx = contextTracks.indexOfFirst { it.uri == current.uri }
-        if (currentIdx < 0) return queueTracks.map { it to false } to false
-        val remainingContext = contextTracks.drop(currentIdx + 1)
-        val nextContextUri = remainingContext.firstOrNull()?.uri
-        val priorityPrefix = if (nextContextUri != null) {
-            val matchIndex = queueTracks.indexOfFirst { it.uri == nextContextUri }
-            if (matchIndex > 0) queueTracks.take(matchIndex) else emptyList()
-        } else {
-            queueTracks
-        }
-        val combined = priorityPrefix.map { it to true } + remainingContext.map { it to false }
-        return combined.take(PlaybackSession.MAX_ENTRIES - 1) to true
+    fun discardQueueEdits() {
+        if (queueApplyJob?.isActive == true) return
+        queueDebounceJob?.cancel()
+        queueQuotaExceeded = false
+        mutableState.update { it.copy(queueSession = confirmedQueue, queueActivation = false) }
+        scheduleQueueRefresh(0)
     }
 
-    private fun adoptObservedQueue(
-        current: MusicTrack?,
-        upcoming: List<Pair<MusicTrack, Boolean>>,
-        observed: com.kinderman.pudinzinho.data.spotify.WebPlayback?,
-        sourceLabel: String,
-        contextUri: String?,
-    ) {
-        val entries = buildList {
-            if (current != null) add(QueueEntry(UUID.randomUUID().toString(), current.uri, sourceLabel))
-            upcoming.forEach { (track, priority) ->
-                add(QueueEntry(UUID.randomUUID().toString(), track.uri, sourceLabel, priority))
+    fun addToQueue(track: MusicTrack) = enqueueTracks(listOf(track), false)
+    fun playNextInQueue(track: MusicTrack) = enqueueTracks(listOf(track), true)
+
+    private fun enqueueTracks(tracks: List<MusicTrack>, next: Boolean, source: String? = null) {
+        val owner = queueOwner
+        viewModelScope.launch {
+            commandRouter.serialized {
+                if (owner != queueOwner) return@serialized
+                if (queueApplyJob?.isActive == true) {
+                    reportError(queueText(R.string.queue_applying))
+                    return@serialized
+                }
+                val native = !next && tracks.size == 1
+                val read = refreshQueue()
+                if (owner != queueOwner) return@serialized
+                if (native && (queueOwner == null || (read && queueBase?.managed == false &&
+                        !state.value.queueSession.hasPendingChanges))) {
+                    val song = tracks.single()
+                    val old = queueBase?.live
+                    try {
+                        if (container.player.isReady) container.player.enqueueTrack(song.uri)
+                        else container.spotify.addToQueue(song.uri, queueBase?.player?.deviceId)
+                        if (old != null) {
+                            delay(500)
+                            refreshQueue()
+                            if (queueBase?.live == old) {
+                                delay(900)
+                                refreshQueue()
+                            }
+                            val count = old.next.count { it?.uri == song.uri }
+                            if ((queueBase?.live?.next?.count { it?.uri == song.uri } ?: 0) <= count) {
+                                reportError(queueText(R.string.queue_unconfirmed))
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        reportError(queueText(R.string.queue_unconfirmed))
+                        refreshQueue()
+                    }
+                    return@serialized
+                }
+                if (!read || queueBase?.editable != true) {
+                    reportError(queueText(if (queueOwner == null) R.string.queue_web_needed
+                        else R.string.queue_unconfirmed))
+                    return@serialized
+                }
+                var session = state.value.queueSession
+                if (tracks.size > PlaybackSession.MAX_ENTRIES - session.entries.size) {
+                    reportError(container.resources.getString(R.string.queue_limit, PlaybackSession.MAX_ENTRIES))
+                    return@serialized
+                }
+                tracks.forEach {
+                    session = session.append(QueueEntry(UUID.randomUUID().toString(), it.uri, source?.take(256)), next)
+                }
+                updateQueue(session, state.value.queueTracks + tracks.associateBy { it.uri })
             }
         }
-        val tracksMap = buildMap {
-            if (current != null) put(current.uri, current)
-            upcoming.forEach { (track, _) -> put(track.uri, track) }
-        }
-        queueAttached = current != null
-        queueRemote = observed
-        lastObservedQueueTrackUri = current?.uri
-        lastObservedQueueContextUri = contextUri
-        updateQueue(
-            PlaybackSession(
-                entries = entries,
-                currentId = if (current != null) entries.firstOrNull()?.id else null,
-                confirmedRevision = 0,
-                positionMs = observed?.progressMs
-                    ?: playback.value.anchor.positionAt(SystemClock.elapsedRealtime()),
-                paused = observed?.let { !it.playing } ?: playback.value.paused,
-                source = sourceLabel,
-                contextUri = contextUri,
-            ),
-            tracksMap,
-            schedule = false,
-        )
-    }
-
-    private fun appendQueue(track: MusicTrack, playNext: Boolean) {
-        if (!state.value.queueReady) return
-        val session = state.value.queueSession
-        if (session.entries.size >= PlaybackSession.MAX_ENTRIES) {
-            reportError(container.resources.getString(R.string.queue_limit, PlaybackSession.MAX_ENTRIES))
-            return
-        }
-        val entry = QueueEntry(UUID.randomUUID().toString(), track.uri, state.value.collection.label)
-        updateQueue(session.append(entry, playNext), state.value.queueTracks + (track.uri to track))
     }
 
     fun moveQueueEntry(id: String, delta: Int) = updateQueue(state.value.queueSession.move(id, delta))
@@ -1112,104 +911,79 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
     private fun updateQueue(
         session: PlaybackSession,
         tracks: Map<String, MusicTrack> = state.value.queueTracks,
-        schedule: Boolean = true,
     ) {
-        if (!state.value.queueReady) return
-        val needed = (session.entries + session.undoEntries.orEmpty()).map { it.uri }.toSet()
-        val retained = tracks.filterKeys { it in needed }
-        mutableState.update { it.copy(queueSession = session, queueTracks = retained) }
-        queueWrites.trySend(queueOwner to SavedQueue(session, retained))
-        if (schedule && queueAttached && session.hasPendingChanges) scheduleQueueApply()
-    }
-
-    fun resumeQueue() {
-        applyQueue(start = true)
-    }
-
-    private fun scheduleQueueApply() {
+        if (queueApplyJob?.isActive == true || session == state.value.queueSession) return
+        val base = queueBase
+        if (!state.value.queueEditable || base?.editable != true || !container.auth.hasScope("playlist-modify-private")) {
+            reportError(queueText(if (base?.editable == true) R.string.queue_playlist_authorize
+                else R.string.queue_unconfirmed))
+            return
+        }
         queueDebounceJob?.cancel()
-        queueDebounceJob = viewModelScope.launch {
+        val pending = session.entries != confirmedQueue.entries || session.currentId != confirmedQueue.currentId
+        val activate = pending && (!base.managed || session.currentId != confirmedQueue.currentId)
+        mutableState.update { it.copy(queueSession = if (pending) session else confirmedQueue,
+            queueActivation = activate, queueTracks = tracks, queueNotice = null) }
+        if (activate && !state.value.queueVisible) openQueue()
+        if (pending && !activate) queueDebounceJob = viewModelScope.launch {
             delay(700)
-            applyQueue(start = false)
+            if (foreground && state.value.queueSession == session) applyQueue(false)
         }
     }
 
-    fun retryQueueSync() = applyQueue(start = !queueAttached)
-
-    private fun checkpointQueue() {
-        if (!queueAttached) return
-        val live = playback.value
-        updateQueue(state.value.queueSession.checkpoint(
-            live.anchor.positionAt(SystemClock.elapsedRealtime()), live.paused), schedule = false)
+    fun jumpToQueueEntry(id: String) = updateQueue(state.value.queueSession.jumpTo(id))
+    fun resumeQueue() = applyQueue(true)
+    fun retryQueueSync() {
+        if (state.value.queueSession.hasPendingChanges && !state.value.queueActivation) applyQueue(false)
+        else scheduleQueueRefresh(0)
     }
 
-    private fun observeQueuePlayback(live: com.kinderman.pudinzinho.data.spotify.PlaybackState) {
-        val previous = lastQueueAnchor
-        lastQueueAnchor = live.anchor
-        val track = live.track ?: return
-        if (!state.value.queueReady || queueApplyJob?.isActive == true) return
-        val session = state.value.queueSession
-        val positionMs = live.anchor.positionAt(SystemClock.elapsedRealtime())
-        val now = SystemClock.elapsedRealtime()
-        if (now < queueStartUntilMs) {
-            if (track.uri != session.current?.uri) return
-            queueStartUntilMs = 0L
-        }
-        if (live.contextUri != null && session.contextUri != live.contextUri &&
-            lastObservedQueueContextUri != live.contextUri
-        ) {
-            lastObservedQueueContextUri = live.contextUri
-            if (session.hasPendingChanges && session.entries.isNotEmpty()) {
-                queueAttached = false
-                updateQueue(session.externalChange(), schedule = false)
-            } else {
-                scheduleQueueRefresh(delayMs = 450L)
-            }
+    private fun applyQueue(activate: Boolean) {
+        val base = queueBase ?: return
+        val draft = state.value.queueSession
+        val reactivate = state.value.queueReactivate
+        if (queueApplyJob?.isActive == true || (!draft.hasPendingChanges && !reactivate)) return
+        if (!reactivate && !state.value.queueEditable) {
+            scheduleQueueRefresh(0)
             return
         }
-        if (!queueObserved) {
-            lastObservedQueueTrackUri = track.uri
-            scheduleQueueRefresh(delayMs = 350L)
-            return
-        }
-        if (track.uri != session.current?.uri) {
-            val reconciled = if (queueAttached) session.reconcileObservedTrack(track.uri) else null
-            if (reconciled != null) {
-                lastObservedQueueTrackUri = track.uri
-                updateQueue(reconciled.checkpoint(positionMs, live.paused), schedule = false)
-            } else if (!session.hasPendingChanges) {
-                if (lastObservedQueueTrackUri != track.uri || !queueAttached) {
-                    lastObservedQueueTrackUri = track.uri
-                    queueAttached = false
-                    scheduleQueueRefresh(delayMs = 500L)
-                }
-            } else if (queueAttached) {
-                queueAttached = false
-                updateQueue(session.externalChange(), schedule = false)
-            }
-        } else if (queueAttached && (live.paused != session.paused || previous == null ||
-            kotlin.math.abs(previous.positionAt(live.anchor.observedAtMs) - live.anchor.positionMs) > 2_000)
-        ) {
-            updateQueue(session.checkpoint(positionMs, live.paused), schedule = false)
-        }
-    }
-
-    fun discardQueueEdits() {
-        if (queueApplyJob?.isActive == true) return
-        queueDebounceJob?.cancel()
+        if (activate != (reactivate || state.value.queueActivation)) return
         queueJob?.cancel()
-        queueJob = viewModelScope.launch {
-            observeInitialQueue(force = true, discardPending = true)
+        queueApplyJob = viewModelScope.launch {
+            mutableState.update { it.copy(queueSession = draft.beginApply(), queueReady = false) }
+            try {
+                val playlistId = commandRouter.serialized {
+                    check(base === queueBase && base.owner == queueOwner)
+                    managedQueue.apply(base, confirmedQueue, draft, activate, reactivate)
+                }
+                if (base.owner != queueOwner) return@launch
+                val saved = draft.beginApply().acknowledge(draft.revision)
+                    .copy(contextUri = "spotify:playlist:$playlistId", source = "Fila - Pudinzinho")
+                delay(600)
+                val previous = confirmedQueue
+                if (!reactivate) confirmedQueue = saved
+                if (!refreshQueue(discard = true)) {
+                    confirmedQueue = previous
+                    mutableState.update { it.copy(queueSession = previous, queueActivation = false,
+                        queueNotice = queueText(R.string.queue_saved_unverified)) }
+                } else if (queueBase?.managed != true || queueBase?.cursor == null) {
+                    mutableState.update { it.copy(queueNotice = queueText(R.string.queue_diverged)) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (base.owner == queueOwner) {
+                    val message = e.userMessage(container.resources) ?: queueText(R.string.queue_unconfirmed)
+                    mutableState.update { it.copy(queueSession = draft.copy(error = message), queueReady = true) }
+                    reportError(message)
+                }
+            } finally {
+                if (base.owner == queueOwner) {
+                    mutableState.update { it.copy(queueReady = true) }
+                    scheduleQueueRefresh(15_000)
+                }
+            }
         }
-    }
-
-    fun jumpToQueueEntry(id: String) {
-        if (queueApplyJob?.isActive == true) return
-        val next = state.value.queueSession.jumpTo(id)
-        if (next == state.value.queueSession) return
-        updateQueue(next, schedule = false)
-        queueAttached = false
-        applyQueue(start = true)
     }
 
     fun saveQueueAsPlaylist() {
@@ -1232,96 +1006,6 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
                     error.userMessage(container.resources)
                         ?: error.message ?: container.resources.getString(R.string.queue_unconfirmed),
                 )
-            }
-        }
-    }
-
-    private fun applyQueue(start: Boolean) {
-        if (!state.value.queueReady || queueApplyJob?.isActive == true) return
-        val snapshot = state.value.queueSession
-        val first = snapshot.current ?: snapshot.upcoming.firstOrNull() ?: return
-        if (!start && (snapshot.conflict || !snapshot.hasPendingChanges)) return
-        val owner = queueOwner
-        val applying = snapshot.copy(conflict = false, confirmedRevision = if (start) null
-            else snapshot.confirmedRevision).beginApply()
-        updateQueue(applying, schedule = false)
-        queueApplyJob = viewModelScope.launch {
-            try {
-                commandRouter.serialized {
-                    check(container.auth.hasScope("user-modify-playback-state")) {
-                        container.resources.getString(R.string.queue_authorize)
-                    }
-                    val live = playback.value
-                    if (!start && live.track?.uri != first.uri) {
-                        queueAttached = false
-                        updateQueue(state.value.queueSession.externalChange(), schedule = false)
-                        return@serialized
-                    }
-                    val position = if (queueAttached) live.anchor.positionAt(SystemClock.elapsedRealtime())
-                        else applying.positionMs
-                    val paused = if (queueAttached) live.paused else applying.current != null && applying.paused
-                    val index = applying.entries.indexOfFirst { it.id == first.id }
-                    val uris = applying.entries.drop(index).map { it.uri }
-                    val before = container.spotify.playback(force = true)
-                    if (!start && (before?.track?.uri != first.uri ||
-                            queueRemote?.let { old -> old.deviceId != before.deviceId ||
-                                old.contextUri != before.contextUri || old.shuffle != before.shuffle ||
-                                old.repeatMode != before.repeatMode } == true)) {
-                        queueAttached = false
-                        updateQueue(state.value.queueSession.externalChange(), schedule = false)
-                        return@serialized
-                    }
-                    val alreadyQueued = container.spotify.observedQueueUris()
-                    val alreadyMatches = before?.track?.uri == first.uri && before.playing != paused &&
-                        kotlin.math.abs(before.progressMs - position) < 3_000 &&
-                        observedQueueMatches(uris.drop(1), alreadyQueued)
-                    if (!alreadyMatches) {
-                        check(uris.size <= MAX_PLAYBACK_SEQUENCE) {
-                            container.resources.getString(R.string.queue_large_pending, MAX_PLAYBACK_SEQUENCE)
-                        }
-                        val deviceId = before?.deviceId ?: state.value.playbackDeviceId
-                        container.spotify.playSequence(uris, deviceId, position)
-                        if (paused) container.spotify.pause(deviceId)
-                        delay(450)
-                    }
-                    var confirmed = if (alreadyMatches) before else container.spotify.playback(force = true)
-                    if (confirmed?.track?.uri != first.uri || confirmed.playing == paused) {
-                        delay(350)
-                        confirmed = container.spotify.playback(force = true)
-                    }
-                    check(confirmed?.track?.uri == first.uri && confirmed.playing != paused) {
-                        container.resources.getString(R.string.queue_unconfirmed)
-                    }
-                    if (owner == queueOwner) {
-                        queueAttached = true
-                        queueRemote = confirmed
-                        mutableState.update { it.copy(queuePartiallyObserved = false) }
-                        val latest = state.value.queueSession
-                        updateQueue(
-                            latest.copy(currentId = first.id, contextUri = confirmed.contextUri)
-                                .checkpoint(confirmed.progressMs, !confirmed.playing)
-                                .acknowledge(applying.revision),
-                            schedule = false,
-                        )
-                    }
-                }
-            } catch (error: CancellationException) {
-                if (owner == queueOwner) updateQueue(state.value.queueSession.failApply(
-                    applying.revision, container.resources.getString(R.string.queue_unconfirmed)),
-                    schedule = false)
-                throw error
-            } catch (error: Exception) {
-                if (owner == queueOwner) {
-                    queueAttached = false
-                    updateQueue(state.value.queueSession.failApply(applying.revision,
-                        error.userMessage(container.resources)
-                            ?: error.message ?: container.resources.getString(R.string.queue_unconfirmed)),
-                        schedule = false)
-                }
-            } finally {
-                if (owner == queueOwner && queueAttached &&
-                    state.value.queueSession.hasPendingChanges && state.value.queueSession.error == null
-                ) scheduleQueueApply()
             }
         }
     }
@@ -1470,10 +1154,10 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         val ordered = if (shuffle) tracks.shuffled() else tracks
         val safeIndex = if (shuffle) 0 else startIndex.coerceIn(0, ordered.lastIndex)
         val remaining = ordered.drop(safeIndex).map { it.uri }
-        seedQueueFromList(ordered, safeIndex, source, if (shuffle) null else contextUri)
+        queueDebounceJob?.cancel()
+        queueBase = null
         if (remaining.size > MAX_PLAYBACK_SEQUENCE && (shuffle || contextUri == null)) {
-            queueAttached = false
-            applyQueue(start = true)
+            reportError(container.resources.getString(R.string.queue_large_pending, MAX_PLAYBACK_SEQUENCE))
             return
         }
         runPlaybackControl(
@@ -1493,51 +1177,11 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
             },
             fallback = { container.player.openUri(contextUri ?: ordered[safeIndex].uri) },
         )
-        if (!shuffle && contextUri != null && state.value.selectedPlaylist?.uri == contextUri &&
-            state.value.nextCursor != null) hydrateCollectionTail(contextUri, ordered)
-    }
-
-    private fun hydrateCollectionTail(contextUri: String, loaded: List<MusicTrack>) {
-        val firstId = state.value.queueSession.entries.firstOrNull()?.id ?: return
-        val prefix = loaded.map { it.uri }
-        queueCollectionJob = viewModelScope.launch {
-            val full = try {
-                container.spotify.contextTracks(contextUri, PlaybackSession.MAX_ENTRIES)?.second
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                null
-            } ?: return@launch
-            if (full.take(prefix.size).map { it.uri } != prefix) return@launch
-            val current = state.value.queueSession
-            if (current.contextUri != contextUri || current.entries.firstOrNull()?.id != firstId) return@launch
-            val tail = full.drop(prefix.size)
-            val extended = current.extendObservedCollection(
-                prefix, tail.map { QueueEntry(UUID.randomUUID().toString(), it.uri, current.source) },
-            )
-            if (extended != current) {
-                updateQueue(extended, state.value.queueTracks + tail.associateBy { it.uri }, schedule = false)
-            }
-        }
+        scheduleQueueRefresh(800)
     }
 
     fun enqueueCollectionTracks(tracks: List<MusicTrack>, source: String) {
-        if (tracks.isEmpty()) return
-        val owner = queueOwner
-        viewModelScope.launch {
-            state.first { it.queueReady }
-            if (owner != queueOwner) return@launch
-            observeInitialQueue()
-            if (owner != queueOwner) return@launch
-            var session = state.value.queueSession
-            val updatedTracks = state.value.queueTracks.toMutableMap()
-            tracks.take((PlaybackSession.MAX_ENTRIES - session.entries.size).coerceAtLeast(0)).forEach { track ->
-                val entry = QueueEntry(UUID.randomUUID().toString(), track.uri, source)
-                session = session.append(entry, playNext = false)
-                updatedTracks[track.uri] = track
-            }
-            updateQueue(session, updatedTracks)
-        }
+        if (tracks.isNotEmpty()) enqueueTracks(tracks, false, source)
     }
 
     fun playMemoriesDiscovery() {
@@ -1849,9 +1493,7 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
 
     fun playSdkContent(item: com.spotify.protocol.types.ListItem) {
         queueDebounceJob?.cancel()
-        queueAttached = false
-        queueObserved = false
-        lastObservedQueueTrackUri = null
+        queueBase = null
         container.player.playContent(item)
         scheduleQueueRefresh(delayMs = 800L)
     }
@@ -2451,6 +2093,9 @@ class PudinzinhoViewModel(private val container: AppContainer) : ViewModel() {
         queueSession = previous.queueSession, queueTracks = previous.queueTracks,
         queueReady = previous.queueReady, queueVisible = previous.queueVisible,
         queuePartiallyObserved = previous.queuePartiallyObserved,
+        queueActivation = previous.queueActivation, queueReactivate = previous.queueReactivate,
+        queueNotice = previous.queueNotice, queueEditable = previous.queueEditable,
+        queueObservedCount = previous.queueObservedCount,
         sdkListening = previous.sdkListening, insights = previous.insights, sdkContent = previous.sdkContent,
         sdkContentLoading = previous.sdkContentLoading, sdkContentError = previous.sdkContentError,
         sdkContentTitle = previous.sdkContentTitle, sdkContentParent = previous.sdkContentParent,

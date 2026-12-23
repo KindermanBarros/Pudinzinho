@@ -1,5 +1,10 @@
 package com.kinderman.pudinzinho.ui.library
 
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -89,5 +94,57 @@ class QueueEditorTest {
         compose.onNodeWithText("Origem: Curtidas").assertIsDisplayed()
         compose.onNodeWithText("Salvar playlist").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(true, saved) }
+    }
+
+    @Test fun switchingContextAndClearingRequireConfirmation() {
+        var applied = false
+        var cleared = false
+        val session = PlaybackSession(
+            entries = listOf(QueueEntry("one", uri), QueueEntry("two", uri)),
+            currentId = "one",
+        )
+        compose.setContent {
+            PudinzinhoTheme {
+                QueueEditor(AppUiState(queueReady = true, queueSession = session,
+                    queueActivation = true, queueTracks = mapOf(uri to track)), track,
+                    QueueActions(play = { applied = true }, clear = { cleared = true }))
+            }
+        }
+        compose.onNodeWithText("Usar playlist privada").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(false, applied) }
+        compose.onNodeWithText("Ativar playlist").performClick()
+        compose.runOnIdle { assertEquals(true, applied) }
+        compose.onNodeWithText("Limpar próximas").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(false, cleared) }
+        compose.onNodeWithText("Limpar").performClick()
+        compose.runOnIdle { assertEquals(true, cleared) }
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Test fun privatePlaylistSeparatesObservedTracksFromTheRemainingContext() {
+        val songs = listOf("Fica mais um pouco", "Luz de dezembro", "Maré baixa", "Sem pressa", "Perto de casa")
+            .mapIndexed { index, title ->
+                track.copy(uri = "spotify:track:" + ('a' + index).toString().repeat(22), title = title,
+                    artist = if (index % 2 == 0) "Céu de Papel" else "Mar do Sul")
+            }
+        val session = PlaybackSession(
+            entries = songs.mapIndexed { i, song -> QueueEntry("song$i", song.uri) },
+            currentId = "song0", source = "Fila - Pudinzinho", confirmedRevision = 0,
+        )
+        compose.setContent {
+            PudinzinhoTheme {
+                ModalBottomSheet(onDismissRequest = {},
+                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+                    QueueEditor(AppUiState(queueReady = true, queueSession = session,
+                        queueTracks = songs.associateBy { it.uri }, queueObservedCount = 2),
+                        songs.first(), QueueActions(), Modifier.fillMaxHeight(0.85f))
+                }
+            }
+        }
+        compose.onNodeWithText("Próximas no Spotify").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Continuação da playlist").performScrollTo().assertIsDisplayed()
+        if (androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("captureQueue") == "true") {
+            Thread.sleep(5000)
+        }
     }
 }

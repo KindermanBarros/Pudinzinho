@@ -68,14 +68,27 @@ fun QueueEditor(
     modifier: Modifier = Modifier,
 ) {
     val session = state.queueSession
+    val editable = state.queueReady && state.queueEditable
+    val upcoming = session.upcoming
+    val positions = upcoming.withIndex().associate { it.value.id to it.index }
     var selected by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var activating by rememberSaveable { mutableStateOf(false) }
+    var clearing by rememberSaveable { mutableStateOf(false) }
     var jumpId by rememberSaveable { mutableStateOf<String?>(null) }
-    val selectedIds = selected.toSet().intersect(session.upcoming.map { it.id }.toSet())
+    val selectedIds = selected.toSet().intersect(positions.keys)
     LazyColumn(modifier.fillMaxWidth().testTag("queue-editor"),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.queue_title), style = MaterialTheme.typography.headlineSmall)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.queue_title), Modifier.weight(1f),
+                        style = MaterialTheme.typography.headlineSmall)
+                    if (!session.hasPendingChanges) {
+                        TextButton(onClick = actions.discard, enabled = state.queueReady) {
+                            Text(stringResource(R.string.queue_refresh))
+                        }
+                    }
+                }
                 session.source?.let { source ->
                     Text(
                         stringResource(R.string.queue_source_label, source),
@@ -87,36 +100,48 @@ fun QueueEditor(
                 if (!state.queueReady || session.applyingRevision != null) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
-                Text(stringResource(when {
+                if (state.queueNotice == null && !state.queueActivation) Text(stringResource(when {
                     session.conflict -> R.string.queue_conflict
                     session.applyingRevision != null -> R.string.queue_applying
                     session.hasPendingChanges -> R.string.queue_pending
                     state.queuePartiallyObserved -> R.string.queue_partial
                     else -> R.string.queue_confirmed
                 }), style = MaterialTheme.typography.bodySmall)
+                state.queueNotice?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (state.queueActivation || state.queueReactivate) {
+                    Button(onClick = { activating = true }, enabled = state.queueReady) {
+                        Text(stringResource(if (state.queueReactivate) R.string.queue_reactivate
+                            else R.string.queue_activate))
+                    }
+                }
                 session.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (session.error != null || session.conflict) {
+                if (session.error != null || session.conflict || session.hasPendingChanges && session.current != null) {
                     Row {
-                        TextButton(onClick = actions.retry) { Text(stringResource(R.string.queue_retry)) }
+                        if (!state.queueActivation && session.error != null) {
+                            TextButton(onClick = actions.retry) { Text(stringResource(R.string.queue_retry)) }
+                        }
                         TextButton(onClick = actions.discard) { Text(stringResource(R.string.queue_discard)) }
                     }
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
-                    TextButton(onClick = actions.undo, enabled = state.queueReady && session.undoEntries != null) {
+                    TextButton(onClick = actions.undo, enabled = editable && session.undoEntries != null) {
                         Text(stringResource(R.string.queue_undo))
                     }
-                    TextButton(onClick = actions.shuffle, enabled = state.queueReady && session.upcoming.size > 1) {
+                    TextButton(onClick = actions.shuffle, enabled = editable && upcoming.size > 1) {
                         Text(stringResource(R.string.queue_shuffle))
                     }
-                    TextButton(onClick = actions.restore, enabled = state.queueReady && session.upcoming.isNotEmpty()) {
+                    TextButton(onClick = actions.restore, enabled = editable && upcoming.isNotEmpty()) {
                         Text(stringResource(R.string.queue_restore_order))
                     }
-                    TextButton(onClick = actions.clear, enabled = state.queueReady && session.upcoming.isNotEmpty()) {
+                    TextButton(onClick = { clearing = true }, enabled = editable && upcoming.isNotEmpty()) {
                         Text(stringResource(R.string.queue_clear))
                     }
                     TextButton(
                         onClick = actions.savePlaylist,
-                        enabled = state.queueReady && session.entries.isNotEmpty() && session.applyingRevision == null,
+                        enabled = editable && session.entries.isNotEmpty() && session.applyingRevision == null,
                     ) {
                         Text(stringResource(R.string.queue_save_playlist))
                     }
@@ -130,11 +155,7 @@ fun QueueEditor(
                     }
                 }
                 if (session.entries.isEmpty()) Text(stringResource(R.string.queue_empty))
-                else Button(onClick = actions.play, enabled = state.queueReady && session.applyingRevision == null) {
-                    Text(stringResource(if (session.currentId == null) R.string.queue_start
-                        else R.string.queue_resume))
-                }
-                if (selectedIds.isNotEmpty()) TextButton(onClick = {
+                if (editable && selectedIds.isNotEmpty()) TextButton(onClick = {
                     actions.remove(selectedIds)
                     selected = emptyList()
                 }) { Text(stringResource(R.string.queue_remove_selected, selectedIds.size)) }
@@ -153,22 +174,28 @@ fun QueueEditor(
                 }
             }
         }
-        val sections = listOf(R.string.queue_priority to session.upcoming.filter { it.priority },
-            R.string.queue_remaining to session.upcoming.filterNot { it.priority })
+        val sections = when {
+            session.hasPendingChanges -> listOf(R.string.queue_draft to upcoming)
+            state.queueObservedCount in 1 until upcoming.size -> listOf(
+                R.string.queue_remaining to upcoming.take(state.queueObservedCount),
+                R.string.queue_tail to upcoming.drop(state.queueObservedCount),
+            )
+            else -> listOf(R.string.queue_remaining to upcoming)
+        }
         sections.forEach { (title, entries) ->
             if (entries.isNotEmpty()) item {
                 Text(stringResource(title), Modifier.padding(horizontal = 20.dp),
                     style = MaterialTheme.typography.titleMedium)
             }
             items(entries, key = { it.id }) { entry ->
-                val index = session.upcoming.indexOfFirst { it.id == entry.id }
-                val ordinal = session.entries.indexOfFirst { it.id == entry.id } + 1
+                val index = positions.getValue(entry.id)
+                val ordinal = session.entries.size - upcoming.size + index + 1
                 QueueEntryRow(entry, state.queueTracks[entry.uri], ordinal,
-                    selected = entry.id in selectedIds,
+                    enabled = editable, selected = entry.id in selectedIds,
                     select = { checked -> selected = if (checked) selected + entry.id else selected - entry.id },
-                    canMoveUp = index > 0 && session.upcoming[index - 1].priority == entry.priority,
-                    canMoveDown = index < session.upcoming.lastIndex &&
-                        session.upcoming[index + 1].priority == entry.priority,
+                    canMoveUp = index > 0 && upcoming[index - 1].priority == entry.priority,
+                    canMoveDown = index < upcoming.lastIndex &&
+                        upcoming[index + 1].priority == entry.priority,
                     move = { actions.move(entry.id, it) },
                     remove = { actions.remove(setOf(entry.id)) },
                     jump = { jumpId = entry.id })
@@ -183,6 +210,35 @@ fun QueueEditor(
                 }
             }
         }
+    }
+    if (activating || clearing) {
+        val clear = clearing
+        fun dismiss() {
+            activating = false
+            clearing = false
+        }
+        AlertDialog(
+            onDismissRequest = ::dismiss,
+            title = { Text(stringResource(if (clear) R.string.queue_clear_title
+                else R.string.queue_activate_title)) },
+            text = { Text(stringResource(when {
+                clear -> R.string.queue_clear_body
+                state.queueReactivate -> R.string.queue_reactivate_body
+                else -> R.string.queue_activate_body
+            })) },
+            confirmButton = {
+                TextButton(onClick = {
+                    dismiss()
+                    if (clear) actions.clear() else actions.play()
+                }) {
+                    Text(stringResource(if (clear) R.string.queue_clear_confirm
+                        else R.string.queue_activate_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = ::dismiss) { Text(stringResource(R.string.queue_cancel)) }
+            },
+        )
     }
     jumpId?.let { id ->
         AlertDialog(onDismissRequest = { jumpId = null },
@@ -201,6 +257,7 @@ private fun QueueEntryRow(
     entry: QueueEntry,
     track: MusicTrack?,
     ordinal: Int,
+    enabled: Boolean,
     selected: Boolean,
     select: (Boolean) -> Unit,
     canMoveUp: Boolean,
@@ -214,15 +271,16 @@ private fun QueueEntryRow(
     Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).testTag("queue-entry-${entry.id}")
         .padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         val selectDescription = stringResource(R.string.queue_select, ordinal, title)
-        Checkbox(selected, select, Modifier.semantics { contentDescription = selectDescription })
-        TextButton(onClick = jump, modifier = Modifier.weight(1f)) {
+        Checkbox(selected, select, Modifier.semantics { contentDescription = selectDescription }, enabled = enabled)
+        TextButton(onClick = jump, enabled = enabled, modifier = Modifier.weight(1f)) {
             Column(Modifier.fillMaxWidth()) {
                 Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2)
                 track?.artist?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1) }
             }
         }
         Icon(Icons.Rounded.DragHandle, stringResource(R.string.queue_drag, title),
-            Modifier.padding(8.dp).pointerInput(entry.id) {
+            Modifier.padding(8.dp).pointerInput(entry.id, enabled) {
+                if (!enabled) return@pointerInput
                 var distance = 0f
                 detectDragGesturesAfterLongPress(onDragStart = { distance = 0f }) { change, amount ->
                     change.consume()
@@ -231,13 +289,13 @@ private fun QueueEntryRow(
                     else if (distance < -72.dp.toPx()) { latestMove(-1); distance = 0f }
                 }
             })
-        IconButton(onClick = { move(-1) }, enabled = canMoveUp) {
+        IconButton(onClick = { move(-1) }, enabled = enabled && canMoveUp) {
             Icon(Icons.Rounded.KeyboardArrowUp, stringResource(R.string.queue_move_up, title))
         }
-        IconButton(onClick = { move(1) }, enabled = canMoveDown) {
+        IconButton(onClick = { move(1) }, enabled = enabled && canMoveDown) {
             Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.queue_move_down, title))
         }
-        IconButton(onClick = remove) {
+        IconButton(onClick = remove, enabled = enabled) {
             Icon(Icons.Rounded.Close, stringResource(R.string.queue_remove, ordinal, title))
         }
     }
