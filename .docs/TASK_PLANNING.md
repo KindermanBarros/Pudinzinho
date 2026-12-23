@@ -65,7 +65,7 @@ Plan every task that modifies files before you edit anything. Questions and read
 - [Frosted listening insights](OngoingTasks/frosted_listening_insights_task_state.md) — InDevReview
 - [Cached album covers](OngoingTasks/cached_album_covers_task_state.md) — InDevReview
 - [Room music cache](OngoingTasks/room_music_cache_task_state.md) — InDevReview
-- [Fila Inteligente](OngoingTasks/fila_inteligente_task_state.md) — InProgress
+- [Fila Inteligente](OngoingTasks/fila_inteligente_task_state.md) — InDevReview
 - [Nossa Trilha 2.0](OngoingTasks/nossa_trilha_task_state.md) — InProgress
 - [Feature delivery planning](OngoingTasks/feature_delivery_task_state.md) — InDevReview
 - [Dois Lados da Mesma Música](OngoingTasks/dois_lados_task_state.md) — InDevReview
