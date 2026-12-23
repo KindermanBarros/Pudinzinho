@@ -1,27 +1,26 @@
-# Queue sessions
+# Fila Inteligente
 
-## Current implementation
+## Ordem exibida
 
-One `AppUiState.queueSession` represents the queue throughout the app. The Fila Inteligente row in Nossa Trilha, the player and the mini-player open the same sheet through `openQueue`, including without a Web login. Track menus expose Tocar agora, Tocar a seguir and Adicionar à fila. Both insertion actions enter the same session.
+O player, o mini-player e Nossa Trilha abrem o mesmo QueueEditor. A Web API informa a faixa atual e as próximas em uma resposta de [consulta da fila](https://developer.spotify.com/documentation/web-api/reference/get-queue). A leitura também verifica a faixa no player. O app não completa a fila com a ordem presumida do álbum ou da biblioteca.
 
-`:core` PlaybackSession uses unique occurrence IDs, so repeated URIs can move/remove independently. Upcoming priority items precede regular context; current/history entries cannot be removed by an upcoming edit. The reducer supports reorder, multi-remove, clear, shuffle, one-step undo, original-order restoration, history/cursor, natural progression reconciliation (`advanceTo` / `reconcileObservedTrack`), source/context metadata and playback checkpoints. Original order does not resurrect removed entries. Jumping explicitly places preceding entries in history and marks pending sync.
+A tela aberta em primeiro plano atualiza ao voltar, ao mudar a faixa, o contexto, a conexão ou o dispositivo e a cada 15 segundos. A consulta manual permite atualizar antes disso. Uma leitura vazia válida limpa as próximas. Falhas sinalizam dados desatualizados. A API respeita Retry-After. Ao receber QUOTA_EXCEEDED, o editor interrompe consultas periódicas até uma atualização manual ou mudança de conta.
 
-Desired revision, applying revision and confirmed revision remain distinct. A late acknowledgment cannot confirm a newer local edit. Failure keeps the desired entries; an external conflict stops automatic application only when unsynced local edits would be lost, while unmodified sessions adopt external Spotify changes automatically.
+Sem login Web, o SDK ainda permite mostrar a faixa atual e enviar uma inserção nativa. Fora da playlist gerenciada, Adicionar à fila usa uma única via por tentativa. O app confere a fila após a resposta e evita repetir inserções incertas.
 
-`QueueSessionStore` persists versioned JSON in private `playback_sessions` SharedPreferences under `queue_<accountId>`, and persists the account-scoped managed playlist ID under `managed_playlist_<accountId>`. Reads validate account, payload size, occurrence IDs, ranges and metadata. Corrupt input is preserved and reported rather than replaced silently. Writes run off the main thread through the ViewModel's ordered channel. Reads deliberately clear remote confirmation/in-flight state: process restoration cannot prove current Spotify state. Undo, source/context references, current occurrence, position and pause state survive restoration.
+## Edição
 
-Queue ownership follows the verified Spotify account, otherwise the paired Google identity, otherwise the local namespace. Account changes cancel queue work and load only that account's saved state. No tokens are written to session records.
+1. A primeira edição fora do contexto gerenciado fica em prévia. O usuário confirma a troca de contexto. Apenas as faixas exibidas entram na cópia. A ativação pode retomar a reprodução pausada.
+2. ManagedQueue usa o ID de Fila - Pudinzinho guardado por conta Spotify em QueueSessionStore. Uma nova playlist privada é criada quando não há ID. O nome não identifica o destino. O app verifica ID, proprietário, privacidade e versão antes de editar. Salvar playlist continua criando uma cópia separada.
+3. O início explícito usa o contexto privado, o dispositivo ativo, o índice e a posição atual. Um salto solicitado começa na posição zero. O app não desliga aleatório ou repetição nem reativa um contexto por conta própria.
+4. Com o contexto ativo e a ordem compatível, os gestos são agrupados por 700 ms. A playlist completa é lida em páginas. O editor distingue a janela observada da continuação da playlist. PlaybackSession identifica ocorrências por ID. O histórico e a faixa atual ficam protegidos ao limpar.
+5. Movimentos simples usam posições e snapshot_id. Inserções contíguas usam posição. A remoção por URI só é usada se não atingir ocorrências mantidas. Outras edições usam substituição com lotes de até 100 itens e conferência do prefixo. Uma substituição em vários pedidos não é atômica. Uma falha pode deixar parte da playlist atualizada.
+6. A gravação é conferida pela leitura dos itens. A fila real vem de uma nova consulta independente. Se houver divergência, a ordem do player prevalece. A retomada explícita só é oferecida quando a faixa atual identifica uma posição única. Inserções manuais e reprodução automática ainda podem afetar as próximas faixas.
 
-On playback observation and in-app play actions (`playLibraryTrack`, `playPlaylistTrack`), the session is automatically hydrated. When Spotify is playing a playlist or album context without shuffle, `SpotifyRepository.contextTracks` materializes the full context (up to 500 tracks) while preserving priority queue items ahead of it. Native contexts that cannot be materialized are labeled as partially observed without blocking local edits.
+Rascunhos são temporários. Uma alteração externa incompatível invalida a prévia. A troca de conta limpa o estado em memória. O app preserva registros locais antigos sem executá-los. Nenhuma leitura cria playlists ou inicia reprodução.
 
-Simple appends to an attached, unmodified session can use App Remote queue insertion, or `POST me/player/queue` when the SDK is unavailable. Native playback continues when the complete observed queue matches the local sequence. When reorders, removals or other edits require rebuilding the sequence, the app coalesces them for 700 ms and serializes a direct `PUT me/player/play` (`uris` + `position_ms`) for up to 100 tracks. Larger edits remain saved and pending. Explicit playlist saving (`Salvar playlist`) creates a private playlist on demand.
+## Validação
 
-## Delivery status and remaining work
+QueuePlaybackPolicyTest cobre posições, repetições e equivalência de operações incrementais. QueuePlaybackApiTest usa HTTP simulado e armazenamento isolado para verificar cópia, versão, contexto, divergência e lotes. QueueEditorTest cobre ações por ocorrência e confirmações. Consulte [VALIDATION](../VALIDATION.md) e o [plano](../OngoingTasks/fila_inteligente_task_state.md).
 
-The complete Fila Inteligente feature remains InProgress in [its task](../OngoingTasks/fila_inteligente_task_state.md). Full real-device Spotify playback validation is pending. If the normal queue fails on device, `Fila - Pudinzinho` is a separate strategy to evaluate with the developer.
-
-## Verification
-
-PlaybackSessionTest covers occurrence identity, protected current/history, priority, ordering, undo, cursor, natural reconciliation, checkpoint validation, revisions and stale results. QueueSessionStoreTest covers process restoration, source/context, managed playlist IDs, account isolation and malformed payload preservation. QueuePlaybackApiTest uses an isolated SecureStore namespace and HTTP fixtures for timestamp/duplicate payloads, 100-URI managed playlist batching and album context materialization. QueueEditorTest and library tests cover accessible per-occurrence actions, source display, explicit playlist save, empty/error states, removal of split menus and opening the same editor without Web login.
-
-See [VALIDATION](../VALIDATION.md). Personal-phone updates use adb install -r only; instrumented suites run on the emulator. Never uninstall or clear personal app data for installation or test cleanup.
+Em aparelho autorizado, comparar a faixa seguinte de fato com a ordem exibida após mover, excluir, limpar e inserir. Verificar avanço natural, pausa, posição, aleatório, repetição, transferência, inserção manual, mudança externa e reconexão. A atualização imediata do player após editar uma playlist não está garantida.

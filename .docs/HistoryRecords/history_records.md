@@ -342,3 +342,18 @@ O app voltou a abrir a fila por Nossa Trilha sem login Web, passou a conferir a 
 **Date:** 2026-12-19 · **Time:** 00:00 · America/La_Paz
 
 Added minimal R8 keep rules in `app/proguard-rules.pro` for `org.yaml.snakeyaml.TypeDescription` and `org.yaml.snakeyaml.introspector.PropertySubstitute` (preventing the release-only `NullPointerException` on `Package.getName()` in `TypeDescription.<clinit>`) and for `com.spotify.android.appremote.internal.ReleaseSpotifyLocator` / `DebugSpotifyLocator` `{ public <init>(); }` (preventing R8 from stripping the no-arg constructor and causing `SpotifyAppRemote.isSpotifyInstalled()` to always return `false` in release builds). Updated `app/src/main/java/com/kinderman/pudinzinho/data/spotify/SpotifyPlayer.kt` to log non-secret connection/subscription diagnostics and bypass backoff on `force = true` (`ensureConnected` / `refresh(force = true)`). Updated `app/src/main/java/com/kinderman/pudinzinho/data/spotify/SpotifyNotificationListenerService.kt` to fall back to `Settings.Secure`, log `SecurityException`, and call `requestRebind` on disconnect or access denial. Verified `:core:test`, `:app:testDebugUnitTest`, `:app:lintDebug`, and `:app:assembleRelease -PPUDINZINHO_REQUIRE_FIXED_SIGNING=true` passed; updated `app/build/outputs/apk/release/app-release.apk` on the connected S24 Ultra via `adb install -r` (no uninstall or data clear), confirmed zero crashes and `App Remote connected.` in logcat, followed by a `AuthenticationFailedException` (`mi`) on a subsequent silent connect. Emulator instrumented tests and a clean Pudinzinho UI screenshot were not captured (the user was actively using another app on the phone, so the accidental screenshot was deleted). Task is `InDevReview`.
+
+## Planejar a fila nativa do Spotify
+**Date:** 2026-12-23 · **Time:** 11:51 · America/La_Paz
+
+Plano em InDevReview. Atualizados fila_inteligente_task_state.md e feature_delivery_task_state.md em .docs/OngoingTasks para priorizar a ordem observada no Spotify, separar comandos de consultas e prever validação em aparelho. Implementação permanece em andamento. Links relativos, limites de linhas e campos do modelo conferidos, sem âncoras locais nos dois arquivos. Sem execução de Gradle, testes, capturas ou Spotify real por se tratar de planejamento.
+
+## Planejar edição por playlist privada
+**Date:** 2026-12-23 · **Time:** 12:25 · America/La_Paz
+
+Revisão do plano em InDevReview. Atualizados fila_inteligente_task_state.md e feature_delivery_task_state.md para incluir edição por playlist exclusiva, proteção da origem e verificação independente da fila real. Links relativos, campos e limites conferidos, sem âncoras locais. Sem build, testes, capturas ou alteração no Spotify nesta revisão documental.
+
+## Sincronizar a fila do Spotify e editar por playlist privada
+**Date:** 2026-12-23 · **Time:** 13:07 · America/La_Paz
+
+Fila Inteligente em InDevReview. Em :app, ManagedQueue, SpotifyRepository e PudinzinhoViewModel separam a ordem observada das edições da playlist privada por conta. QueueEditor exibe a prévia e confirma ativação e limpeza. Atualizados testes, README, contratos de reprodução, contexto, tecnologias e planejamento. Passaram 158 testes unitários, lint debug (0 erros, 102 avisos, 3 sugestões), builds debug, AndroidTest e release, verificação do único certificado fixado via apksigner.bat, links e limites. Passaram 218 testes no emulador antes dos ajustes finais e 15 específicos na versão final, com captura via adb. Sem Spotify no emulador ou aparelho físico conectado para validar reprodução real. Nenhuma alteração no Firebase.

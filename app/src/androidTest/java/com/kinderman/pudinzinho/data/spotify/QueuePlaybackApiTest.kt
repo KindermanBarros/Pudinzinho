@@ -1,5 +1,6 @@
 package com.kinderman.pudinzinho.data.spotify
 
+import com.kinderman.pudinzinho.core.Couple
 import androidx.test.platform.app.InstrumentationRegistry
 import com.kinderman.pudinzinho.data.auth.SecureStore
 import com.kinderman.pudinzinho.data.auth.SpotifyAuth
@@ -91,6 +92,14 @@ class QueuePlaybackApiTest {
                 ),
                 calls,
             )
+            val failed = runCatching {
+                api.replacePlaylistTracks(playlistId, uris) { batch ->
+                    check(batch == 0) { "Concurrent edit" }
+                }
+            }
+            assertTrue(failed.isFailure)
+            assertEquals(listOf(100, 25, 100), batchSizes)
+            assertEquals("PUT" to "/v1/playlists/$playlistId/items", calls.last())
         } finally {
             store.clear()
         }
@@ -145,6 +154,172 @@ class QueuePlaybackApiTest {
             assertEquals(listOf(albumId), result.albums.map { it.id })
             assertEquals(listOf(artistId), result.artists.map { it.id })
         } finally {
+            store.clear()
+        }
+    }
+
+    @Test fun validatesPrivateOwnerAndReadsLivePlaylistWithoutCache() = runBlocking {
+        val store = SecureStore(InstrumentationRegistry.getInstrumentation().targetContext, "live_queue_test")
+        store.write("token", JSONObject().put("access_token", "fixture")
+            .put("refresh_token", "fixture").put("scope", SpotifyAuth.SCOPES)
+            .put("expires_at", System.currentTimeMillis() + 3_600_000).toString())
+        val id = "p".repeat(22)
+        var version = 1
+        val song = """{"uri":"spotify:track:${"a".repeat(22)}","name":"A","album":{}}"""
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            val req = chain.request()
+            val body = when {
+                req.url.encodedPath.endsWith("/queue") ->
+                    """{"currently_playing":$song,"queue":[$song,null,$song]}"""
+                req.url.encodedPath.endsWith("/items") ->
+                    """{"items":[{"item":$song}],"total":1,"next":null}"""
+                else -> """{"id":"$id","owner":{"id":"me"},"public":false,"snapshot_id":"$version"}"""
+            }
+            Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(200)
+                .message("Fixture").body(body.toResponseBody()).build()
+        }.build()
+        try {
+            val api = SpotifyRepository(SpotifyAuth(store, http, "0".repeat(32)), http)
+            assertTrue(runCatching { api.managedVersion(id, "other") }.isFailure)
+            assertEquals("1", api.managedVersion(id, "me"))
+            version++
+            assertEquals("2", api.managedVersion(id, "me"))
+            assertEquals("A", api.managedTracks(id).single().title)
+            val live = api.liveQueue()
+            assertEquals("A", live.current?.title)
+            assertEquals(listOf("A", null, "A"), live.next.map { it?.title })
+        } finally {
+            store.clear()
+        }
+    }
+
+    @Test fun editsOnlyThePrivateCopyAndDetectsStalePlaybackAndConflicts() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = SecureStore(context, "queue_managed_fixture")
+        val prefs = context.getSharedPreferences("queue_managed_fixture_ids", 0)
+        val sessions = QueueSessionStore(prefs)
+        val owner = Couple.members.first().spotifyId
+        val id = "p".repeat(22)
+        val uri = "spotify:playlist:$id"
+        store.write("token", JSONObject().put("access_token", "fixture")
+            .put("partner_id", owner).put("scope", SpotifyAuth.SCOPES)
+            .put("expires_at", System.currentTimeMillis() + 3_600_000).toString())
+        fun song(c: Char) = """{"name":"$c","album":{},"uri":"spotify:track:${c.toString().repeat(22)}"}"""
+        var playing = "abc"
+        var saved = ""
+        var source = "spotify:album:original"
+        var version = 0
+        var starts = 0
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            val req = chain.request()
+            val request = req.body?.let {
+                val buffer = okio.Buffer()
+                it.writeTo(buffer)
+                JSONObject(buffer.readUtf8())
+            }
+            val body = when (req.method + " " + req.url.encodedPath) {
+                "GET /v1/me/player" -> """{"item":${song('a')},"progress_ms":42000,
+                    "device":{"id":"phone"},"context":{"uri":"$source"}}"""
+                "GET /v1/me/player/queue" -> """{"currently_playing":${song('a')},
+                    "queue":[${playing.drop(1).map(::song).joinToString()}]}"""
+                "POST /v1/me/playlists" -> {
+                    check(request?.getBoolean("public") == false)
+                    """{"id":"$id","uri":"$uri"}"""
+                }
+                "GET /v1/playlists/$id" -> """{"id":"$id","owner":{"id":"$owner"},
+                    "public":false,"snapshot_id":"$version"}"""
+                "POST /v1/playlists/$id/items" -> {
+                    val payload = checkNotNull(request)
+                    val pos = payload.getInt("position")
+                    val added = payload.getJSONArray("uris").getString(0).last()
+                    saved = saved.take(pos) + added + saved.drop(pos)
+                    version++
+                    """{"snapshot_id":"$version"}"""
+                }
+                "DELETE /v1/playlists/$id/items" -> {
+                    val payload = checkNotNull(request)
+                    check(payload.getString("snapshot_id") == version.toString())
+                    val items = payload.getJSONArray("items")
+                    val removed = (0 until items.length()).map { items.getJSONObject(it).getString("uri").last() }
+                    saved = saved.filterNot { it in removed }
+                    version++
+                    """{"snapshot_id":"$version"}"""
+                }
+                "PUT /v1/playlists/$id/items" -> {
+                    val payload = checkNotNull(request)
+                    if (payload.has("range_start")) {
+                        check(payload.getString("snapshot_id") == version.toString())
+                        check(payload.getInt("range_start") == 1 && payload.getInt("insert_before") == 3)
+                        saved = "abc"
+                    } else {
+                        val items = payload.getJSONArray("uris")
+                        saved = (0 until items.length()).map { items.getString(it).last() }.joinToString("")
+                    }
+                    version++
+                    """{"snapshot_id":"$version"}"""
+                }
+                "GET /v1/playlists/$id/items" -> {
+                    val items = saved.map { """{"item":${song(it)}}""" }.joinToString()
+                    """{"items":[$items],"total":${saved.length}}"""
+                }
+                "PUT /v1/me/player/play" -> {
+                    val payload = checkNotNull(request)
+                    check(payload.getString("context_uri") == uri && payload.getInt("position_ms") == 42000)
+                    check(payload.getJSONObject("offset").getInt("position") == 0)
+                    check(req.url.queryParameter("device_id") == "phone")
+                    source = uri
+                    playing = saved
+                    starts++
+                    "{}"
+                }
+                else -> error("Unexpected request")
+            }
+            Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(200)
+                .message("Fixture").body(body.toResponseBody()).build()
+        }.build()
+        try {
+            val auth = SpotifyAuth(store, http, "0".repeat(32))
+            auth.syncState()
+            val queue = ManagedQueue(SpotifyRepository(auth, http), auth, sessions)
+            val initial = queue.read(owner, null)
+            val original = initial.session(null, "?").first
+            val edited = original.move(original.upcoming.last().id, -1)
+            queue.apply(initial, original, edited, activate = true, reactivate = false)
+            assertEquals("acb", playing)
+            assertEquals(id, sessions.managedPlaylistId(owner))
+            val active = queue.read(owner, initial)
+            val before = active.session(null, "?").first
+            queue.apply(active, before, before.move(before.upcoming.last().id, -1), false, false)
+            assertEquals("abc", saved)
+            assertEquals(null, queue.read(owner, active).cursor)
+            playing = saved
+            val refreshed = queue.read(owner, active)
+            val live = refreshed.session(null, "?").first
+            version++
+            assertTrue(runCatching { queue.apply(refreshed, live, live.clearUpcoming(), false, false) }.isFailure)
+            assertEquals("abc", saved)
+            queue.apply(queue.read(owner, null), live, live.clearUpcoming(), false, false)
+            assertEquals("a", saved)
+            playing = saved
+            val cleared = queue.read(owner, null)
+            val onlyCurrent = cleared.session(null, "?").first
+            val added = onlyCurrent.append(before.upcoming.first(), playNext = true)
+            queue.apply(cleared, onlyCurrent, added, false, false)
+            assertEquals("ac", saved)
+            playing = saved
+            val withNext = queue.read(owner, null)
+            val current = withNext.session(null, "?").first
+            val duplicate = current.append(current.upcoming.first().copy(id = "copy"))
+            queue.apply(withNext, current, duplicate, false, false)
+            assertEquals("acc", saved)
+            playing = saved
+            val repeated = queue.read(owner, null)
+            val both = repeated.session(null, "?").first
+            queue.apply(repeated, both, both.remove(both.upcoming.last().id), false, false)
+            assertEquals("ac", saved)
+            assertEquals(1, starts)
+        } finally {
+            sessions.saveManagedPlaylistId(owner, null)
             store.clear()
         }
     }

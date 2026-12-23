@@ -2,7 +2,7 @@
 
 Snapshot of the current working tree, including existing uncommitted changes.
 
-Queue sessions reuse :core Kotlin/JUnit, existing JSON/SharedPreferences, coroutines and Compose. Account-scoped playback_sessions records are validated and written off-thread; no new library, module, backend or Android permission. Short ordered starts reuse the Web API with position_ms; transport operations share the existing router's mutex. [Contracts and incomplete managed transport](Playback/queue_sessions.md).
+Queue sessions reuse :core Kotlin/JUnit, existing JSON/SharedPreferences, coroutines and Compose. The playback_sessions preferences retain the managed playlist ID per Spotify account. Existing playlist-read-private and playlist-modify-private scopes support the editor. Legacy local drafts are not replayed. There is no new library, module, backend or Android permission. Short ordered starts reuse the Web API with position_ms; transport operations share the existing router's mutex. [Queue synchronization and device checks](Playback/queue_sessions.md).
 
 SDK-observed statistics reuse App Remote 0.8.0, core Kotlin reducers and private SharedPreferences (14 days and 10,000 events locally, seven days for cloud sync). Google-only sharing reuses Firestore REST/rules in isolated SDK collections; no new backend, library or permission. Shared OkHttp host budgets/concurrency caps and server cooldowns bound API requests. SDK ContentApi supplies recommendations/children, not full account history/search. [Schema, retention and request limits](Listening/sdk_statistics.md).
 
