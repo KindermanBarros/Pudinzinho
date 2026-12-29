@@ -1,0 +1,25 @@
+# Draft releases - InDevReview
+
+- Date time: 2026-12-28 22:37 America/La_Paz
+- Task objective: Keep signed APKs in drafts and stop public Actions uploads.
+- Open questions: None
+- Shared dependencies and references: D1. Existing GitHub CLI on Actions runners creates drafts in .github/workflows/android.yml.
+- Sub-tasks:
+    - 1 Remove public transfers - InDevReview
+        - Keep tests and screenshot checks on the runners.
+        - Dependencies: See D1
+        - Technology and module changes: Remove upload-artifact and download-artifact.
+        - Definition of done:
+            - [x] No Actions artifact transfers remain.
+    - 2 Restrict release delivery - InDevReview
+        - After step 1, prepare verified release assets directly on the release runner.
+        - Dependencies: See D1
+        - Technology and module changes: None
+        - Definition of done:
+            - [x] Release creation requires --draft.
+    - 3 Verify delivery - InDevReview
+        - After step 2, update documentation and lint the workflow.
+        - Dependencies: See D1
+        - Technology and module changes: None
+        - Definition of done:
+            - [x] Workflow lint and privacy checks pass.

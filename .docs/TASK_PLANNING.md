@@ -59,6 +59,7 @@ Plan every task that modifies files before you edit anything. Questions and read
 
 ## Ongoing tasks
 
+- [Draft releases](OngoingTasks/draft_releases_task_state.md) — InDevReview
 - [UI test repair and release](OngoingTasks/ui_test_release_task_state.md) — InDevReview
 - [Rebase ML Kit translation](OngoingTasks/rebase_ml_kit_translation_task_state.md) — InDevReview
 - [Share translated lyrics](OngoingTasks/share_translated_lyrics_task_state.md) — InDevReview

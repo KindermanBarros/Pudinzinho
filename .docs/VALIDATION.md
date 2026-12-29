@@ -12,7 +12,7 @@ Core tests cover lyrics, contribution validation, weekly recap, Google account p
 
 Use JUnit 4 and observable behavior; mirror production packages. MockWebServer and Compose test dependencies exist. Do not assume MockK or Turbine is installed. Runner: AndroidJUnitRunner.
 
-Validate real Spotify authorization, playback and reconnection on device. UI tasks require Android CLI or adb screenshots. CI checks screenshot artifacts through scripts/verify-screenshots.py.
+Validate real Spotify authorization, playback and reconnection on device. UI tasks require Android CLI or adb screenshots. CI checks local screenshots through scripts/verify-screenshots.py.
 
 Personal phone updates use `adb -s <phone-serial> install -r <apk>` only. Never uninstall the personal app or clear its data to install an update. Do not run Gradle connected-test tasks against the personal phone: their cleanup removes the target app. The user's instruction takes precedence over the generic device workflow.
 
@@ -28,6 +28,6 @@ For documentation-only changes, check relative links, anchors, template placehol
 
 Dependencies: [TECH_STACK](TECH_STACK.md).
 
-Release delivery: `./gradlew.bat :app:assembleRelease -PPUDINZINHO_REQUIRE_FIXED_SIGNING=true`; verify app/build/outputs/apk/release/app-release.apk against the pinned SHA-1. CI publication downloads pudinzinho-release, never the debug artifact; R8 mappings remain in validation-reports.
+Release delivery: `./gradlew.bat :app:assembleRelease -PPUDINZINHO_REQUIRE_FIXED_SIGNING=true`; verify app/build/outputs/apk/release/app-release.apk against the pinned SHA-1. After build and UI validation, the release job builds and verifies the signed APK locally and attaches it with the R8 mapping only to a draft. Check that no Actions artifact transfer or public release step exists.
 
 [Optimized normal release validation](Validation/optimized_release_validation.md).

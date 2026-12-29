@@ -23,7 +23,7 @@ Game artwork reuses AlbumArtworkRepository, Coil and the guarded OkHttp client. 
 
 Dependencies and exact versions: [catalog](../gradle/libs.versions.toml). Scopes: [app build](../app/build.gradle.kts), [core build](../core/build.gradle.kts). Includes Material 3, Lifecycle, coroutines, serialization, OkHttp, Gson, Coil, JUnit and AndroidX test. Record new dependency decisions here before implementation.
 
-Release enables R8 optimization (`optimization { enable = true }`). No flavors are declared. Release is signed with the same permanent configuration; CI verifies/uploads release separately and GitHub releases consume app-release.apk, preserving universal ABI compatibility. Debug signing uses PUDINZINHO_DEBUG_KEYSTORE; PUDINZINHO_REQUIRE_FIXED_SIGNING enforces its presence. OAuth uses SPOTIFY_CLIENT_ID. Do not record credential or keystore values.
+Release enables R8 optimization (`optimization { enable = true }`). No flavors are declared. Release is signed with the same permanent configuration; CI verifies the release APK and attaches it directly to a GitHub draft, preserving universal ABI compatibility. Debug signing uses PUDINZINHO_DEBUG_KEYSTORE; PUDINZINHO_REQUIRE_FIXED_SIGNING enforces its presence. OAuth uses SPOTIFY_CLIENT_ID. Do not record credential or keystore values.
 
 Current build and README target SDK 37.
 

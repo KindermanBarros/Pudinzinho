@@ -51,7 +51,7 @@ APK de entrega R8: `app/build/outputs/apk/release/app-release.apk`, assinado com
 
 O workflow Android valida a assinatura fixa de `config/debug-signing.sha1` antes de disponibilizar qualquer APK. O workflow Android compartilha o grupo de concorrência entre push e PR para evitar builds duplicados da mesma branch. O job de interface roda após o build. Executa em pushes para main e branches feat/fix/bug/docs, em PRs e manualmente. Configure a variável ou o secret de repositório `SPOTIFY_CLIENT_ID` para gerar APKs com conexão habilitada. O Client ID é público; não configure Client Secret.
 
-O artefato `pudinzinho-release-<run>` contém o APK release minificado e é usado na publicação GitHub. `pudinzinho-debug-<run>` fica para desenvolvimento; o mapping R8 está nos relatórios. Capturas são exportadas pelo TestStorage/AGP antes da desinstalação dos aplicativos de teste; o CI verifica que os três PNGs esperados existem e são válidos. `ui-screenshots` contém capturas claras/escuras e de lembranças. Os APKs debug usam a assinatura do ambiente de build; registre o fingerprint correspondente para testar o App Remote. O relatório `signing-report.txt` fica em `validation-reports`.
+Em **Releases**, colaboradores com permissão de escrita encontram o APK otimizado, o checksum, o relatório de assinatura e o mapping R8 em rascunho. Mantenha o rascunho sem publicar. O push em main preserva versões existentes. Uma execução manual em main cria um rascunho próprio. O CI valida as capturas e o APK de debug no runner, sem enviar artefatos ao Actions.
 
 A assinatura permanente está fixada em `config/debug-signing.sha1`:
 
