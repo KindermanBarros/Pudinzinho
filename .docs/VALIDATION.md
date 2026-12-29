@@ -28,6 +28,6 @@ For documentation-only changes, check relative links, anchors, template placehol
 
 Dependencies: [TECH_STACK](TECH_STACK.md).
 
-Release delivery: `./gradlew.bat :app:assembleRelease -PPUDINZINHO_REQUIRE_FIXED_SIGNING=true`; verify app/build/outputs/apk/release/app-release.apk against the pinned SHA-1. After build and UI validation, the release job builds and verifies the signed APK locally and attaches it with the R8 mapping only to a draft. Check that no Actions artifact transfer or public release step exists.
+Release delivery: `./gradlew.bat :app:assembleRelease -PPUDINZINHO_REQUIRE_FIXED_SIGNING=true`; verify app/build/outputs/apk/release/app-release.apk against the pinned SHA-1. After build and UI validation, the release job builds and verifies the signed APK locally and attaches it with the R8 mapping only to a draft. The main-only release job restores private inputs after validation. Confirm that missing or invalid input stops the job, and that no public artifact transfer or publication occurs.
 
 [Optimized normal release validation](Validation/optimized_release_validation.md).

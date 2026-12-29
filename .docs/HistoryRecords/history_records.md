@@ -347,3 +347,8 @@ Added minimal R8 keep rules in `app/proguard-rules.pro` for `org.yaml.snakeyaml.
 **Date:** 2026-12-28 · **Time:** 22:40 · America/La_Paz
 
 Removed public Actions artifact transfers from android.yml. The main release job rebuilds and verifies the APK after UI checks and creates drafts only. Updated README, TECH_STACK and VALIDATION. actionlint, simulated draft commands and git diff --check passed. Android and emulator checks were left to CI.
+
+## Restore private draft APK inputs
+**Date:** 2026-12-28 · **Time:** 23:34 · America/La_Paz
+
+The release job restores encrypted personal inputs from a draft using the main-only private-apk environment. Tests and PRs retain demonstration data. Workflow lint, Node syntax, negative cases and byte comparison of all restored assets passed locally. Remote APK validation follows deployment.

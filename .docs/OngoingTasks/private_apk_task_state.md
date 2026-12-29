@@ -1,0 +1,25 @@
+# Private APK inputs - InDevReview
+
+- Date time: 2026-12-28 23:31 America/La_Paz
+- Task objective: Restore personal data only for draft APKs on main.
+- Open questions: None
+- Shared dependencies and references: D1. GitHub Actions private-apk environment restricted to main, GitHub CLI and Node crypto from the Ubuntu runner.
+- Sub-tasks:
+    - 1 Protect build inputs - InDevReview
+        - Encrypt personal assets and account data and store the key separately.
+        - Dependencies: See D1
+        - Technology and module changes: AES-GCM via Node crypto for CI only.
+        - Definition of done:
+            - [x] Secret restricted to main and encrypted draft stored.
+    - 2 Restore inputs - InDevReview
+        - After step 1, restore inputs only for private builds and suppress private build output.
+        - Dependencies: See D1
+        - Technology and module changes: Release workflow only.
+        - Definition of done:
+            - [x] Missing or invalid packages fail before compilation.
+    - 3 Verify - InDevReview
+        - After step 2, test and document the release process.
+        - Dependencies: See D1
+        - Technology and module changes: None
+        - Definition of done:
+            - [x] Workflow lint and restore checks pass.

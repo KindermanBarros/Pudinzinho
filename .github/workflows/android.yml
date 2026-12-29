@@ -100,6 +100,7 @@ jobs:
 
   release:
     name: Prepare draft release
+    environment: private-apk
     needs: [build, ui]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
@@ -157,16 +158,25 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
         if: steps.version.outputs.exists != 'true'
         with:
-          cache-read-only: true
+          cache-disabled: true
+      - name: Restore private APK inputs
+        if: steps.version.outputs.exists != 'true'
+        env:
+          PRIVATE_BUILD_INPUT: ${{ secrets.PRIVATE_BUILD_INPUT }}
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/restore-private.mjs
       - name: Prepare signed release assets
         if: steps.version.outputs.exists != 'true'
         run: |
-          bash ./gradlew -PPUDINZINHO_REQUIRE_FIXED_SIGNING=true :app:assembleRelease
+          if ! bash ./gradlew --no-daemon --no-build-cache --no-configuration-cache -PPUDINZINHO_REQUIRE_FIXED_SIGNING=true :app:assembleRelease >/dev/null 2>&1; then
+            echo "::error::Private APK build failed. Compiler output suppressed for privacy."
+            exit 1
+          fi
           python3 scripts/fixed-signing.py verify-apk app/build/outputs/apk/release/app-release.apk
           mkdir -p dist
           cp app/build/outputs/apk/release/app-release.apk "dist/Pudinzinho-$VERSION.apk"
           cp app/build/outputs/mapping/release/mapping.txt dist/mapping.txt
-          bash ./gradlew :app:signingReport > dist/signing-report.txt
+          bash ./gradlew --no-daemon --no-build-cache --no-configuration-cache :app:signingReport > dist/signing-report.txt 2>/dev/null
           cd dist
           sha256sum "Pudinzinho-$VERSION.apk" > SHA256SUMS
       - name: Create draft

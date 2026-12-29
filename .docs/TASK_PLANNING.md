@@ -78,3 +78,4 @@ Plan every task that modifies files before you edit anything. Questions and read
 - [Refatoração arquitetural de estado e reprodução](OngoingTasks/architecture_refactor_task_state.md) — ToDo
 - [Harden Motorola / Android 15–17 playback and icon crashes](OngoingTasks/motorola_crash_hardening_task_state.md) — InDevReview
 - [Fix SnakeYAML R8 crash, Spotify SDK connection and media access](OngoingTasks/release_crash_spotify_media_fix_task_state.md) — InDevReview
+- [Private APK inputs](OngoingTasks/private_apk_task_state.md) — InDevReview
