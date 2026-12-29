@@ -62,23 +62,6 @@ jobs:
         run: bash ./gradlew -PPUDINZINHO_REQUIRE_FIXED_SIGNING=true :core:test :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:assembleRelease --stacktrace
       - name: Verify distributable APK signature
         run: python3 scripts/fixed-signing.py verify-apk app/build/outputs/apk/debug/app-debug.apk
-      - name: Export signing fingerprints
-        run: bash ./gradlew :app:signingReport > signing-report.txt
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: pudinzinho-debug-${{ github.run_number }}
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-      - name: Upload reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: validation-reports
-          path: |
-            core/build/reports/tests/
-            app/build/reports/
-            signing-report.txt
 
   ui:
     needs: build
@@ -113,30 +96,38 @@ jobs:
             bash ./gradlew :app:connectedDebugAndroidTest --stacktrace
       - name: Verify exported screenshots
         run: python3 scripts/verify-screenshots.py
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: ui-screenshots
-          path: |
-            app/build/outputs/connected_android_test_additional_output/
-            app/build/reports/androidTests/
-            app/build/outputs/androidTest-results/
 
   release:
-    name: Publish GitHub release
+    name: Prepare draft release
     needs: [build, ui]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 25
     permissions:
       contents: write
     env:
-      GH_TOKEN: ${{ github.token }}
+      SPOTIFY_CLIENT_ID: ${{ vars.SPOTIFY_CLIENT_ID || secrets.SPOTIFY_CLIENT_ID }}
       GH_REPO: ${{ github.repository }}
       VERSION: 0.1.5
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Select draft tag
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$VERSION"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            tag="pudinzinho-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Validate application version
+        if: steps.version.outputs.exists != 'true'
         run: |
           python3 - <<'PY'
           import os, pathlib, re
@@ -144,34 +135,41 @@ jobs:
           version = re.search(r'versionName\s*=\s*"([^"]+)"', source).group(1)
           assert version == os.environ["VERSION"], f"Expected {os.environ['VERSION']}, got {version}"
           PY
-      - uses: actions/download-artifact@v4
+      - uses: actions/setup-java@v5
+        if: steps.version.outputs.exists != 'true'
         with:
-          name: pudinzinho-debug-${{ github.run_number }}
-          path: release-apk
-      - uses: actions/download-artifact@v4
-        with:
-          name: validation-reports
-          path: release-reports
-      - name: Prepare release assets
-        run: |
-          mkdir -p dist
-          cp release-apk/app-debug.apk "dist/Pudinzinho-${VERSION}.apk"
-          find release-reports -name signing-report.txt -exec cp {} dist/signing-report.txt \;
-          test -s dist/signing-report.txt
-          cd dist
-          sha256sum "Pudinzinho-${VERSION}.apk" > SHA256SUMS
-      - name: Publish version
+          distribution: temurin
+          java-version: '17'
+      - name: Restore required fixed signature
+        if: steps.version.outputs.exists != 'true'
         env:
-          RELEASE_COMMIT: ${{ github.sha }}
+          ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+        run: python3 scripts/fixed-signing.py restore
+      - uses: android-actions/setup-android@v3
+        if: steps.version.outputs.exists != 'true'
+        with:
+          packages: "platform-tools platforms;android-37.0 build-tools;35.0.0 ndk;27.2.12479018 cmake;3.22.1"
+          log-accepted-android-sdk-licenses: false
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.version.outputs.exists != 'true'
+        with:
+          cache-read-only: true
+      - name: Prepare signed release assets
+        if: steps.version.outputs.exists != 'true'
         run: |
-          tag="v${VERSION}"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Release $tag already exists; leaving it unchanged."
-            exit 0
-          fi
-          gh release create "$tag" \
-            "dist/Pudinzinho-${VERSION}.apk" dist/SHA256SUMS dist/signing-report.txt \
-            --target "$RELEASE_COMMIT" \
-            --title "Pudinzinho ${VERSION}" \
-            --notes-file "docs/releases/${VERSION}.md" \
-            --latest
+          bash ./gradlew -PPUDINZINHO_REQUIRE_FIXED_SIGNING=true :app:assembleDebug
+          python3 scripts/fixed-signing.py verify-apk app/build/outputs/apk/debug/app-debug.apk
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/Pudinzinho-$VERSION.apk"
+          bash ./gradlew :app:signingReport > dist/signing-report.txt
+          cd dist
+          sha256sum "Pudinzinho-$VERSION.apk" > SHA256SUMS
+      - name: Create draft
+        if: steps.version.outputs.exists != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" \
+            --title "Pudinzinho $VERSION" --notes-file "docs/releases/$VERSION.md" \
+            "dist/Pudinzinho-$VERSION.apk" dist/SHA256SUMS dist/signing-report.txt
